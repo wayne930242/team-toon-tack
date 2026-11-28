@@ -1,0 +1,117 @@
+# 工單
+
+繁體中文 | [English](./work-orders.md) · [回到 README](../README.zh-TW.md#ttt-order)
+
+工單把一批列車的票和驗證紀錄放在一起，從領票追蹤到 Done。
+協調者負責領票並記錄工作者的回報；交接後由整合者接手，在合併後整批結案。
+同一時間只有一方可以寫入工單。
+
+## 儲存與身分
+
+工單存在寫入者電腦的 `.ttt/orders/<project>/<code>.toon`；不要將它納入 Git。
+程式先寫到暫存檔，再重新命名到正式路徑；同一專案的寫入須取得同一把鎖，依序處理。
+預設專案是存放 `.ttt` 的目錄。
+`owner` 與紀錄使用 `TTT_ACTOR` 指定的寫入者名稱；未設定時用 `<current_user>@<hostname>`。
+
+## 工單階段與票的狀態
+
+工單依序經過 `open` → `sealed` → `merged` → `closed`。
+每個專案只能有一張開放工單；`ttt claim --order auto` 會使用該工單，封單後則開下一張。
+未指定 ID 時，工單 ID 為 `<project>/<YYYY-MM-DD>-<next letter>`。
+若明確指定的工單不能收票，指令會在領任何票前失敗。
+
+票的狀態有 `in-progress`、`in-review`、`dropped`、`returned` 和 `done`。
+已剔除或退回的票不妨礙封單或結案；`close` 不會完成這些票，其他工單可以收下它們。
+同一專案內，一張票同一時間只能上一張工單；第一張工單剔除或退回該票前，第二張不能用 `claim`、`carry` 或 `review` 收下它。
+
+## 審查、封單與返工
+
+`review` 將票移到測試狀態，不更換負責人，並在工單記為 `in-review`。
+指定了 `--status` 就用指定的狀態，否則依序查 `status_transitions.testing`、`dev_testing_status`。
+只要不違反一票一工單的規則，開放工單就能收下原本不在工單裡的票；Done 和 Canceled 的票維持原狀。
+
+`set --review` 把審查結果綁定到該票目前的 head，存在 `review_head`。
+若 `set --head` 改了 head 卻沒附新審查結果，`show` 會顯示 `stale: reviewed <old>, head now <new>`，`seal` 也會警告。
+沒有 `review_head` 的舊紀錄不會標示過期；測試紀錄保留當時執行的 SHA。
+
+`seal` 會停止收票，且要求每張票都在審查中、已剔除或已退回。
+再次封單會記下新的驗證通過 head。
+`rework` 會把審查中的票在工單與任務來源都移回 `in-progress`，負責人不變。
+已封單的工單會重新開放並清除原先通過驗證的 head；用 `set` 記下新的 head 與驗證紀錄，再執行 `review` 並重新封單。
+
+```bash
+ttt order rework app/2026-11-11-a MP-1 --reason 'gate red'
+ttt order set app/2026-11-11-a MP-1 --head 2b3c4d5 --review 'P0/P1=0'
+ttt order review app/2026-11-11-a MP-1
+ttt order seal app/2026-11-11-a --gated-head 6e7f8a9
+```
+
+## 剔除、退回與帶票
+
+`drop` 不更動任務來源的狀態。
+`drop --notice` 把 `toon ttt-return` 退回通知區塊印到標準輸出，把給人看的訊息印到標準錯誤輸出，接手的一方就能用 `carry --text` 讀取通知。
+
+寫入者（通常是整合者）用 `return` 把票退回給協調者。
+它保留每張票的完整紀錄，加上退回人、時間和原因，並在任務來源把票移回進行中，不更換負責人。
+它會印出 `toon ttt-return` 退回通知區塊，可以重複執行。
+工單已結案時不會變更任何資料，也可省略 `--reason`；通知只列出指定且已剔除或退回的票，已帶到別張工單的不列入。
+
+協調者用 `carry` 把票以 `in-progress` 帶入另一張開放工單，保留分支、MR、head、審查結果和測試紀錄，並新增 `carried_from` 紀錄。
+`--to auto` 會使用或開立 `--project` 指定的工單，預設沿用原工單的專案。
+歷程從 `--from` 指定的工單讀取；未指定來源時，使用該專案最新一張含有該票的本機工單；也可用 `--text` 提供通知或工單區塊。
+若這台電腦能寫入原工單，就在原工單將票標為剔除，原因記為 `carried to <order>`。
+若本機不能寫入原工單，票須先剔除或退回；已交接的工單中仍在進行或審查的票不能帶走。
+`carry` 不更動任務來源的狀態。
+
+```bash
+ttt order return app/2026-11-11-a MP-2 --reason 'waits for MP-9' > notice.md
+ttt order carry MP-2 --to auto --project app --text notice.md
+```
+
+## 交接、匯入與取回寫入權
+
+`export` 會印出工單區塊，可貼到 MR 說明或交接單。
+`export --handoff` 會把本機副本改為唯讀；接收方用 `import` 取得寫入權。
+匯入工單時，不加 `--force` 就不會覆寫可寫入的本機副本，也一律不接受較舊的修訂版。
+用 `--id` 可從輸入中選擇指定工單。
+
+匯入退回通知會在本機副本記下通知，就算該副本已交接也一樣；寫入者不變。
+輸入同時有工單區塊和退回通知時，用 `--order` 或 `--returns` 指定要匯入哪一種。
+已交接的副本會拒絕寫入指令：請匯入退回的工單；若對方退回卻沒有匯出，則用 `reclaim` 取回寫入權。
+
+## 合併後結案
+
+列車合併後執行 `close --merged <sha>`；`--dry-run` 只預覽，不寫入。
+每張審查中的票都走與 `ttt done` 相同的完成流程，因此會套用 `completion_mode` 和上層任務更新規則。
+每張完成的票會收到一則留言，記下該票的 MR、合併 commit、版本（若有提供）與工單 ID。
+已剔除或退回的票不會異動。
+
+若任務來源的票已取消，或封單後已移出審查狀態，須先剔除該票或把它送回審查，才能結案。
+結案要求票進入 Done；若完成模式把票留在測試狀態，該票處理失敗，工單維持 `merged` 而不會進入 `closed`。
+這會發生在 `strict_review`，或在 `upstream_strict` 下沒有上層任務、因此改把票本身移到測試時。
+排除失敗原因後可重跑；已完成的票會略過，不會重複留言。
+
+## 指令參數
+
+| 子指令 | 參數 |
+| --- | --- |
+| `open` | `[<project>/<code>] [--project <p>] [--reviewer <name>]` |
+| `list` | `[--project <p>] [--all]` |
+| `show` | `<id> [--toon]` |
+| `set` | `<id> <ticket> [--branch <b>] [--mr <mr>] [--head <sha>] [--review <verdict>] [--tests "<cmd> [@ <sha>] [= <result>]"]...` |
+| `review` | `<id> <ticket>... [--status <name>]` |
+| `train` | `<id> [--branch <b>] [--mr <mr>]` |
+| `seal` | `<id> --gated-head <sha>` |
+| `drop` | `<id> <ticket> --reason <text> [--notice]` |
+| `rework` | `<id> <ticket> --reason <text>` |
+| `return` | `<id> <ticket>... --reason <text>`（工單已結案時可省略原因） |
+| `carry` | `<ticket>... --to <id\|auto> [--project <p>] [--from <id> \| --text <file\|->]` |
+| `export` | `<id> [--handoff]` |
+| `import` | `<file\|-> [--id <id>] [--force] [--returns \| --order]` |
+| `reclaim` | `<id>` |
+| `close` | `<id> --merged <sha> [--version <v>] [--dry-run]` |
+
+`list --all` 會列出已結案工單；`show --toon` 會印出儲存的 TOON。
+`set` 記錄各票的資料；`train` 記錄整合分支及其 MR。
+每個 `set --tests` 會附加一筆測試紀錄；SHA 預設用該票的 head，結果預設為 `pass`。
+協調者到整合者的交接範例請見 [`ttt order`](../README.zh-TW.md#ttt-order)。

@@ -28,6 +28,10 @@ npm run format     # Biome format (auto-fix)
 npm run type       # Type check (tsc --noEmit)
 ```
 
+### Docs
+
+Change `README.md` and `README.zh-TW.md` together in the same commit, and do the same for the `docs/work-orders*.md` pair: match sections, headings, code blocks, and tables in both languages.
+
 ### CLI Usage
 ```bash
 ttt init               # Initialize .ttt/ config

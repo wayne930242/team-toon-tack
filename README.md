@@ -2,526 +2,497 @@
 
 [繁體中文](./README.zh-TW.md) | English
 
-Optimized task workflow for Claude Code — supports Linear, Trello, and a local board with no account, saves significant tokens compared to MCP.
+`ttt` is a task CLI for Linear, Trello, or a local board, built for coding agents such as Claude Code and Codex.
+Agents can read cycle data from a local TOON cache instead of making repeated API or MCP calls.
 
-## Features
+## Why ttt
 
-- **Token Efficient** — Local cycle cache eliminates repeated API calls, saving significant tokens vs MCP
-- **Multi-source Support** — Works with Linear, Trello, or a local board kept in `.ttt` (no login), which `ttt migrate --to linear` moves into Linear later
-- **Batch Ticket Claiming** — Claim one or many tickets at once with `ttt claim`, or auto-pick your highest priority pending tasks with `ttt claim next <n>`
-- **Work Orders** — One file per train batch carries its tickets from claim to Done: `ttt claim --order`, then `ttt order close` completes the whole batch after the merge
-- **Multi-team Support** — Sync and filter issues across multiple teams/boards
-- **Flexible Sync Modes** — Choose between remote (immediate sync) or local (offline-first, sync later with `--update`)
-- **Completion Modes** — Four modes for task completion (Linear): simple, strict review, upstream strict, upstream not strict
-- **QA Team Support** — Auto-update parent issues in QA team to "Testing" when completing dev tasks (Linear)
-- **Attachment Download** — Auto-download images and files to local `.ttt/output/` for AI vision analysis
-- **Blocked Status** — Set tasks as blocked when waiting on external dependencies
-- **Persistent Estimates** — Store local human-effort estimates that survive future `ttt sync`
-- **Claude Code Plugin** — Install plugin for `/ttt:*` commands and auto-activated skills
-- **Cycle History** — Local `.toon` files preserve cycle data for AI context
+- Claim tickets in batches or pick the highest-priority pending tickets.
+- Keep human-effort estimates in the cache across syncs.
+- Download issue attachments for local inspection.
+- Record review and test evidence in work orders and close each batch after its train merges.
+- Start with a board that needs no account and migrate it to Linear later.
 
-## Quick Start
+## Install
 
-### 1. Install & Initialize
+### CLI
 
 ```bash
 npm install -g team-toon-tack
-
-# For Linear
-export LINEAR_API_KEY="lin_api_xxxxx"
-
-# For Trello
-export TRELLO_API_KEY="your-api-key"
-export TRELLO_TOKEN="your-token"
-
-cd your-project
-ttt init
-
-# Or no account at all: a local board in .ttt/local
-ttt init --source local --team MP -y
 ```
 
-During init, you'll be prompted to select your task source (Linear, Trello, or Local board) and configure:
+Run `ttt init` in your project after choosing a task source below.
 
-**For Linear:**
-- **Dev team**: Your development team (single selection)
-- **Dev testing status**: Testing/review status for your dev team (optional)
-- **QA team(s)**: For cross-team parent issue updates, each with its own testing status (optional)
-- **Completion mode**: How task completion is handled (see below)
-- **Status source**: `remote` (update Linear immediately) or `local` (work offline, sync with `ttt sync --update`)
+### Claude Code plugin
 
-**For Trello:**
-- **Board**: The Trello board to sync
-- **User**: Your Trello username
-- **Status mappings**: Map Trello lists to Todo (supports multiple lists)/In Progress/Done
-- **Label filter**: Optional label to filter cards
-
-**For a local board** (see [Local board](#local-board)):
-- **Team key**: The issue prefix (`MP` → `MP-1`, `MP-2`, ...)
-- **You and your team**: Your name and optional email, other members
-- **Statuses**: In workflow order, default Backlog, Todo, In Progress, In Review, Done, Canceled
-- **Labels**: Optional
-
-### Completion Modes (Linear only)
-
-| Mode | Behavior |
-|------|----------|
-| `simple` | Mark task as Done + parent as Done. Default when no QA team configured. |
-| `strict_review` | Mark task to dev testing + parent to QA testing. |
-| `upstream_strict` | Mark task as Done + parent to Testing. Falls back to dev testing if no parent (the task then goes straight to testing, without a Done step). Default when QA team configured. |
-| `upstream_not_strict` | Mark task as Done + parent to Testing. No fallback if no parent. |
-
-> **Note:** Trello and the local board always use simple completion mode: `ttt done` moves the task to Done and comments the commit.
-
-### 2. Install Claude Code Plugin (Optional)
-
-```
+```text
 /plugin marketplace add wayne930242/team-toon-tack
 /plugin install team-toon-tack@ttt-marketplace
 ```
 
-### Codex plugin 安裝（選擇性）
+| Command | Purpose |
+| --- | --- |
+| `/ttt:assign` | Reassign an issue. |
+| `/ttt:cancel` | Cancel an issue. |
+| `/ttt:comment` | Add a comment. |
+| `/ttt:create` | Create an issue and add it to the cache. |
+| `/ttt:done` | Complete one or more issues. |
+| `/ttt:edit` | Edit issue fields. |
+| `/ttt:estimate` | Save a local effort estimate. |
+| `/ttt:order` | Manage a train batch as a work order. |
+| `/ttt:show` | Show or search issues. |
+| `/ttt:status` | Show or change an issue's status. |
+| `/ttt:sync` | Sync issues to the local cache. |
+| `/ttt:work-on` | Claim tickets and start work. |
+| `/ttt:write-work-on-skill` | Write a project-specific work-on skill. |
 
-先依上方步驟安裝 `ttt` CLI 並執行 `ttt init`。Plugin 提供任務管理技能，透過 shell 呼叫 CLI。
+The plugin's `managing-linear-tasks` skill is a stub that runs `ttt skill managing-linear-tasks` to read instructions from the installed CLI.
 
-從 GitHub 安裝：
+### Codex plugin
+
+Install and initialize the CLI first; the plugin's skill calls it through the shell.
+To install from GitHub:
 
 ```bash
 codex plugin marketplace add wayne930242/team-toon-tack
 codex plugin add team-toon-tack@ttt-marketplace
 ```
 
-從本地 checkout 安裝，在此 repository 根目錄執行：
+To install from a local checkout, run these commands at its root:
 
 ```bash
 codex plugin marketplace add "$PWD"
 codex plugin add team-toon-tack@ttt-marketplace
 ```
 
-若已註冊同名的 GitHub marketplace，先執行 `codex plugin marketplace remove ttt-marketplace`，再加入本地路徑。
-修改已安裝的同版本內容後，先執行 `codex plugin remove team-toon-tack@ttt-marketplace`，再執行上述 `codex plugin add` 重新安裝。
+When switching an existing GitHub marketplace to a local checkout, run `codex plugin marketplace remove ttt-marketplace` before adding the local path.
+After changing an installed copy without changing its version, run `codex plugin remove team-toon-tack@ttt-marketplace`, then run `codex plugin add` as above.
+Start a new Codex conversation and invoke `$managing-linear-tasks` or ask Codex to sync and list your tasks with `ttt`.
 
-安裝完成後開啟新的 Codex 對話，使用 `$managing-linear-tasks`，或直接說「使用 ttt 同步並列出我的任務」。Codex 會使用 `ttt sync`、`ttt show` 等 CLI 指令。
+## Set up a task source
 
-### 3. Daily Workflow
+### Linear
 
-In Claude Code (with plugin installed):
+Set `LINEAR_API_KEY` to your personal API key, or use OAuth below.
 
-```
-/ttt:sync              # Fetch all issues/cards for current cycle
-/ttt:work-on next      # Claim highest priority ticket & start working
-/ttt:estimate MP-123 6 # Save a local 6-hour estimate
-/ttt:done              # Complete task with AI-generated summary
+```bash
+ttt init --source linear
 ```
 
-Or using CLI directly:
+Choose a development team and, optionally, its testing status.
+You can also choose QA teams and their testing statuses for updates to parent issues across teams.
+Choose a [completion mode](#completion-modes) and a status source: `remote` writes status changes immediately; `local` keeps them locally until `ttt sync --update`.
+
+### Linear OAuth app
+
+An OAuth app gives unattended jobs a rate-limit quota separate from your personal key.
+In Linear, go to **Settings → API → OAuth applications → New**, create an app, and enable **Client credentials**.
+Set the app credentials, then run `ttt` as usual:
+
+```bash
+export LINEAR_CLIENT_ID="..."
+export LINEAR_CLIENT_SECRET="..."
+export LINEAR_OAUTH_SCOPE="read,write"
+export LINEAR_TTT_USER="you@example.com"
+```
+
+`LINEAR_API_KEY` takes precedence over `LINEAR_ACCESS_TOKEN`, which takes precedence over the client ID and secret.
+Keep the scope fixed per app: requesting a different scope replaces the app's existing tokens.
+The CLI caches the client-credentials token in a `0600` file, renews it when less than 24 hours remain, and fetches a new token on a `401`; a second `401` fails.
+
+App authentication uses `current_user` from `local.toon`, then `LINEAR_TTT_USER`, to resolve “me”; Linear's `viewer` is the app, not a person.
+Without either setting, commands that need your identity fail rather than query for everyone.
+`LINEAR_ACCESS_TOKEN` is treated as an app token too, and comments and updates appear as the app.
+
+### Trello
+
+Get an API key from [Trello](https://trello.com/power-ups/admin) and generate a token using the authorization URL shown during setup.
+Set `TRELLO_API_KEY` and `TRELLO_TOKEN` in your environment.
+Choose a board, your Trello username, the lists that correspond to Todo (one or more), In Progress, and Done, and optional label filters.
+
+```bash
+ttt init --source trello
+```
+
+### Local board
+
+A local board needs no account and uses a team key to number issues (`MP-1`, `MP-2`, and so on).
+Use `--email` to override `<name>@local` and `--team-name` to override the team display name.
+
+```bash
+ttt init --source local --team MP --user Alice --members Bob,Carol --labels Bug,Feature --yes
+ttt init --source local --team MP --statuses 'Todo,In Progress,Review:started,Shipped:completed,Canceled'
+```
+
+The default workflow is Backlog, Todo, In Progress, In Review, Done, Canceled.
+Use `Name:type` to choose a status type (`backlog`, `unstarted`, `started`, `completed`, or `canceled`), or leave the type out to infer it from the name.
+Init uses these types to pick claim, done, and review statuses; reinitializing keeps issues, numbering, and statuses and adds new members and labels.
+
+```text
+.ttt/local/
+├── board.toon              # Team, next_number, statuses, labels
+├── issues/MP-1.toon        # One file per issue
+└── migration-linear.toon   # Migration journal
+```
+
+Users are stored in `config.toon`; children are issues that name a parent.
+Both issues record each blocks, blocked-by, or related link.
+Issue numbers are allocated under a lock and never reused.
+The board lives outside Git in `.ttt`; back it up or [migrate it to Linear](#ttt-migrate).
+
+### Completion modes
+
+These modes apply to Linear only.
+Trello and local boards use simple completion: move the ticket to Done and comment with the commit.
+
+| Mode | Result |
+| --- | --- |
+| `simple` | Move the ticket and its parent to Done; default without a QA team. |
+| `strict_review` | Move the ticket to dev testing and its parent to QA testing. |
+| `upstream_strict` | Move the ticket to Done and its parent to testing; without a parent, move the ticket directly to dev testing instead. Default with a QA team. |
+| `upstream_not_strict` | Move the ticket to Done and its parent to testing; without a parent, there is no fallback. |
+
+## Daily workflow
+
+In Claude Code, use `/ttt:sync`, `/ttt:work-on next`, `/ttt:estimate MP-123 6`, and `/ttt:done`.
+The corresponding CLI workflow is:
 
 ```bash
 ttt sync
 ttt claim next
 ttt estimate MP-123 6
-ttt done -m "Completed the task"
+ttt done MP-123 --message 'Fixed the login redirect'
 ```
 
----
+## Commands
 
-## CLI Reference
+| Command | Purpose |
+| --- | --- |
+| [`init`](#ttt-init) | Set up a task source. |
+| [`sync`](#ttt-sync) | Refresh the local cache. |
+| [`claim`](#ttt-claim) (`work-on`) | Start work on tickets. |
+| [`estimate`](#ttt-estimate) | Save an estimate in hours. |
+| [`done`](#ttt-done) | Complete tickets. |
+| [`status`](#ttt-status) | Read or change status. |
+| [`show`](#ttt-show) | Look up or search issues. |
+| [`comment`](#ttt-comment) | Post a comment. |
+| [`create`](#ttt-create) | Create an issue. |
+| [`assign`](#ttt-assign) | Change the assignee. |
+| [`edit`](#ttt-edit) | Update issue fields. |
+| [`cancel`](#ttt-cancel) | Cancel an issue. |
+| [`order`](#ttt-order) | Track a train batch. |
+| [`migrate`](#ttt-migrate) | Move a local board to Linear. |
+| [`skills` / `skill`](#ttt-skills--ttt-skill) | List or print bundled instructions. |
+| [`config`](#ttt-config) | Inspect or change settings. |
 
 ### `ttt init`
 
-Initialize configuration in current directory.
+Initialize configuration in the current directory.
 
 ```bash
-ttt init                           # Interactive mode (select source)
-ttt init --source=linear           # Initialize for Linear
-ttt init --source=trello           # Initialize for Trello
-ttt init --source local --team MP  # Local board, issues MP-1, MP-2, ...
-ttt init --user alice@example.com  # Pre-select user
-ttt init --label Frontend          # Set default label
-ttt init --force                   # Overwrite existing config
+ttt init --help                                     # List setup options
+ttt init --source linear --team ENG --user alice@example.com --labels Frontend,Backend
+ttt init --source trello --team 'Product Board'      # Select a Trello board
+ttt init --source local --team MP --yes              # Create a local board without prompts
+ttt init --force                                    # Replace existing configuration
 ```
+
+Use environment variables for credentials; the equivalent flags are `--api-key`, `--trello-key`, and `--trello-token`.
+The local source also accepts `--email`, `--members`, `--team-name`, and `--statuses`.
 
 ### `ttt sync`
 
-Sync current cycle issues from Linear/Trello.
-
-Only issues assigned to `current_user` are synced. Leave `current_user` empty in
-`.ttt/local.toon` for a team-wide sync.
+Refresh `cycle.toon` from the configured source.
 
 ```bash
-ttt sync              # Sync Todo/In Progress issues (fast)
-ttt sync --all        # Sync all issues regardless of status
-ttt sync MP-123       # Sync specific issue only
-ttt sync --update     # Push local status changes to remote (for local mode)
+ttt sync                 # Fetch Todo and In Progress issues
+ttt sync --all           # Include other statuses
+ttt sync MP-123          # Fetch a specific issue
+ttt sync --update        # Push local status changes before fetching
 ```
+
+Sync filters by `current_user` in `local.toon` and by any configured labels; leave `current_user` empty for a team-wide sync unless using Linear OAuth, which requires an identity.
+Existing local status and effort estimates are preserved.
+A local board writes directly to disk and has nothing to sync.
 
 ### `ttt claim`
 
-Claim ticket(s): move them to in-progress locally and on the remote source.
-Alias: `ttt work-on`.
+Move tickets to in-progress; `ttt work-on` is an alias.
 
 ```bash
-ttt claim                  # Interactive multi-select
-ttt claim MP-123           # Claim one ticket
-ttt claim MP-123 MP-124    # Batch claim
-ttt claim next             # Claim highest priority pending task
-ttt claim next 3           # Claim top 3 pending tasks
-ttt claim --dry-run        # Preview without changes
-ttt claim MP-123 --order auto --project app   # Also record it in the project's open work order
+ttt claim                               # Select interactively
+ttt claim MP-123 MP-124                  # Claim explicit IDs
+ttt claim next 3 --dry-run               # Preview the top pending tickets
+ttt claim MP-123 --order auto --project app  # Also record the ticket in a work order
 ```
 
-Completed, in-review, and blocked tickets are reported and skipped without
-stopping the rest of the batch. An ID that local data does not hold (for example
-a Backlog ticket outside the cycle) is fetched from the source, stored locally,
-and claimed like any other; with `--dry-run` it is shown but not stored. An ID
-found neither locally nor at the source aborts before anything is claimed.
-A ticket that is already closed (done or canceled) is reported and skipped. Note
-that a full `ttt sync` rewrites local data from the current cycle, so a stored
-ticket outside it drops out on the next sync (`ttt done <id> --from-remote`
-still completes it).
+Completed, canceled, in-review, and blocked tickets are reported and skipped.
+An ID missing from the cache is fetched from the source and stored unless previewing; if an ID cannot be found at all, nothing is claimed.
+A later full sync removes cached tickets outside the cycle; `ttt done --from-remote` can still complete them.
 
-On a local board, where no one hands tickets out, `next` takes unassigned
-tickets in a Todo status when none is assigned to you, and leaves them
-unassigned.
-
-`--order <id|auto>` also records the claimed tickets in a [work order](#ttt-order).
-`auto` means the project's open order; when the last one was sealed, a new order `<project>/<YYYY-MM-DD>-<next letter>` is opened.
-`--project <name>` names the project for `auto` (default: the directory that holds `.ttt`).
-An order that cannot take the ticket (sealed, handed off, closed) refuses before anything is claimed.
+`next` selects your pending tickets by priority; on a local board, if none are assigned to you, it picks unassigned Todo tickets and leaves them unassigned.
+`--order` accepts an explicit order ID or `auto`, which uses the open order for `--project` (default: the directory holding `.ttt`) or opens the next one.
+An order that cannot take the ticket is rejected before anything is claimed.
 
 ### `ttt estimate`
 
-Save a local human-effort estimate that persists in `.ttt/cycle.toon`.
+Save a human-effort estimate in hours in `cycle.toon`.
 
 ```bash
-ttt estimate MP-123 6                         # Save a 6-hour estimate
-ttt estimate 2.5                              # Save estimate for current in-progress task
-ttt estimate MP-123 16 --note "API pending"   # Save estimate with a note
-ttt estimate MP-123 --clear                   # Remove saved estimate
+ttt estimate 2.5                            # Estimate the current in-progress task
+ttt estimate MP-123 6 --note 'API pending'   # Save hours and an assumption
+ttt estimate MP-123 --clear                  # Remove the estimate
 ```
+
+Decimal hours are accepted; these are local estimates, not the source's estimate points.
 
 ### `ttt done`
 
-Mark task as completed.
+Complete tickets using the configured completion mode and record the commit.
 
 ```bash
-ttt done                         # Auto-select if only one in-progress
-ttt done MP-123                  # Specific issue
-ttt done MP-123 MP-124 -m "Merged in v1.2.0"   # Several issues, one message
-ttt done -m "Fixed the bug"      # With completion message
-ttt done MP-123 --from-remote    # Fetch from remote (bypasses local data check)
-ttt done MP-123 --commit 1a2b3c4 # Record this commit instead of HEAD
-ttt done MP-123 --commit 1a2b3c4 --repo ~/projects/app   # ...read from another repository
+ttt done                                     # Complete the sole in-progress task
+ttt done MP-123 MP-124 --message 'Merged'    # Use one message for both tickets
+ttt done MP-123 --from-remote                 # Bypass the cache or complete directly from Todo
+ttt done MP-123 --commit 1a2b3c4 --repo ~/projects/app  # Record an earlier commit in another checkout
 ```
 
-Use `--from-remote` (or `-r`) when the issue exists in remote but not in local sync data, or when the ticket is still Todo and you want to complete it without `ttt claim` (no extra In Progress transition). `ttt done` without it only accepts in-progress tasks.
+Without `--from-remote`, tickets must be in progress unless they qualify for a skip; `--from-remote` can complete a Todo ticket without an intermediate In Progress transition.
+The default commit is `HEAD` and the default repository is the current directory.
 
-Use `--commit <sha>` (and `--repo <path>` when the commit lives in another checkout) to close a ticket whose commit was merged earlier. Without it, the current HEAD is recorded.
+Options apply to every ID, and IDs repeated with different capitalization count once.
+Every ID must resolve before any ticket moves; an unknown or ineligible ID aborts the batch before completion starts.
+Tickets already done, or already at the testing status under `strict_review`, are reported and skipped.
+Each ticket gets a result line; after validation, a failing ticket does not stop the rest, and any failure gives a nonzero exit code.
+Use [`ttt order`](#ttt-order) to close an entire train batch after merge.
 
-With several IDs, `-m`, `--commit`, `--repo`, and `--from-remote` apply to every ticket.
-Every ID must resolve first: one that is unknown or not in progress stops the run before any ticket moves.
-Each ticket gets a result line, and one failing ticket does not stop the rest.
-A ticket that is already done (or, under `strict_review`, already at the testing status) is reported and skipped, so a run can be repeated after a partial failure.
-IDs repeated in another case count once.
-The exit code is non-zero when any ticket failed.
-To close a whole train batch after its merge, use a [work order](#ttt-order) instead.
+### `ttt status`
+
+Show or change a ticket's status.
+
+```bash
+ttt status                        # Show the in-progress task
+ttt status MP-123                 # Show a specific issue
+ttt status MP-123 --set +1         # Advance one step
+ttt status MP-123 --set blocked    # Mark it as blocked
+```
+
+`--set` accepts `+1`, `-1`, `+2`, or `-2` to move through `pending` → `in-progress` → `completed`, or those names to set the status directly.
+Use `todo` or `done` to target the corresponding source status; `blocked` syncs to Linear if a blocked status is configured.
+
+### `ttt show`
+
+Show issue details or search the local cache or source.
+
+```bash
+ttt show MP-123 --export                             # Export cached details as Markdown
+ttt show --label frontend --priority 1                # Find urgent frontend issues
+ttt show --remote --status Backlog --user me          # Find your assigned backlog tickets
+ttt show --remote --any-cycle --creator me             # Find tickets you created across cycles
+```
+
+Remote searches default to the current cycle, configured assignee, and Todo/In Progress; `--status` and `--user` override their respective filters.
+`--user` accepts `me` and `unassigned`; search remotely for another assignee if their tickets are not cached.
+`--priority` takes `0` (none), `1` (urgent), `2` (high), `3` (medium), or `4` (low).
+
+`--creator` and `--any-cycle` require `--remote`; `--creator` is Linear-only and accepts `me`, an email, or a name.
+With `--creator` and no `--user`, the search is not scoped by assignee.
+`--status Backlog` lifts the remote cycle filter; `--any-cycle` has no effect on Trello, which has no cycles.
+On a local board, `--remote` reads the board rather than the cache.
+
+### `ttt comment`
+
+Add a comment to an issue at the source.
+
+```bash
+ttt comment MP-123 --message 'Fixed the layout bug'  # Comment on a named issue
+ttt comment -m 'Still investigating'                 # Comment on the current task
+```
+
+`--message` is required; without an ID, the command needs a current in-progress task.
+
+### `ttt create`
+
+Create an issue at the source and add it to the local cache.
+
+```bash
+ttt create                              # Answer interactive prompts
+ttt create --title 'Fix login' --description 'Redirect repeats' --assignee alice --priority 2 --label Bug --status Todo --no-interactive
+ttt create --title 'Write regression test' --parent MP-123 --estimate 3  # Create a child with points
+```
+
+`--title` is required with `--no-interactive`; use a configured user key for `--assignee`, `0`–`4` for `--priority`, and commas between labels.
+Trello rejects `--parent`; source estimate points are for Linear and the local board.
+
+### `ttt assign`
+
+Change an issue's assignee.
+
+```bash
+ttt assign MP-123 --assignee alice   # Use a configured user key
+ttt assign MP-123                    # Select a user interactively
+ttt assign --assignee alice          # Reassign the current task
+```
+
+An unknown user key fails; without an issue ID, the command needs a current task.
+
+### `ttt edit`
+
+Update an existing issue's fields or add relations.
+
+```bash
+ttt edit MP-123                        # Edit interactively
+ttt edit MP-123 --title 'Fix redirect' --description 'Login loops' --priority 2 --label Bug,Frontend --no-interactive
+ttt edit MP-123 --estimate 3 --blocks MP-124 --blocked-by MP-120 --related MP-125  # Set points and add relations
+```
+
+Without an ID, edits apply to the current task.
+`--label` replaces existing labels; relation flags add links and take comma-separated IDs.
+Trello does not support relations or source estimate points.
+
+### `ttt cancel`
+
+Move an issue to the source's canceled status.
+
+```bash
+ttt cancel MP-123          # Confirm before canceling
+ttt cancel MP-123 --yes    # Skip confirmation
+```
+
+The issue ID is required, and the command fails if it cannot find a canceled status at the source or the source is Trello.
+Declining confirmation exits successfully without making changes.
 
 ### `ttt order`
 
 A work order is one TOON file per train batch.
-It carries the batch's tickets from claim to Done, with each ticket's branch, MR, head, review verdict, and passed test runs in one place.
-Use it when several tickets ride one integration branch and are closed together after its merge.
+It tracks tickets from claim to Done, including their branches, MRs, heads, reviews, and test runs.
+Use it when tickets share an integration branch and must close together after merge.
 
 ```bash
-# Coordinator (the one writer while tickets are being worked on)
-ttt claim MP-1 MP-2 --order auto --project app      # Claim into the project's open order
+# Coordinator: collect tickets, record evidence, and hand off in the train MR
+ttt claim MP-1 --order auto --project app
 ttt order set app/2026-11-11-a MP-1 --branch feat/mp-1 --mr '!812' --head 1a2b3c4 \
-    --review "P0/P1=0" --tests "bun test scripts/x = pass"
-ttt order review app/2026-11-11-a MP-1 MP-2         # Move to the testing status, keep the assignee
+  --review 'P0/P1=0' --tests 'bun test scripts/x = pass'
+ttt order review app/2026-11-11-a MP-1
 ttt order train app/2026-11-11-a --branch agent-train/2026-11-11-a --mr '!900'
-ttt order seal app/2026-11-11-a --gated-head 5d6e7f8   # No more tickets
-ttt order export app/2026-11-11-a --handoff         # Paste the block into the train MR
+ttt order seal app/2026-11-11-a --gated-head 5d6e7f8
+ttt order export app/2026-11-11-a --handoff
 
-# Integrator (the writer after the handoff)
-glab mr view 900 | ttt order import -               # Reads the block out of any text
+# Integrator: import before closing the merged batch
+glab mr view 900 | ttt order import -
 ttt order close app/2026-11-11-a --merged 9a8b7c6 --version v1.2.0 --dry-run
 ttt order close app/2026-11-11-a --merged 9a8b7c6 --version v1.2.0
-
-# A ticket pulled out of the train keeps its history
-ttt order return app/2026-11-11-a MP-2 --reason "waits for MP-9" > notice.md   # Integrator
-ttt order carry MP-2 --to auto --project app --text notice.md                  # Coordinator: into the next order
-
-# A ticket fixed during integration
-ttt order rework app/2026-11-11-a MP-1 --reason "gate red"   # Back to in-progress; a sealed order reopens
 ```
 
-| Command | What it does |
-|---------|--------------|
-| `open [<project>/<code>] [--project p] [--reviewer r]` | Open an order. Without an id the code is `<YYYY-MM-DD>-<next letter>`. |
-| `list [--project p] [--all]` | List orders; closed ones only with `--all`. |
-| `show <id> [--toon]` | Show an order, or its stored TOON. |
-| `set <id> <ticket> [--branch --mr --head --review --tests]` | Record what a worker reported. Each `--tests "<cmd> [@ <sha>] [= <result>]"` appends one run; the SHA defaults to the ticket's head and the result to `pass`. A review is bound to the head it was recorded on. |
-| `review <id> <ticket>... [--status name]` | Move tickets to the testing status (`status_transitions.testing`, else `dev_testing_status`) and mark them in-review. |
-| `train <id> [--branch b] [--mr mr]` | Record the train branch and its merge request. |
-| `seal <id> --gated-head <sha>` | Fix the batch on the head the gate passed on. Every ticket must be in review, dropped, or returned. |
-| `drop <id> <ticket> --reason <text>` | Leave a ticket out of the batch. Its remote status is not touched. |
-| `rework <id> <ticket> --reason <text>` | Send an in-review ticket back to in-progress, in the order and at the source (assignee unchanged). A sealed order reopens and its gated head is cleared. |
-| `return <id> <ticket>... --reason <text>` | Writer (normally the integrator): hand tickets back to the coordinator. Marks them returned, moves them to in-progress at the source, and prints a return notice block. Safe to repeat. |
-| `carry <ticket>... --to <id\|auto> [--project p] [--from id \| --text file\|-]` | Coordinator: take tickets into another open order with branch, MR, head, review, and test runs, plus a `carried_from` record. |
-| `export <id> [--handoff]` | Print the order as a fenced block. `--handoff` makes the local copy read-only. |
-| `import <file\|-> [--id id] [--force] [--returns \| --order]` | Take the block from a file or stdin; the importer becomes the writer. A return notice is recorded on the local copy instead, without changing the writer. |
-| `reclaim <id>` | Take a handed-off order back when it was returned without an export. |
-| `close <id> --merged <sha> [--version v] [--dry-run]` | Complete every in-review ticket and comment on each. |
+| Subcommand | Purpose |
+| --- | --- |
+| `open` | Open a project order; use `--reviewer` to record its reviewer. |
+| `list` | List orders; `--all` includes closed orders. |
+| `show` | Show an order; `--toon` prints the stored data. |
+| `set` | Record ticket metadata and append test runs. |
+| `review` | Move tickets to testing; `--status` overrides the destination. |
+| `train` | Record the train branch and MR. |
+| `seal` | Stop taking tickets and record the gated head. |
+| `drop` | Exclude a ticket with `--reason`; `--notice` prints a return notice. |
+| `rework` | Send a ticket back to in-progress within the order. |
+| `return` | Hand tickets back with their history. |
+| `carry` | Bring tickets and their history into another order (`--to`, `--from`, `--text`). |
+| `export` | Print a transferable block; `--handoff` makes the local copy read-only. |
+| `import` | Read an order or return notice (`--id`, `--force`, `--returns`, `--order`). |
+| `reclaim` | Take back the pen if the order came back without an export. |
+| `close` | Complete the batch after merge. |
 
-How an order behaves:
+See [Work orders](./docs/work-orders.md) for the full rules and command arguments.
 
-- **Storage.** Orders live in `.ttt/orders/<project>/<code>.toon` on the writer's machine and are never committed. Writes are atomic (temp file, then rename) and serialized by a lock per project. The default project is the directory that holds `.ttt`.
-- **Stages.** `open` → `sealed` → `merged` → `closed`. A project holds one open order at a time. After the seal, `ttt claim --order auto` opens the next one. A ticket fixed inside its order goes through `rework`: the order is `open` again without a gated head, so record the new head with `set`, `review` it, and `seal` again.
-- **Ticket states.** `in-progress`, `in-review`, `dropped`, `returned`, `done`. A dropped or returned ticket is never completed by `close`, does not block `seal` or `close`, and may be taken by another order.
-- **Return and carry.** `return` keeps the ticket's record and adds who returned it, when, and why. The notice it prints (a fenced `toon ttt-return` block) holds the returned tickets' full records. The coordinator's `import` records it on its copy, even a handed-off one, and stays read-only; a text holding both an order block and a notice needs `--returns` or `--order`. `carry` reads the history from a local order (`--from`, else the newest order of the project that holds the ticket) or from a notice or order block in `--text`, and puts the ticket in progress in the destination (`auto`: the project's open order, opened if there is none). A source this machine writes marks the ticket dropped with reason `carried to <order>`. A ticket still held by a writer elsewhere (in progress or in review in a handed-off order) is refused until that writer returns it. `carry` does not change remote statuses.
-- **Stale review.** The head a review was recorded on is stored as `review_head`. When `set --head` moves the head without a new `--review`, `show` marks the review `stale: reviewed <old>, head now <new>` and `seal` warns. Test runs keep the SHA they ran on. Orders written before this field existed are never marked.
-- **One writer.** Workers report; the coordinator records. `export --handoff` passes the pen to the integrator, and write commands on the handed-off copy refuse with the way back: import the returned copy, or `reclaim`. An import never overwrites a writable local copy without `--force`, and never takes an older revision.
-- **Close.** Each in-review ticket goes through the same completion handler as `ttt done`, so `completion_mode` and parent issues apply. Each gets one comment with its MR, the merge commit, the version, and the order id. Dropped and returned tickets are untouched. A ticket canceled at the source, or moved out of review since the seal, stops the close until it is dropped or sent back to review. Close requires the done status: a completion mode that leaves a ticket at testing (`strict_review`, or `upstream_strict` without a parent to take it) fails that ticket and keeps the order merged. A rerun skips what is already done and does not comment twice.
-- **Identity.** The writer's name in `owner` and the log is `TTT_ACTOR`, else `<current_user>@<hostname>`.
+### `ttt migrate`
 
-A ticket rides one order per project at a time: claiming or carrying it into a second order of the same project, or having `review` adopt it there, is refused until it is dropped or returned from the first. `review` leaves a Done or Canceled ticket where it is.
-
-### `ttt status`
-
-Show or modify task status.
+Move a local board into a Linear team.
 
 ```bash
-ttt status              # Show current in-progress task
-ttt status MP-123       # Show specific issue status
-ttt status MP-123 --set +1      # Move to next status
-ttt status MP-123 --set done    # Mark as done
-ttt status MP-123 --set blocked # Set as blocked (waiting on dependency)
+ttt migrate --to linear --dry-run    # Plan only; no writes
+ttt migrate --to linear --team ENG   # Migrate to the chosen team
+ttt sync                             # Refresh the cache from Linear
 ```
 
-### `ttt show`
+Linear credentials are required; use `--team` with a key, name, or ID when credentials can see multiple teams.
+Issues keep their status (same name, otherwise first status of the same type), labels (created if missing), priority, estimate, parent, comments (with original author and date in the text), and blocks/related relations.
+Assignees are matched by email, then by an unambiguous name; unmatched users leave their issues unassigned.
+The plan reports what is not transferred: estimates off the team's scale, cycles, creator, and started/completed/canceled dates.
 
-Show issue details or search issues from local cycle data.
-
-```bash
-ttt show                       # Show all issues in local cycle data
-ttt show MP-123                # Show specific issue from local data
-ttt show MP-123 --remote       # Fetch specific issue from remote
-ttt show --label frontend      # Filter by label
-ttt show --status "In Progress" --user me   # My in-progress issues
-ttt show --priority 1          # Show urgent issues
-ttt show --export              # Export as markdown
-ttt show --remote --status Backlog --creator me   # Backlog tickets I created
-ttt show --remote --status Backlog --user me      # Backlog tickets assigned to me
-ttt show --remote --any-cycle --creator me        # My tickets in any cycle
-```
-
-Two options widen a `--remote` search beyond what `ttt sync` stores (both need
-`--remote`; otherwise the command fails instead of ignoring them):
-
-- `--creator <me|email|name>` filters by who created the issue (Linear only;
-  Trello cards expose no creator, so it fails there). Without `--user`, the
-  assignee scope is lifted, so tickets you created for others or left
-  unassigned show up.
-- `--any-cycle` searches outside the current cycle. `--status Backlog` implies
-  it, because backlog tickets usually belong to no cycle. Trello has no cycles,
-  so there it changes nothing.
+Each step is journaled with its destination ID before it is sent, so interrupted runs can resume without duplicates and send local edits as updates.
+A lock prevents concurrent migrations.
+Only after success do configuration, cached tasks, and work orders switch to Linear IDs; the local board remains as a record.
+An order still working a ticket missing from the board blocks migration rather than leaving an ambiguous ID.
 
 ### `ttt skills` / `ttt skill`
 
-Print the agent skill text bundled with this version of the CLI.
-An agent setup installs only a short stub skill that says to run these commands, so the instructions an agent follows always match the installed `ttt`.
+List or print skill instructions bundled with the installed CLI.
 
 ```bash
-ttt skills                                         # Bundled skills, their pages, and the ttt version
-ttt skill managing-linear-tasks                    # The skill; its header lists the pages
-ttt skill managing-linear-tasks orders-coordinator # Work orders: the coordinator's side
-ttt skill managing-linear-tasks orders-integrator  # Work orders: the integrator's side
+ttt skills                                          # List skills, pages, and CLI version
+ttt skill managing-linear-tasks                     # Print the main instructions
+ttt skill managing-linear-tasks orders-coordinator   # Print the coordinator page
+ttt skill managing-linear-tasks orders-integrator    # Print the integrator page
 ```
 
-The text lives in `bundled-skills/<name>/index.md` (plus one `<page>.md` per page) inside the package and is read from the installed package's directory, not the working directory.
+The CLI reads `bundled-skills/<name>/index.md` or `<page>.md` inside the installed package, not from the working directory.
 
 ### `ttt config`
 
-Configure settings.
+Inspect or change configuration.
 
 ```bash
-ttt config              # Show current configuration
-ttt config status       # Configure status mappings
-ttt config filters      # Configure label/user filters
-ttt config teams        # Configure multi-team selection
+ttt config show      # Show configuration; ttt config does the same
+ttt config status    # Set Todo, In Progress, Done, and testing mappings
+ttt config filters   # Set included and excluded labels
+ttt config teams     # Select teams
 ```
 
 ## Configuration
 
-### Directory Structure
+### Files in `.ttt`
 
-```
-your-project/
-└── .ttt/
-    ├── config.toon     # Team config (gitignore recommended)
-    ├── local.toon      # Personal settings (gitignore)
-    ├── cycle.toon      # Current cycle data + local estimates (auto-generated)
-    ├── orders/         # Work orders: <project>/<code>.toon (never commit)
-    └── output/         # Downloaded attachments (images, files)
-```
-
-### Local board
-
-`ttt init --source local` keeps a Linear-shaped work board in `.ttt/local`,
-with no Linear or Trello login. Every command works on it the same way:
-`create`, `show` (also `--remote`, which reads the whole board), `status`,
-`assign`, `edit`, `cancel`, `comment`, `claim`, `done`, `estimate`, and work
-orders. `ttt sync` has nothing to do and says so.
-
-```bash
-ttt init --source local --team MP --user "Alice" --members "Bob,Carol" \
-  --labels "Bug,Feature" -y
-ttt create -t "Fix login" -p 2 -l Bug --estimate 3
-ttt create -t "Write the test" --parent MP-1
-ttt edit MP-2 --blocked-by MP-1
-ttt claim next
-ttt done MP-1 -m "Fixed"
+```text
+.ttt/
+├── config.toon     # Team and source settings
+├── local.toon      # Personal settings
+├── cycle.toon      # Cycle cache and local effort estimates
+├── orders/         # Work orders: <project>/<code>.toon
+├── output/         # Downloaded attachments
+└── local/          # Local board and migration journal
 ```
 
-`--statuses "Todo, Doing, Review:started, Shipped:completed, Dropped"` sets
-your own workflow; each status has a Linear state type (`backlog`,
-`unstarted`, `started`, `completed`, `canceled`), written after `:` or
-guessed from the name. Init picks claim, done, and review statuses from the
-types. Running init again keeps the board's issues, numbering, and statuses
-and adds new labels and members.
+Keep `.ttt` out of Git.
 
-On disk, everything is TOON:
+### Environment variables
 
-```
-.ttt/local/
-├── board.toon              # team key and name, next_number, statuses, labels
-├── issues/MP-1.toon        # one issue per file
-└── migration-linear.toon   # written by ttt migrate
-```
+| Variable or option | Purpose |
+| --- | --- |
+| `LINEAR_API_KEY` | Personal Linear key; takes precedence over OAuth. |
+| `LINEAR_ACCESS_TOKEN` | Linear OAuth access token; used if no API key is set. |
+| `LINEAR_CLIENT_ID` | Linear OAuth app ID; used with the secret if neither credential above is set. |
+| `LINEAR_CLIENT_SECRET` | Secret for the Linear OAuth app. |
+| `LINEAR_OAUTH_SCOPE` | App token scope; default: `read,write`. |
+| `LINEAR_OAUTH_TOKEN_CACHE` | Token cache path; default: `$XDG_STATE_HOME/team-toon-tack/linear-oauth-<hash>.json`, with `~/.local/state` as the state directory if unset. |
+| `LINEAR_TTT_USER` | OAuth identity (email, config key, or Linear ID) if `current_user` is unset. |
+| `TRELLO_API_KEY` | Required Trello API key. |
+| `TRELLO_TOKEN` | Required Trello authorization token. |
+| `TOON_DIR` | Override the settings directory; otherwise use the nearest ancestor's `.ttt`, or `.ttt` in the current directory if none is found. |
+| `TTT_ACTOR` | Work-order writer; default: `<current_user>@<hostname>`. |
+| `--dir` / `-d` | Override `TOON_DIR`; use `--dir` with `create`, `edit`, and `comment`, where the global `-d` is not recognized. |
 
-An issue holds `identifier`, `number`, `title`, `description`, `state`,
-`priority`, `labels`, `assignee`, `estimate`, `parent`, `relations`
-(`blocks`, `blocked_by`, `related`, written on both issues), `comments`,
-`cycle`, `creator`, and `created_at`/`updated_at` (plus `started_at`,
-`completed_at`, `canceled_at`). Children are the issues that name a parent.
-Numbers come from `next_number` under a lock file, so two `ttt create` runs
-at once get different numbers, and a number is never handed out twice.
-Users stay in `config.toon`; a user without an email gets `<name>@local`.
-
-`.ttt` is in `.gitignore`, so the board lives only in this checkout: back it
-up or migrate it.
-
-#### Moving to Linear
-
-```bash
-export LINEAR_API_KEY="lin_api_xxxxx"
-ttt migrate --to linear --dry-run          # The plan; writes nothing
-ttt migrate --to linear --team ENG         # Do it
-ttt sync
-```
-
-Migrate creates every issue in the Linear team with its state (same name,
-else the first state of the same type), labels (created when missing),
-priority, estimate, assignee (matched by email, then name; else unassigned),
-parent, comments (author and date on the first line), and blocks/related
-relations. It writes each step to `.ttt/local/migration-linear.toon` with
-the id Linear will store before sending it, so a failed or interrupted run
-is rerun with the same command and never creates an issue twice. Only after
-every step succeeded does `config.toon` switch to Linear; `cycle.toon` keeps
-its tasks under their new IDs, and the local board stays as a record.
-Work orders under `.ttt/orders` switch to the Linear IDs at the same time, so
-`ttt order review` and `close` act on the migrated issues, not on another
-team's issue that happens to share a local ID; an order still working a
-ticket that is no longer on the board refuses the migration.
-
-A rerun also sends issues edited since an earlier run created them as
-updates. A run holds `.ttt/local/migration.lock`, so a second run started
-meanwhile is refused. The plan names what does not go over: estimates off
-the team's scale, cycles, the creator, and the started, completed, and
-canceled dates (Linear sets those itself). A name that several Linear users
-share matches none of them; set the user's email in `config.toon` to pick
-one.
-
-### Environment Variables
-
-| Variable | Description |
-|----------|-------------|
-| `LINEAR_API_KEY` | **Required for Linear** (and `ttt migrate`) unless you use an OAuth app. Your Linear API key; wins over the OAuth variables when set |
-| `LINEAR_ACCESS_TOKEN` | A ready Linear OAuth access token (used when `LINEAR_API_KEY` is not set) |
-| `LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET` | Linear OAuth app with Client credentials (used when neither of the above is set). See [Linear OAuth app](#linear-oauth-app-own-rate-limit) |
-| `LINEAR_OAUTH_SCOPE` | Scopes for the OAuth app token (default: `read,write`) |
-| `LINEAR_OAUTH_TOKEN_CACHE` | Token cache file (default: `$XDG_STATE_HOME/team-toon-tack/linear-oauth-<hash>.json`, i.e. `~/.local/state/team-toon-tack/`) |
-| `LINEAR_TTT_USER` | Who "me" is under an OAuth app: a user email, config key or Linear id. Used when `local.toon` has no `current_user` |
-| `TRELLO_API_KEY` | **Required for Trello.** Your Trello API key |
-| `TRELLO_TOKEN` | **Required for Trello.** Your Trello authorization token |
-| `TOON_DIR` | Config directory (default: `.ttt`) |
-| `TTT_ACTOR` | Writer's name in work orders (default: `<current_user>@<hostname>`) |
-
-### Linear OAuth app (own rate limit)
-
-An unattended machine can authenticate as its own Linear OAuth app instead of sharing a personal API key, which gives it a separate rate-limit quota.
-
-1. In Linear, open **Settings → API → OAuth applications → New** and create an app. Turn on **Client credentials**.
-2. Export the app's credentials (and, optionally, the scope):
-
-   ```bash
-   export LINEAR_CLIENT_ID="..."
-   export LINEAR_CLIENT_SECRET="..."
-   export LINEAR_OAUTH_SCOPE="read,write"   # optional, this is the default
-   export LINEAR_TTT_USER="you@example.com" # who "me" means, see below
-   ```
-
-3. Run `ttt` as usual. It requests a `client_credentials` token (about 30 days, no refresh token), caches it in a `0600` file under `~/.local/state/team-toon-tack/`, reuses it until less than 24 hours remain, and on a `401` refetches once before failing. Tokens and secrets are never printed; errors name the variable, not the value.
-
-Credential precedence: `LINEAR_API_KEY` → `LINEAR_ACCESS_TOKEN` → `LINEAR_CLIENT_ID` + `LINEAR_CLIENT_SECRET`. Existing API-key setups are unchanged.
-
-- **Scope:** keep `LINEAR_OAUTH_SCOPE` fixed per app. Requesting different scopes replaces the app's existing tokens, so two machines using different scopes would invalidate each other.
-- **"me":** under an OAuth app, Linear's `viewer` is the app, not a person. ttt never uses `viewer` to decide who "me" is; it uses `current_user` from `local.toon`, else `LINEAR_TTT_USER`. With neither set, commands that scope by user (`sync`, `claim`, `show --user me` / `--creator me`) fail with an error instead of silently covering every user. `LINEAR_ACCESS_TOKEN` is assumed to be an app token and follows the same rule.
-- Comments and updates you make appear as the app.
-
-### Trello Setup
-
-1. Get your API key from: https://trello.com/power-ups/admin
-2. Generate a token by visiting the authorization URL shown during `ttt init`
-3. Set both `TRELLO_API_KEY` and `TRELLO_TOKEN` in your environment
-
-### Concept Mapping: Linear vs Trello vs local
+### Linear, Trello, and local board concepts
 
 | Concept | Linear | Trello | Local board |
-|---------|--------|--------|-------------|
+| --- | --- | --- | --- |
 | Container | Team | Board | Team key in `board.toon` |
 | Task | Issue | Card | `issues/<KEY>-<n>.toon` |
-| Status | Workflow State | List | Status with a state type |
+| Status | Workflow state | List | Status with a type |
 | Tag | Label | Label | Label |
-| Sprint | Cycle | - (not supported) | `current_cycle` (optional) |
-| Parent | Parent Issue | - (not supported) | `parent` |
-| Relations | Blocks / Related | - (not supported) | `relations` |
-
-## Claude Code Plugin
-
-Install the plugin for Claude Code integration:
-
-```
-/plugin marketplace add wayne930242/team-toon-tack
-/plugin install team-toon-tack@ttt-marketplace
-```
-
-### Available Commands
-
-| Command | Description |
-|---------|-------------|
-| `/ttt:sync` | Sync issues to local cycle data |
-| `/ttt:work-on` | Claim ticket(s) and work on them |
-| `/ttt:estimate` | Save a local human-effort estimate |
-| `/ttt:done` | Mark one or more tasks as completed |
-| `/ttt:order` | Work orders: carry a train batch from claim to Done |
-| `/ttt:status` | Show or modify task status |
-| `/ttt:show` | Show issue details or search issues |
-
-### Auto-Activated Skill
-
-The plugin includes a `managing-linear-tasks` skill that automatically activates when working with tasks. It is a stub: it tells the agent to run `ttt skill managing-linear-tasks`, which prints the full instructions bundled with the installed CLI (see [`ttt skills`](#ttt-skills--ttt-skill)).
+| Sprint | Cycle | Not supported | `current_cycle` (optional) |
+| Parent | Parent issue | Not supported | `parent` |
+| Relations | Blocks / related | Not supported | `relations` |
 
 ## License
 
-MIT
+[MIT](./LICENSE)
