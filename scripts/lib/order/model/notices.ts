@@ -49,9 +49,8 @@ export function adoptCarried(
 			mr: source.mr,
 			head: source.head,
 			review: source.review,
-			review_head: source.review
-				? (source.review_head ?? source.head)
-				: undefined,
+			// A verdict not bound to a head stays unbound: seal refuses it
+			review_head: source.review ? source.review_head : undefined,
 		};
 		const tests = source.tests.map((run) => ({ ...run }));
 		const carriedFrom = { order: sourceId, at: stamp.at, by: stamp.by };

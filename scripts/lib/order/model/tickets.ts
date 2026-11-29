@@ -12,6 +12,7 @@ import {
 	assertAcceptsTickets,
 	assertSha,
 	assertWritable,
+	describeStaleness,
 	findTicket,
 	hasLeft,
 	log,
@@ -198,7 +199,7 @@ export function setTicket(
 	log(
 		order,
 		stamp,
-		`set ${ticketId}: ${changed.join(", ")}${stale ? ` (review stale: reviewed ${stale.reviewed}, head now ${stale.head})` : ""}${reopened}`,
+		`set ${ticketId}: ${changed.join(", ")}${stale ? ` (review stale: ${describeStaleness(stale)})` : ""}${reopened}`,
 	);
 	return ticket;
 }
@@ -294,9 +295,7 @@ export function sealOrder(
 		.flatMap((t) => {
 			if (!t.review) return [`${t.id} (no review)`];
 			const stale = reviewStaleness(t);
-			return stale
-				? [`${t.id} (reviewed ${stale.reviewed}, head now ${stale.head})`]
-				: [];
+			return stale ? [`${t.id} (${describeStaleness(stale)})`] : [];
 		});
 	if (unreviewed.length > 0 && !force) {
 		throw new OrderError(

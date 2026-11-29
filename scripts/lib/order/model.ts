@@ -14,6 +14,7 @@ export {
 	assertSegment,
 	assertSha,
 	assertWritable,
+	describeStaleness,
 	findTicket,
 	hasLeft,
 	localDate,

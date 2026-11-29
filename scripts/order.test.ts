@@ -1114,12 +1114,15 @@ test("an order file written by 3.13 loads, shows, and takes the new commands", a
 	const shown = await order(box, ["show", old]);
 	assert.equal(shown.exitCode, 0, shown.stderr);
 	assert.match(shown.stdout, /Tickets \(3\): 2 in-review, 1 dropped/);
-	assert.match(shown.stdout, /review: P0\/P1=0 @1a2b3c4\n/);
+	// A review recorded before review_head existed is bound to no head: it
+	// is shown as stale, and seal takes it only with --force (A-F003)
+	assert.match(
+		shown.stdout,
+		/review: P0\/P1=0 @1a2b3c4 \(stale: review not recorded for a head, head now 1a2b3c4\)\n/,
+	);
 
-	// A head moved on a review recorded before review_head existed: no claim
 	const moved = await order(box, ["set", old, "MP-1", "--head", "2b3c4d5"]);
 	assert.equal(moved.exitCode, 0, moved.stderr);
-	assert.doesNotMatch(moved.stdout, /stale/);
 
 	const returned = await order(box, [
 		"return",

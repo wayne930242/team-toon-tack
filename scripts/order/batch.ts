@@ -6,6 +6,7 @@ import { getStatusTransitions } from "../lib/linear.js";
 import {
 	assertReviewable,
 	assertSegment,
+	describeStaleness,
 	findTicket,
 	markInReview,
 	parseOrderId,
@@ -235,7 +236,7 @@ export async function cmdSeal(args: string[]): Promise<void> {
 		const stale = reviewStaleness(ticket);
 		if (stale || !ticket.review) {
 			console.error(
-				`⚠️ ${ticket.id}: sealed with --force over ${stale ? `a stale review (reviewed ${stale.reviewed}, head now ${stale.head})` : "no review"}.`,
+				`⚠️ ${ticket.id}: sealed with --force over ${stale ? `a stale review (${describeStaleness(stale)})` : "no review"}.`,
 			);
 		}
 	}

@@ -33,7 +33,7 @@ An open order can adopt a ticket it does not yet hold, subject to the one-order 
 
 `set --review` binds the verdict to the current ticket head in `review_head`.
 When `set --head` changes the head without a new review, `show` reports `stale: reviewed <old>, head now <new>`.
-Older records without `review_head` are not marked stale; test runs retain the SHAs they ran on.
+A verdict recorded before the ticket had a head, or an older record without `review_head`, is bound to no head: `show` reports `stale: review not recorded for a head, head now <head>`. Test runs retain the SHAs they ran on.
 
 `seal` stops new tickets from entering and requires every ticket to be in review, dropped, or returned.
 Each ticket in review needs a review recorded on its current head; `seal --force` seals over a missing or stale review.

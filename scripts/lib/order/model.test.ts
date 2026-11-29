@@ -29,12 +29,24 @@ import {
 } from "./model.js";
 import { OrderError, type WorkOrder } from "./types.js";
 
-/** Record a passing review on every in-review ticket without one: seal needs it. */
-function approved<T extends { tickets: { state: string; review?: string }[] }>(
-	order: T,
-): T {
+/**
+ * Record a passing review for the current head on every in-review ticket
+ * without one, as `ttt order set --review` does: seal needs it.
+ */
+function approved<
+	T extends {
+		tickets: {
+			state: string;
+			review?: string;
+			head?: string;
+			review_head?: string;
+		}[];
+	},
+>(order: T): T {
 	for (const ticket of order.tickets) {
-		if (ticket.state === "in-review") ticket.review ??= "P0/P1=0";
+		if (ticket.state !== "in-review" || ticket.review) continue;
+		ticket.review = "P0/P1=0";
+		if (ticket.head) ticket.review_head = ticket.head;
 	}
 	return order;
 }
@@ -161,9 +173,9 @@ test("seal needs every ticket in review or dropped, then takes no more tickets",
 		/takes no more tickets/,
 	);
 
-	// A reworked ticket stays in its order: new head, new gate
-	setTicket(order, "MP-1", { head: "2b3c4d5" }, box);
-	sealOrder(approved(order), "6e7f8a9", box);
+	// A reworked ticket stays in its order: new head, new review, new gate
+	setTicket(order, "MP-1", { head: "2b3c4d5", review: "P0/P1=0" }, box);
+	sealOrder(order, "6e7f8a9", box);
 	assert.equal(order.train.gated_head, "6e7f8a9");
 });
 
@@ -640,5 +652,38 @@ test("seal refuses a ticket in review with no review or a stale one, unless forc
 	assert.equal(order.stage, "open");
 	sealOrder(order, "5d6e7f8", box, true);
 	assert.equal(order.stage, "sealed");
+	assert.match(order.log.at(-1)?.event ?? "", /forced over MP-1/);
+});
+
+test("seal refuses a review recorded before the ticket had a head, unless forced (A-F003)", () => {
+	const order = newOrder("app/2026-11-11-a", box);
+	addTickets(order, ["MP-1"], box);
+	setTicket(order, "MP-1", { review: "P0/P1=0" }, box);
+	setTicket(order, "MP-1", { head: "2b3c4d5" }, box);
+	markInReview(order, ["MP-1"], box);
+	assert.deepEqual(reviewStaleness(order.tickets[0]), {
+		reviewed: undefined,
+		head: "2b3c4d5",
+	});
+	assert.throws(
+		() => sealOrder(order, "5d6e7f8", box),
+		/MP-1 \(review not recorded for a head, head now 2b3c4d5\)/,
+	);
+	assert.equal(order.stage, "open");
+
+	// An older order's verdict with no review_head is not bound either
+	const legacy = newOrder("app/2026-11-11-b", box);
+	addTickets(legacy, ["MP-2"], box);
+	setTicket(legacy, "MP-2", { head: "1a2b3c4", review: "P0/P1=0" }, box);
+	delete legacy.tickets[0].review_head;
+	markInReview(legacy, ["MP-2"], box);
+	assert.throws(() => sealOrder(legacy, "5d6e7f8", box), /--force/);
+
+	// Carrying it does not bind it to the head either
+	const dest = newOrder("app/2026-11-11-c", mac);
+	adoptCarried(dest, legacy.id, legacy.tickets, mac);
+	assert.equal(dest.tickets[0].review_head, undefined);
+
+	sealOrder(order, "5d6e7f8", box, true);
 	assert.match(order.log.at(-1)?.event ?? "", /forced over MP-1/);
 });

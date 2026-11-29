@@ -1,7 +1,7 @@
 /**
  * How `ttt order` prints an order, its tickets, and per-ticket results.
  */
-import { reviewStaleness } from "../lib/order/model.js";
+import { describeStaleness, reviewStaleness } from "../lib/order/model.js";
 import type { TicketResult } from "../lib/order/remote.js";
 import {
 	type OrderTicket,
@@ -32,7 +32,7 @@ export function describeTicket(ticket: OrderTicket): string[] {
 	if (ticket.review) {
 		const stale = reviewStaleness(ticket);
 		lines.push(
-			`      review: ${ticket.review}${stale ? ` (stale: reviewed ${stale.reviewed}, head now ${stale.head})` : ""}`,
+			`      review: ${ticket.review}${stale ? ` (stale: ${describeStaleness(stale)})` : ""}`,
 		);
 	}
 	for (const run of ticket.tests) {

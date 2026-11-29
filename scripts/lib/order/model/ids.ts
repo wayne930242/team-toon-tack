@@ -147,16 +147,29 @@ function sameCommit(a: string, b: string): boolean {
 }
 
 /**
- * A review is stale when the ticket's head moved after the verdict was
- * recorded. Returns the two heads, or undefined when the review stands (or
- * the order predates `review_head`).
+ * A review is stale when it is not bound to the ticket's current head: the
+ * head moved after the verdict was recorded, or the verdict was recorded
+ * before the ticket had a head (`reviewed` is then undefined; an older
+ * order's verdict without `review_head` counts as one). Returns undefined
+ * when the review stands, or when there is no review or no head.
  */
 export function reviewStaleness(
 	ticket: OrderTicket,
-): { reviewed: string; head: string } | undefined {
-	if (!ticket.review || !ticket.review_head || !ticket.head) return undefined;
+): { reviewed: string | undefined; head: string } | undefined {
+	if (!ticket.review || !ticket.head) return undefined;
+	if (!ticket.review_head) return { reviewed: undefined, head: ticket.head };
 	if (sameCommit(ticket.review_head, ticket.head)) return undefined;
 	return { reviewed: ticket.review_head, head: ticket.head };
+}
+
+/** "reviewed <sha>, head now <sha>", for messages about a stale review. */
+export function describeStaleness(stale: {
+	reviewed: string | undefined;
+	head: string;
+}): string {
+	return stale.reviewed
+		? `reviewed ${stale.reviewed}, head now ${stale.head}`
+		: `review not recorded for a head, head now ${stale.head}`;
 }
 
 export function compact<T extends object>(value: T): T {
