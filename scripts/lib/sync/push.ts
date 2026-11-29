@@ -36,6 +36,16 @@ export function updateTarget(
 	}
 }
 
+/**
+ * True when cycle.toon records that `sync --update` pushed the ticket's
+ * latest review. Only a valid timestamp counts: a missing, empty, null, or
+ * unparsable `reviewPushedAt` means it was never pushed.
+ */
+export function reviewPushed(task: Pick<Task, "reviewPushedAt">): boolean {
+	const at: unknown = task.reviewPushedAt;
+	return typeof at === "string" && at !== "" && !Number.isNaN(Date.parse(at));
+}
+
 export interface PushPlan {
 	/** The source's name in messages ("Linear", "Trello") */
 	sourceName: string;

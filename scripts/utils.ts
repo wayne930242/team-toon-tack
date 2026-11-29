@@ -492,12 +492,16 @@ export function preserveLocalTaskFields(task: Task, existingTask?: Task): Task {
 		return task;
 	}
 
-	return {
-		...task,
-		branch: existingTask.branch ?? task.branch,
-		estimate: existingTask.estimate ?? task.estimate,
-		reviewPushedAt: existingTask.reviewPushedAt ?? task.reviewPushedAt,
-	};
+	const kept: Task = { ...task };
+	const branch = existingTask.branch ?? task.branch;
+	const estimate = existingTask.estimate ?? task.estimate;
+	const reviewPushedAt = existingTask.reviewPushedAt || task.reviewPushedAt;
+	// A field neither copy has stays out: cycle.toon would store it as null
+	if (branch != null) kept.branch = branch;
+	if (estimate != null) kept.estimate = estimate;
+	if (reviewPushedAt) kept.reviewPushedAt = reviewPushedAt;
+	else delete kept.reviewPushedAt;
+	return kept;
 }
 
 /**

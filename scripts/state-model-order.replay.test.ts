@@ -274,6 +274,23 @@ test("OrderClose local mode: a send-back stays refused after a plain sync pulled
 	assert.notEqual(readOrder(ws).stage, "closed");
 });
 
+test("OrderClose local mode: a review never pushed, then a plain sync, still closes (A-F008)", async () => {
+	const ws = await sealedWithTwo({ status_source: "local" });
+	// The reviews stay local; a read-only sync runs before the merge
+	const pull = await runCli(ws, "sync.ts", []);
+	assert.equal(pull.exitCode, 0, pull.stderr);
+	const cycle = readFileSync(path.join(ws.dir, "cycle.toon"), "utf8");
+	assert.doesNotMatch(cycle, /reviewPushedAt/);
+
+	const c = await order(ws, ["close", ORDER, "--merged", "bbbbbbb"]);
+	assert.equal(c.exitCode, 0, c.stdout + c.stderr);
+	assert.deepEqual(
+		[readRemote(ws)["MP-1"].status, readRemote(ws)["MP-2"].status],
+		["Done", "Done"],
+	);
+	assert.equal(readOrder(ws).stage, "closed");
+});
+
 test(
 	"OrderClose local mode: a ticket reviewed again here after a send-back closes, its new review not pushed yet (A-F008)",
 	{ timeout: 20000 },

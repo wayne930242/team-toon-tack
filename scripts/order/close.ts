@@ -20,6 +20,7 @@ import {
 	updateOrder,
 	withCloseLock,
 } from "../lib/order/store.js";
+import { reviewPushed } from "../lib/sync/push.js";
 import { loadConfig, loadCycleData, loadLocalConfig } from "../utils.js";
 import { type ParsedArgs, parseFlags, requireId } from "./args.js";
 import { printCloseSummary, printResults } from "./print.js";
@@ -107,8 +108,10 @@ async function closeOrder(
 			dryRun,
 			localMode,
 			seenStatus: (ticketId) => cached?.get(ticketId)?.status,
-			reviewPushed: (ticketId) =>
-				cached?.get(ticketId)?.reviewPushedAt !== undefined,
+			reviewPushed: (ticketId) => {
+				const task = cached?.get(ticketId);
+				return task !== undefined && reviewPushed(task);
+			},
 		});
 		results.push(result);
 
