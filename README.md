@@ -240,6 +240,7 @@ Completed, canceled, in-review, and blocked tickets are reported and skipped.
 In remote mode, claim reads each ticket at the source first and refuses one that is already in progress, in review, done, or canceled there, whatever the cache says; this narrows the window in which two machines both claim a ticket, but cannot close it, because the source offers no compare-and-set on status.
 A ticket the source refuses to move is left as it was, and claim exits 1.
 An ID missing from the cache is fetched from the source and stored unless previewing; if an ID cannot be found at all, nothing is claimed.
+In either mode, such a ticket already in progress at the source is refused and nothing is claimed, unless the source assigns it to the current user: then it is stored as that user's own claim, the source is not written, and claim exits 0.
 A later full sync removes cached tickets outside the cycle; `ttt done --from-remote` can still complete them.
 
 `next` selects your pending tickets by priority; on a local board, if none are assigned to you, it picks unassigned Todo tickets and leaves them unassigned.

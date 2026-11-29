@@ -30,6 +30,7 @@ import {
 	getPrioritySortIndex,
 	getSourceName,
 	getSourceType,
+	getUserEmails,
 	type LocalConfig,
 	loadConfig,
 	loadCycleData,
@@ -60,7 +61,9 @@ Arguments:
               If omitted, shows interactive multi-select
               An ID missing from local data (e.g. a Backlog ticket outside
               the cycle) is fetched from the source, stored locally, and
-              claimed like any other
+              claimed like any other. One already in progress there is
+              refused, unless the source assigns it to you: then it is
+              stored as your own claim
 
 Options:
   --dry-run            Pick tickets without changing status (preview only)
@@ -504,18 +507,23 @@ async function claim() {
 		process.exit(0);
 	}
 
-	// The order takes what this run holds in progress. A ticket this machine
-	// never had that is already in progress at the source is someone else's
-	// claim (as stillFree refuses it): refuse before any ticket changes.
-	if (target) {
-		const taken = outcomes.filter(
-			(o) => resolved.fetched.has(o.task) && o.action === "already-in-progress",
+	// A ticket this machine never had that is already in progress at the
+	// source is someone else's claim (as stillFree refuses it), unless the
+	// source assigns it to the current user: then it is this user's own
+	// claim, stored as a re-claim. Refuse before any ticket changes.
+	const fetchedInProgress = outcomes.filter(
+		(o) => resolved.fetched.has(o.task) && o.action === "already-in-progress",
+	);
+	if (fetchedInProgress.length > 0) {
+		const mine = new Set((await getUserEmails()).map((e) => e.toLowerCase()));
+		const taken = fetchedInProgress.filter(
+			({ task }) => !task.assignee || !mine.has(task.assignee.toLowerCase()),
 		);
 		if (taken.length > 0) {
 			const sourceName = getSourceName(config);
 			for (const { task } of taken) {
 				console.error(
-					`❌ ${sourceName}: ${task.id} is already ${task.status} at the source and not in this machine's cycle.toon; no order takes it. 'ttt sync ${task.id}' refreshes this machine's copy.`,
+					`❌ ${sourceName}: ${task.id} is already ${task.status} at the source${task.assignee ? ` (assigned to ${task.assignee})` : ""} and not in this machine's cycle.toon; not claimed. 'ttt sync ${task.id}' refreshes this machine's copy. (claim checks the source first: that narrows, but cannot close, the window in which two machines both claim a ticket.)`,
 				);
 			}
 			console.error("No ticket claimed.");

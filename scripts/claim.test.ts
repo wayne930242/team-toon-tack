@@ -234,12 +234,15 @@ async function runClaimRemoteInState(
 	dir: string,
 	args: string[],
 	state: string,
+	assigneeId?: string,
 ) {
 	process.env.MOCK_LINEAR_ISSUE_STATE = state;
+	if (assigneeId) process.env.MOCK_LINEAR_ISSUE_ASSIGNEE = assigneeId;
 	try {
 		return await runClaimRemote(dir, args);
 	} finally {
 		delete process.env.MOCK_LINEAR_ISSUE_STATE;
+		delete process.env.MOCK_LINEAR_ISSUE_ASSIGNEE;
 	}
 }
 
@@ -261,15 +264,37 @@ test("ttt claim skips a remote-only ticket that is already canceled", async () =
 	);
 });
 
-test("ttt claim stores a remote-only ticket that is already in progress without touching the source", async () => {
+test("ttt claim refuses a remote-only ticket someone else already has in progress", async () => {
+	for (const assignee of [undefined, "u-alice"]) {
+		const dir = makeRemoteWorkspace();
+		const { stderr, exitCode, requests } = await runClaimRemoteInState(
+			dir,
+			["MP-7"],
+			"s-progress",
+			assignee,
+		);
+
+		assert.equal(exitCode, 1, `assignee ${assignee}`);
+		assert.match(stderr, /MP-7 is already In Progress at the source/);
+		assert.equal(readStatuses(dir)["MP-7"], undefined);
+		assert.equal(
+			requests.some((r) => r.name === "updateIssue"),
+			false,
+		);
+	}
+});
+
+test("ttt claim stores a remote-only ticket already in progress and assigned to me: a re-claim", async () => {
 	const dir = makeRemoteWorkspace();
 
-	const { stdout, requests } = await runClaimRemoteInState(
+	const { stdout, stderr, exitCode, requests } = await runClaimRemoteInState(
 		dir,
 		["MP-7"],
 		"s-progress",
+		"u1",
 	);
 
+	assert.equal(exitCode, 0, stderr);
 	assert.match(stdout, /MP-7 已在進行中/);
 	assert.equal(readStatuses(dir)["MP-7"], "in-progress");
 	assert.equal(

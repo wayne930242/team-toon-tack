@@ -116,10 +116,14 @@ const statePath = process.env.MOCK_LINEAR_STATE;
 
 function loadState(): MockState {
 	if (statePath) return JSON.parse(readFileSync(statePath, "utf8"));
-	// MOCK_LINEAR_ISSUE_STATE picks the workflow state the fake MP-7 sits in.
+	// MOCK_LINEAR_ISSUE_STATE picks the workflow state the fake MP-7 sits
+	// in, MOCK_LINEAR_ISSUE_ASSIGNEE its assignee's user id.
 	return {
 		issues: {
-			"MP-7": { state: process.env.MOCK_LINEAR_ISSUE_STATE ?? "s-backlog" },
+			"MP-7": {
+				state: process.env.MOCK_LINEAR_ISSUE_STATE ?? "s-backlog",
+				assigneeId: process.env.MOCK_LINEAR_ISSUE_ASSIGNEE,
+			},
 		},
 	};
 }
@@ -150,6 +154,7 @@ function issueNode(identifier: string, issue: MockIssue) {
 		url: `https://linear.app/x/issue/${identifier}`,
 		team: { id: "team-dev" },
 		state: { id: issue.state },
+		assignee: issue.assigneeId ? { id: issue.assigneeId } : undefined,
 		parent: issue.parent ? { id: uuid(issue.parent) } : undefined,
 		labelIds: issue.labelIds ?? [],
 		previousIdentifiers: [],
@@ -288,6 +293,27 @@ function respond(
 			"users",
 			users.map((u) => ({ __typename: "User", ...u })),
 		);
+	}
+	if (query.includes("query user(")) {
+		// The workspaces' own user is u1, me@example.com
+		const known = [
+			...USERS,
+			{
+				id: "u1",
+				name: "Me",
+				displayName: "me",
+				email: "me@example.com",
+				active: true,
+			},
+		].find((u) => u.id === variables.id);
+		const user = known ?? {
+			id: variables.id,
+			name: String(variables.id),
+			displayName: String(variables.id),
+			email: `${variables.id}@example.com`,
+			active: true,
+		};
+		return { user: { __typename: "User", ...user } };
 	}
 	if (query.includes("query issueLabel(")) {
 		const label = (state.labels ?? []).find((l) => l.id === variables.id);

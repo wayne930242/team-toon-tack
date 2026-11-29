@@ -20,6 +20,8 @@ export interface MockIssueSeed {
 	state: string;
 	parent?: string;
 	comments?: string[];
+	/** The assignee's user id; u1 is the workspace's own user (me@example.com) */
+	assigneeId?: string;
 }
 
 export interface LinearWorkspace {

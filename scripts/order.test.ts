@@ -366,6 +366,32 @@ test("ttt claim --order refuses a ticket missing from cycle.toon that is already
 	);
 });
 
+test("ttt claim --order takes a ticket missing from cycle.toon that is in progress at the source and assigned to me", async () => {
+	const box = makeLinearWorkspace(
+		{
+			"MP-1": { state: "s-todo" },
+			"MP-9": { state: "s-progress", assigneeId: "u1" },
+		},
+		{ localIds: ["MP-1"] },
+	);
+
+	const result = await runCli(box, "claim.ts", [
+		"MP-9",
+		"--order",
+		"auto",
+		"--project",
+		"app",
+	]);
+
+	assert.equal(result.exitCode, 0, result.stdout + result.stderr);
+	assert.deepEqual(states(readOrder(box)), { "MP-9": "in-progress" });
+	assert.equal(readLocalStatuses(box)["MP-9"], "in-progress");
+	assert.equal(
+		result.requests.some((r) => r.name === "updateIssue"),
+		false,
+	);
+});
+
 test("close leaves a canceled ticket alone, skips a done one, and never comments twice", async () => {
 	const box = await sealedOnBox(threeTodo);
 	const marker = `- **Work order:** \`${ORDER}\``;
