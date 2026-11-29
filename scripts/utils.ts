@@ -635,8 +635,19 @@ export function preserveLocalTaskFields(task: Task, existingTask?: Task): Task {
 }
 
 /**
+ * The public cache helpers change the object their caller passed in and
+ * return it, as they did before they went through updateCycleData: copy
+ * what was written into it.
+ */
+function adoptWritten(target: CycleData, written: CycleData | null): CycleData {
+	if (written && written !== target) Object.assign(target, written);
+	return target;
+}
+
+/**
  * Update or insert a task in cycle data and save to disk.
  * If the task exists (matched by id), it is replaced. Otherwise it is appended.
+ * `cycleData` is changed to what was written and returned.
  */
 export async function upsertTaskInCycleData(
 	task: Task,
@@ -646,23 +657,23 @@ export async function upsertTaskInCycleData(
 		console.error("No cycle data found. Run ttt sync first.");
 		process.exit(1);
 	}
-	return (
-		(await updateCycleData((current) => {
-			const data = current ?? cycleData;
-			const idx = data.tasks.findIndex((t) => t.id === task.id);
-			if (idx >= 0) {
-				data.tasks[idx] = preserveLocalTaskFields(task, data.tasks[idx]);
-			} else {
-				data.tasks.push(task);
-			}
-			data.updatedAt = new Date().toISOString();
-			return data;
-		})) ?? cycleData
-	);
+	const written = await updateCycleData((current) => {
+		const data = current ?? cycleData;
+		const idx = data.tasks.findIndex((t) => t.id === task.id);
+		if (idx >= 0) {
+			data.tasks[idx] = preserveLocalTaskFields(task, data.tasks[idx]);
+		} else {
+			data.tasks.push(task);
+		}
+		data.updatedAt = new Date().toISOString();
+		return data;
+	});
+	return adoptWritten(cycleData, written);
 }
 
 /**
- * Remove a task from cycle data by id and save to disk.
+ * Remove a task from cycle data by id and save to disk. `cycleData` is
+ * changed to what was written and returned.
  */
 export async function removeTaskFromCycleData(
 	taskId: string,
@@ -672,14 +683,13 @@ export async function removeTaskFromCycleData(
 		console.error("No cycle data found. Run ttt sync first.");
 		process.exit(1);
 	}
-	return (
-		(await updateCycleData((current) => {
-			const data = current ?? cycleData;
-			data.tasks = data.tasks.filter((t) => t.id !== taskId);
-			data.updatedAt = new Date().toISOString();
-			return data;
-		})) ?? cycleData
-	);
+	const written = await updateCycleData((current) => {
+		const data = current ?? cycleData;
+		data.tasks = data.tasks.filter((t) => t.id !== taskId);
+		data.updatedAt = new Date().toISOString();
+		return data;
+	});
+	return adoptWritten(cycleData, written);
 }
 
 /**
