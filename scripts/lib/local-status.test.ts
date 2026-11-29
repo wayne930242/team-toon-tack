@@ -60,6 +60,11 @@ test("steps walk the table: +2 from pending is completed, -2 from blocked is in-
 	expect(stepLocalStatus("pending", -1)).toBe("pending");
 });
 
+test("a step from in-review goes forward to completed and back to in-progress", () => {
+	expect(stepLocalStatus("in-review", 1)).toBe("completed");
+	expect(stepLocalStatus("in-review", -1)).toBe("in-progress");
+});
+
 test("flow.mmd is the chart of the table", () => {
 	expect(readFileSync(chartPath, "utf8")).toBe(renderLocalStatusChart());
 });

@@ -299,8 +299,7 @@ test.skip("TicketStatus#1c ClaimExitMeansShared: status --set completed the sour
 	);
 });
 
-// Red until R7.
-test.skip("static: status --set +1 on an in-review ticket moves it forward, not to pending", async () => {
+test("static: status --set +1 on an in-review ticket moves it forward, not to pending", async () => {
 	const ws = makeLinearWorkspace(
 		{ "MP-1": { state: "s-review" } },
 		{ localConfig: { status_source: "local" } },

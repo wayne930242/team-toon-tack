@@ -62,9 +62,8 @@ export const STEPS: Record<
 > = {
 	pending: { advance: "in-progress", back: "pending" },
 	"in-progress": { advance: "completed", back: "pending" },
-	// The step list of `status --set` never held in-review: a step from it
-	// lands on the list's first status
-	"in-review": { advance: "pending", back: "pending" },
+	// In review sits between work and done: forward completes, back reworks
+	"in-review": { advance: "completed", back: "in-progress" },
 	completed: { advance: "blocked", back: "in-progress" },
 	blocked: { advance: "blocked", back: "completed" },
 };

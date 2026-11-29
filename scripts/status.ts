@@ -87,7 +87,8 @@ Arguments:
 
 Options:
   -s, --set <status>    Set local and Linear status. Values:
-                        +1       Move to next status (pending → in-progress → completed)
+                        +1       Move to next status (pending → in-progress → completed;
+                                 in-review → completed, -1 → in-progress)
                         -1       Move to previous status
                         +2       Skip two statuses forward
                         -2       Skip two statuses backward

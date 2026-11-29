@@ -14,15 +14,14 @@ stateDiagram-v2
   completed --> in_review: review
   blocked --> in_review: review
   in_progress --> in_progress: rework
-  in_review --> in_progress: rework
+  in_review --> in_progress: rework, back
   completed --> in_progress: rework, back
   blocked --> in_progress: rework
   pending --> completed: complete
   in_progress --> completed: complete, advance
-  in_review --> completed: complete
+  in_review --> completed: complete, advance
   completed --> completed: complete
   blocked --> completed: complete, back
-  in_review --> pending: advance, back
   completed --> blocked: advance
   blocked --> blocked: advance
   pending --> pending: back
