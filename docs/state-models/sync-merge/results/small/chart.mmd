@@ -1,0 +1,14 @@
+---
+title: "One ticket through one ttt sync"
+---
+stateDiagram-v2
+  s0: to do here (saw Todo) / Todo at the source
+  s1: to do here (saw Todo) / Todo at the source / sync has read cycle.toon
+  s2: to do here (saw Todo) / Todo at the source / sync has pushed
+  s3: to do here (saw Todo) / Todo at the source / sync has fetched
+  s4: to do here (saw Todo) / Todo at the source / synced
+  [*] --> s0
+  s0 --> s1: ttt sync starts and reads cycle.toon
+  s1 --> s2: nothing to push
+  s2 --> s3: sync fetches the ticket
+  s3 --> s4: sync writes cycle.toon

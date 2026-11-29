@@ -1,0 +1,183 @@
+---
+title: "One ticket through one ttt sync"
+---
+stateDiagram-v2
+  s0: in progress here (saw In Progress) / In Progress at the source
+  s1: completed here (saw Done) / Done at the source
+  s2: in progress here (saw In Progress) / In Progress at the source / sync has read cycle.toon
+  s3: in progress here (saw In Progress) / Backlog at the source
+  s4: in progress here (saw In Progress) / Done at the source
+  s5: in progress here (saw In Progress) / Review at the source
+  s6: in progress here (saw In Progress) / Todo at the source
+  s7: completed here (saw Done) / Done at the source / sync has read cycle.toon
+  s8: completed here (saw Done) / Backlog at the source
+  s9: completed here (saw Done) / In Progress at the source
+  s10: completed here (saw Done) / Review at the source
+  s11: completed here (saw Done) / Todo at the source
+  s12: in progress here (saw In Progress) / In Progress at the source / sync has pushed
+  s13: in progress here (saw In Progress) / Backlog at the source / sync has read cycle.toon
+  s14: in progress here (saw In Progress) / Done at the source / sync has read cycle.toon
+  s15: in progress here (saw In Progress) / Review at the source / sync has read cycle.toon
+  s16: in progress here (saw In Progress) / Todo at the source / sync has read cycle.toon
+  s17: completed here (saw Done) / Done at the source / sync has pushed
+  s18: completed here (saw Done) / Backlog at the source / sync has read cycle.toon
+  s19: completed here (saw Done) / In Progress at the source / sync has read cycle.toon
+  s20: completed here (saw Done) / Review at the source / sync has read cycle.toon
+  s21: completed here (saw Done) / Todo at the source / sync has read cycle.toon
+  s22: in progress here (saw In Progress) / In Progress at the source / sync has fetched
+  s23: in progress here (saw In Progress) / Backlog at the source / sync has pushed
+  s24: in progress here (saw In Progress) / Done at the source / sync has pushed
+  s25: in progress here (saw In Progress) / Review at the source / sync has pushed
+  s26: in progress here (saw In Progress) / Todo at the source / sync has pushed
+  s27: completed here (saw Done) / Backlog at the source / sync has pushed
+  s28: completed here (saw Done) / In Progress at the source / sync has pushed
+  s29: completed here (saw Done) / Review at the source / sync has pushed
+  s30: completed here (saw Done) / Todo at the source / sync has pushed
+  s31: completed here (saw Done) / Done at the source / sync has fetched
+  s32: in progress here (saw In Progress) / In Progress at the source / synced
+  s33: in progress here (saw In Progress) / Backlog at the source / sync has fetched
+  s34: in progress here (saw In Progress) / Done at the source / sync has fetched
+  s35: in progress here (saw In Progress) / Review at the source / sync has fetched
+  s36: in progress here (saw In Progress) / Todo at the source / sync has fetched
+  s37: completed here (saw Done) / Done at the source / synced
+  s38: completed here (saw Done) / Backlog at the source / sync has fetched
+  s39: completed here (saw Done) / In Progress at the source / sync has fetched
+  s40: completed here (saw Done) / Review at the source / sync has fetched
+  s41: completed here (saw Done) / Todo at the source / sync has fetched
+  s42: not cached / Done at the source / synced
+  s43: to do here (saw Backlog) / Backlog at the source / synced
+  s44: in progress here (saw In Progress) / Backlog at the source / synced
+  s45: in progress here (saw In Progress) / Done at the source / synced
+  s46: in progress here (saw In Progress) / Review at the source / synced
+  s47: in review here (saw Review) / Review at the source / synced
+  s48: in progress here (saw In Progress) / Todo at the source / synced
+  s49: to do here (saw Todo) / Todo at the source / synced
+  s50: not cached / Backlog at the source / synced
+  s51: completed here (saw Done) / Backlog at the source / synced
+  s52: completed here (saw Done) / In Progress at the source / synced
+  s53: not cached / Review at the source / synced
+  s54: completed here (saw Done) / Review at the source / synced
+  s55: completed here (saw Done) / Todo at the source / synced
+  s56: not cached / In Progress at the source / synced
+  s57: not cached / Todo at the source / synced
+  [*] --> s0
+  s0 --> s1: another ttt command writes the ticket
+  s0 --> s2: ttt sync starts and reads cycle.toon
+  s0 --> s3: someone moves it to Backlog
+  s0 --> s4: someone moves it to Done
+  s0 --> s5: someone moves it to Review
+  s0 --> s6: someone moves it to Todo
+  s1 --> s7: ttt sync starts and reads cycle.toon
+  s1 --> s8: someone moves it to Backlog
+  s1 --> s9: someone moves it to In Progress
+  s1 --> s10: someone moves it to Review
+  s1 --> s11: someone moves it to Todo
+  s2 --> s7: another ttt command writes the ticket
+  s2 --> s12: nothing to push
+  s2 --> s13: someone moves it to Backlog
+  s2 --> s14: someone moves it to Done
+  s2 --> s15: someone moves it to Review
+  s2 --> s16: someone moves it to Todo
+  s3 --> s1: another ttt command writes the ticket
+  s3 --> s13: ttt sync starts and reads cycle.toon
+  s4 --> s1: another ttt command writes the ticket
+  s4 --> s14: ttt sync starts and reads cycle.toon
+  s5 --> s1: another ttt command writes the ticket
+  s5 --> s15: ttt sync starts and reads cycle.toon
+  s6 --> s1: another ttt command writes the ticket
+  s6 --> s16: ttt sync starts and reads cycle.toon
+  s7 --> s17: nothing to push
+  s7 --> s18: someone moves it to Backlog
+  s7 --> s19: someone moves it to In Progress
+  s7 --> s20: someone moves it to Review
+  s7 --> s21: someone moves it to Todo
+  s8 --> s18: ttt sync starts and reads cycle.toon
+  s9 --> s19: ttt sync starts and reads cycle.toon
+  s10 --> s20: ttt sync starts and reads cycle.toon
+  s11 --> s21: ttt sync starts and reads cycle.toon
+  s12 --> s17: another ttt command writes the ticket
+  s12 --> s22: sync fetches the ticket
+  s12 --> s23: someone moves it to Backlog
+  s12 --> s24: someone moves it to Done
+  s12 --> s25: someone moves it to Review
+  s12 --> s26: someone moves it to Todo
+  s13 --> s7: another ttt command writes the ticket
+  s13 --> s23: nothing to push
+  s14 --> s7: another ttt command writes the ticket
+  s14 --> s24: nothing to push
+  s15 --> s7: another ttt command writes the ticket
+  s15 --> s25: nothing to push
+  s16 --> s7: another ttt command writes the ticket
+  s16 --> s26: nothing to push
+  s17 --> s27: someone moves it to Backlog
+  s17 --> s28: someone moves it to In Progress
+  s17 --> s29: someone moves it to Review
+  s17 --> s30: someone moves it to Todo
+  s17 --> s31: the fetch leaves the ticket out
+  s18 --> s27: nothing to push
+  s19 --> s28: nothing to push
+  s20 --> s29: nothing to push
+  s21 --> s30: nothing to push
+  s22 --> s31: another ttt command writes the ticket
+  s22 --> s32: sync writes cycle.toon
+  s22 --> s33: someone moves it to Backlog
+  s22 --> s34: someone moves it to Done
+  s22 --> s35: someone moves it to Review
+  s22 --> s36: someone moves it to Todo
+  s23 --> s17: another ttt command writes the ticket
+  s23 --> s33: sync fetches the ticket
+  s24 --> s17: another ttt command writes the ticket
+  s24 --> s34: the fetch leaves the ticket out
+  s25 --> s17: another ttt command writes the ticket
+  s25 --> s35: sync fetches the ticket
+  s26 --> s17: another ttt command writes the ticket
+  s26 --> s36: sync fetches the ticket
+  s27 --> s38: the fetch leaves the ticket out or sync fetches the ticket
+  s28 --> s39: sync fetches the ticket
+  s29 --> s40: the fetch leaves the ticket out or sync fetches the ticket
+  s30 --> s41: sync fetches the ticket
+  s31 --> s37: sync writes cycle.toon
+  s31 --> s38: someone moves it to Backlog
+  s31 --> s39: someone moves it to In Progress
+  s31 --> s40: someone moves it to Review
+  s31 --> s41: someone moves it to Todo
+  s31 --> s42: sync writes cycle.toon
+  s32 --> s37: another ttt command writes the ticket
+  s32 --> s44: someone moves it to Backlog
+  s32 --> s45: someone moves it to Done
+  s32 --> s46: someone moves it to Review
+  s32 --> s48: someone moves it to Todo
+  s33 --> s31: another ttt command writes the ticket
+  s33 --> s43: sync writes cycle.toon
+  s33 --> s44: sync writes cycle.toon
+  s34 --> s31: another ttt command writes the ticket
+  s34 --> s45: sync writes cycle.toon
+  s35 --> s31: another ttt command writes the ticket
+  s35 --> s46: sync writes cycle.toon
+  s35 --> s47: sync writes cycle.toon
+  s36 --> s31: another ttt command writes the ticket
+  s36 --> s48: sync writes cycle.toon
+  s36 --> s49: sync writes cycle.toon
+  s34 --> s42: sync writes cycle.toon
+  s37 --> s51: someone moves it to Backlog
+  s37 --> s52: someone moves it to In Progress
+  s37 --> s54: someone moves it to Review
+  s37 --> s55: someone moves it to Todo
+  s38 --> s50: sync writes cycle.toon
+  s39 --> s32: sync writes cycle.toon
+  s40 --> s53: sync writes cycle.toon
+  s41 --> s49: sync writes cycle.toon
+  s38 --> s51: sync writes cycle.toon
+  s39 --> s52: sync writes cycle.toon
+  s40 --> s54: sync writes cycle.toon
+  s41 --> s55: sync writes cycle.toon
+  s42 --> s50: someone moves it to Backlog
+  s42 --> s56: someone moves it to In Progress
+  s42 --> s53: someone moves it to Review
+  s42 --> s57: someone moves it to Todo
+  s39 --> s56: sync writes cycle.toon
+  s41 --> s57: sync writes cycle.toon
+  s44 --> s37: another ttt command writes the ticket
+  s45 --> s37: another ttt command writes the ticket
+  s46 --> s37: another ttt command writes the ticket
+  s48 --> s37: another ttt command writes the ticket

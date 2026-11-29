@@ -1,0 +1,43 @@
+---
+title: "One ticket through one ttt sync"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks NoLostLocalWrite in some cases
+    lg1: Path to the NoLostLocalWrite bug
+  }
+  class lg0 mayBreak
+  class lg1 bugPath
+  s0: to do here (saw Todo), estimated / Todo at the source
+  s1: to do here (saw Todo) / Todo at the source
+  s2: to do here (saw Todo), estimated / Todo at the source / sync has read cycle.toon
+  s3: to do here (saw Todo) / Todo at the source / sync has read cycle.toon
+  s4: to do here (saw Todo), estimated / Todo at the source / sync has pushed
+  s5: to do here (saw Todo) / Todo at the source / sync has pushed
+  s6: to do here (saw Todo), estimated / Todo at the source / sync has fetched
+  s7: to do here (saw Todo) / Todo at the source / sync has fetched
+  s8: to do here (saw Todo), estimated / Todo at the source / synced
+  s9: to do here (saw Todo) / Todo at the source / synced
+  [*] --> s0
+  s0 --> s1: another ttt command writes the ticket
+  s0 --> s2: ttt sync starts and reads cycle.toon
+  s1 --> s3: ttt sync starts and reads cycle.toon
+  s2 --> s3: another ttt command writes the ticket
+  s2 --> s4: nothing to push
+  s3 --> s5: nothing to push
+  s4 --> s5: another ttt command writes the ticket
+  s4 --> s6: sync fetches the ticket
+  s5 --> s7: sync fetches the ticket
+  s6 --> s7: another ttt command writes the ticket
+  s6 --> s8: sync writes cycle.toon
+  s7 --> s9: sync writes cycle.toon
+  s7 --> s8: sync writes cycle.toon
+  s8 --> s9: another ttt command writes the ticket
+  classDef mayBreak fill:#fff3e6,stroke:#e8730c,stroke-width:2.5px,color:#b85a06
+  class s0 bugPath
+  class s2 bugPath
+  class s3 bugPath
+  class s5 bugPath
+  class s7 bugPath
+  class s8 mayBreak
+  class s8 bugPath

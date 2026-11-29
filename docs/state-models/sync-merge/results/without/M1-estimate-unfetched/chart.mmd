@@ -1,0 +1,40 @@
+---
+title: "One ticket through one ttt sync"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks NoLostLocalWrite in some cases
+    lg1: Path to the NoLostLocalWrite bug
+  }
+  class lg0 mayBreak
+  class lg1 bugPath
+  s0: to do here (saw Backlog) / Backlog at the source
+  s1: to do here (saw Backlog) / Backlog at the source / sync has read cycle.toon
+  s2: to do here (saw Backlog), estimated / Backlog at the source
+  s3: to do here (saw Backlog) / Backlog at the source / sync has pushed
+  s4: to do here (saw Backlog), estimated / Backlog at the source / sync has read cycle.toon
+  s5: to do here (saw Backlog) / Backlog at the source / sync has fetched
+  s6: to do here (saw Backlog), estimated / Backlog at the source / sync has pushed
+  s7: not cached / Backlog at the source / synced
+  s8: to do here (saw Backlog), estimated / Backlog at the source / sync has fetched
+  [*] --> s0
+  s0 --> s1: ttt sync starts and reads cycle.toon
+  s0 --> s2: another ttt command writes the ticket
+  s1 --> s3: nothing to push
+  s1 --> s4: another ttt command writes the ticket
+  s2 --> s4: ttt sync starts and reads cycle.toon
+  s3 --> s5: the fetch leaves the ticket out
+  s3 --> s6: another ttt command writes the ticket
+  s4 --> s6: nothing to push
+  s5 --> s7: sync writes cycle.toon
+  s5 --> s8: another ttt command writes the ticket
+  s6 --> s8: the fetch leaves the ticket out
+  s8 --> s7: sync writes cycle.toon
+  classDef mayBreak fill:#fff3e6,stroke:#e8730c,stroke-width:2.5px,color:#b85a06
+  class s0 bugPath
+  class s1 bugPath
+  class s4 bugPath
+  class s6 bugPath
+  class s7 mayBreak
+  class s7 bugPath
+  class s8 bugPath

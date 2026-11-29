@@ -46,6 +46,24 @@ export function reviewPushed(task: Pick<Task, "reviewPushedAt">): boolean {
 	return typeof at === "string" && at !== "" && !Number.isNaN(Date.parse(at));
 }
 
+/**
+ * Local intent: with status_source local, a local status change that waits
+ * for `sync --update`, because it has a push target from the status the
+ * cache last saw. The push and the sync's merge both read it through this
+ * one rule, so they cannot disagree about what waits
+ * (docs/specs/2026-11-29-sync-merge.md).
+ */
+export function hasLocalIntent(
+	task: Task,
+	transitions: StatusTransitions,
+	localConfig: LocalConfig,
+): boolean {
+	return (
+		localConfig.status_source === "local" &&
+		updateTarget(task, transitions, localConfig) !== undefined
+	);
+}
+
 export interface PushPlan {
 	/** The source's name in messages ("Linear", "Trello") */
 	sourceName: string;
@@ -121,8 +139,7 @@ export async function pushLocalStatuses(
 
 /**
  * A ticket whose local status still waits for `sync --update`: its push in
- * this run failed, or, in local mode, it holds a change the source lacks (a
- * local completion while the source has it in review). A full sync keeps it
+ * this run failed, or it holds local intent. A full sync reads it again
  * while it is open at the source, though it left the filter, so the next
  * `sync --update` can still push it.
  */
@@ -132,10 +149,8 @@ export function awaitsPush(
 	localConfig: LocalConfig,
 	failed: readonly string[] = [],
 ): boolean {
-	if (failed.includes(task.id)) return true;
 	return (
-		localConfig.status_source === "local" &&
-		updateTarget(task, transitions, localConfig) !== undefined
+		failed.includes(task.id) || hasLocalIntent(task, transitions, localConfig)
 	);
 }
 

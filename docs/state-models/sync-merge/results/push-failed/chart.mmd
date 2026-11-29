@@ -1,0 +1,20 @@
+---
+title: "One ticket through one ttt sync"
+---
+stateDiagram-v2
+  s0: completed here (saw Review) / Review at the source
+  s1: completed here (saw Review) / Review at the source / sync has read cycle.toon
+  s2: completed here (saw Review) / Review at the source / sync has pushed
+  s3: completed here (saw Review) / Done at the source / sync has pushed
+  s4: completed here (saw Review) / Review at the source / sync has fetched
+  s5: completed here (saw Review) / Done at the source / sync has fetched
+  s6: completed here (saw Review) / Review at the source / synced
+  s7: not cached / Done at the source / synced
+  [*] --> s0
+  s0 --> s1: ttt sync starts and reads cycle.toon
+  s1 --> s2: the source refuses the push
+  s1 --> s3: sync --update pushes
+  s2 --> s4: sync fetches the ticket
+  s3 --> s5: the fetch leaves the ticket out
+  s4 --> s6: sync writes cycle.toon
+  s5 --> s7: sync writes cycle.toon

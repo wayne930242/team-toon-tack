@@ -14,7 +14,12 @@
  * with Linear's "Entity not found" GraphQL error. Created issues are numbered
  * ENG-<n> (team-dev's key).
  */
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import {
+	appendFileSync,
+	existsSync,
+	readFileSync,
+	writeFileSync,
+} from "node:fs";
 
 const STATES = [
 	{ id: "s-backlog", name: "Backlog", type: "backlog" },
@@ -631,9 +636,28 @@ function delayFor(name: string | undefined): number {
 	return 0;
 }
 
+/**
+ * MOCK_LINEAR_HOLD="<operation>=<file>": the first request of that operation
+ * writes <file>.held and waits until <file> exists. A test pauses a run at a
+ * known step this way, without guessing how long the run takes to get there.
+ */
+const held = new Set<string>();
+async function holdFor(name: string | undefined): Promise<void> {
+	for (const item of envList("MOCK_LINEAR_HOLD")) {
+		const [op, file] = item.split("=");
+		if (op !== name || !file || held.has(op)) continue;
+		held.add(op);
+		writeFileSync(`${file}.held`, "");
+		while (!existsSync(file)) {
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		}
+	}
+}
+
 globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
 	const body = JSON.parse(String(init?.body));
 	const name = /(?:query|mutation)\s+(\w+)/.exec(body.query)?.[1];
+	await holdFor(name);
 	const delay = delayFor(name);
 	if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
 	if (process.env.MOCK_LINEAR_LOG) {

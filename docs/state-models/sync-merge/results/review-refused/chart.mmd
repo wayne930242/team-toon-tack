@@ -1,0 +1,118 @@
+---
+title: "One ticket through one ttt sync"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks IntentKept in some cases
+    lg1: Path to the IntentKept bug
+  }
+  class lg0 mayBreak
+  class lg1 bugPath
+  s0: completed here (saw In Progress) / In Progress at the source
+  s1: completed here (saw In Progress) / In Progress at the source / sync has read cycle.toon
+  s2: completed here (saw In Progress) / Backlog at the source
+  s3: completed here (saw In Progress) / Done at the source
+  s4: completed here (saw In Progress) / Review at the source
+  s5: completed here (saw In Progress) / Todo at the source
+  s6: completed here (saw In Progress) / In Progress at the source / sync has pushed
+  s7: completed here (saw In Progress) / Done at the source / sync has pushed
+  s8: completed here (saw In Progress) / Backlog at the source / sync has read cycle.toon
+  s9: completed here (saw In Progress) / Done at the source / sync has read cycle.toon
+  s10: completed here (saw In Progress) / Review at the source / sync has read cycle.toon
+  s11: completed here (saw In Progress) / Todo at the source / sync has read cycle.toon
+  s12: completed here (saw In Progress) / In Progress at the source / sync has fetched
+  s13: completed here (saw In Progress) / Backlog at the source / sync has pushed
+  s14: completed here (saw In Progress) / Review at the source / sync has pushed
+  s15: completed here (saw In Progress) / Todo at the source / sync has pushed
+  s16: completed here (saw In Progress) / Done at the source / sync has fetched
+  s17: completed here (saw In Progress) / In Progress at the source / synced
+  s18: completed here (saw In Progress) / Backlog at the source / sync has fetched
+  s19: completed here (saw In Progress) / Review at the source / sync has fetched
+  s20: completed here (saw In Progress) / Todo at the source / sync has fetched
+  s21: not cached / Done at the source / synced
+  s22: completed here (saw In Progress) / Backlog at the source / synced
+  s23: completed here (saw In Progress) / Done at the source / synced
+  s24: completed here (saw In Progress) / Review at the source / synced
+  s25: completed here (saw In Progress) / Todo at the source / synced
+  s26: to do here (saw Backlog) / Backlog at the source / synced
+  s27: in review here (saw Review) / Review at the source / synced
+  s28: to do here (saw Todo) / Todo at the source / synced
+  s29: not cached / Backlog at the source / synced
+  s30: not cached / In Progress at the source / synced
+  s31: not cached / Review at the source / synced
+  s32: not cached / Todo at the source / synced
+  [*] --> s0
+  s0 --> s1: ttt sync starts and reads cycle.toon
+  s0 --> s2: someone moves it to Backlog
+  s0 --> s3: someone moves it to Done
+  s0 --> s4: someone moves it to Review
+  s0 --> s5: someone moves it to Todo
+  s1 --> s6: the source refuses the push
+  s1 --> s7: sync --update pushes
+  s1 --> s8: someone moves it to Backlog
+  s1 --> s9: someone moves it to Done
+  s1 --> s10: someone moves it to Review
+  s1 --> s11: someone moves it to Todo
+  s2 --> s8: ttt sync starts and reads cycle.toon
+  s3 --> s9: ttt sync starts and reads cycle.toon
+  s4 --> s10: ttt sync starts and reads cycle.toon
+  s5 --> s11: ttt sync starts and reads cycle.toon
+  s6 --> s12: sync fetches the ticket
+  s6 --> s13: someone moves it to Backlog
+  s6 --> s7: someone moves it to Done
+  s6 --> s14: someone moves it to Review
+  s6 --> s15: someone moves it to Todo
+  s7 --> s13: someone moves it to Backlog
+  s7 --> s6: someone moves it to In Progress
+  s7 --> s14: someone moves it to Review
+  s7 --> s15: someone moves it to Todo
+  s7 --> s16: the fetch leaves the ticket out
+  s8 --> s13: the source refuses the push
+  s8 --> s7: sync --update pushes
+  s9 --> s7: the source refuses the push or sync --update pushes
+  s10 --> s14: the source refuses the push
+  s10 --> s7: sync --update pushes
+  s11 --> s15: the source refuses the push
+  s11 --> s7: sync --update pushes
+  s12 --> s17: sync writes cycle.toon
+  s12 --> s18: someone moves it to Backlog
+  s12 --> s16: someone moves it to Done
+  s12 --> s19: someone moves it to Review
+  s12 --> s20: someone moves it to Todo
+  s13 --> s18: sync fetches the ticket
+  s14 --> s19: sync fetches the ticket
+  s15 --> s20: sync fetches the ticket
+  s16 --> s21: sync writes cycle.toon
+  s16 --> s18: someone moves it to Backlog
+  s16 --> s12: someone moves it to In Progress
+  s16 --> s19: someone moves it to Review
+  s16 --> s20: someone moves it to Todo
+  s17 --> s22: someone moves it to Backlog
+  s17 --> s23: someone moves it to Done
+  s17 --> s24: someone moves it to Review
+  s17 --> s25: someone moves it to Todo
+  s18 --> s26: sync writes cycle.toon
+  s18 --> s22: sync writes cycle.toon
+  s16 --> s23: sync writes cycle.toon
+  s19 --> s24: sync writes cycle.toon
+  s19 --> s27: sync writes cycle.toon
+  s20 --> s25: sync writes cycle.toon
+  s20 --> s28: sync writes cycle.toon
+  s21 --> s29: someone moves it to Backlog
+  s21 --> s30: someone moves it to In Progress
+  s21 --> s31: someone moves it to Review
+  s21 --> s32: someone moves it to Todo
+  s18 --> s29: sync writes cycle.toon
+  s12 --> s30: sync writes cycle.toon
+  s19 --> s31: sync writes cycle.toon
+  s20 --> s32: sync writes cycle.toon
+  classDef mayBreak fill:#fff3e6,stroke:#e8730c,stroke-width:2.5px,color:#b85a06
+  class s0 bugPath
+  class s2 bugPath
+  class s8 bugPath
+  class s13 bugPath
+  class s18 bugPath
+  class s26 mayBreak
+  class s26 bugPath
+  class s27 mayBreak
+  class s28 mayBreak

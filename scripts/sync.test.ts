@@ -9,8 +9,10 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { decode, encode } from "@toon-format/toon";
 import {
+	holdAt,
 	type LinearWorkspace,
 	makeLinearWorkspace,
+	moveRemote,
 	readLocalStatuses,
 	readRemote,
 	runCli,
@@ -332,6 +334,46 @@ test("sync (Linear): a full sync keeps a ticket outside its filter that another 
 	});
 });
 
+test("sync (Linear): a full sync keeps a ticket outside its filter whose estimate another command wrote after it started (A-F005)", async () => {
+	const ws = makeLinearWorkspace({
+		"MP-1": { state: "s-backlog" },
+		"MP-2": { state: "s-todo" },
+	});
+	// The sync has read cycle.toon and is held on its filtered fetch, which
+	// leaves out Backlog MP-1
+	const hold = holdAt(ws, "issues");
+	const s = runCli(ws, "sync.ts", [], hold.env);
+	await hold.reached();
+	const e = await runCli(ws, "estimate.ts", ["MP-1", "3", "--note", "spike"]);
+	assert.equal(e.exitCode, 0, e.stderr);
+	hold.release();
+	const rs = await s;
+	assert.equal(rs.exitCode, 0, rs.stderr);
+
+	const cached = readCycle(ws).tasks.find((t) => t.id === "MP-1");
+	assert.equal(cached?.estimate?.hours, 3);
+	assert.equal(cached?.estimate?.note, "spike");
+	assert.equal(cached?.localStatus, "pending");
+});
+
+test("sync (Linear): an estimate cleared while a sync fetched stays cleared (A-F005)", async () => {
+	const ws = makeLinearWorkspace({ "MP-1": { state: "s-todo" } });
+	editCycle(ws, (d) => {
+		d.tasks[0].estimate = { hours: 3, updatedAt: "2026-11-01T00:00:00.000Z" };
+	});
+	const hold = holdAt(ws, "issues");
+	const s = runCli(ws, "sync.ts", [], hold.env);
+	await hold.reached();
+	const e = await runCli(ws, "estimate.ts", ["MP-1", "--clear"]);
+	assert.equal(e.exitCode, 0, e.stderr);
+	hold.release();
+	const rs = await s;
+	assert.equal(rs.exitCode, 0, rs.stderr);
+
+	const cached = readCycle(ws).tasks.find((t) => t.id === "MP-1");
+	assert.equal(cached?.estimate ?? undefined, undefined);
+});
+
 test("sync (Linear): --update exits 1 when the source refuses a push, and still pushes the others (A-F006)", async () => {
 	const ws = makeLinearWorkspace(
 		{ "MP-1": { state: "s-todo" }, "MP-2": { state: "s-todo" } },
@@ -407,6 +449,64 @@ test("sync (Trello): a local completion whose push fails stays cached for the re
 	assert.equal(rerun.exitCode, 0, rerun.stderr);
 	assert.equal(readBoard(ws).ReviewCa.status, "Done");
 	assert.equal(readLocalStatuses(ws).ReviewCa, undefined);
+});
+
+test("sync (Linear): a local completion keeps its intent when the source moved to review and the Done push is refused; the rerun pushes Done (A-F006)", async () => {
+	const ws = makeLinearWorkspace(
+		{ "MP-1": { state: "s-progress" }, "MP-2": { state: "s-todo" } },
+		{ localConfig: { status_source: "local" } },
+	);
+	// Completed here while the cache saw In Progress; then someone sends it
+	// to review at the source
+	editCycle(ws, (d) => {
+		d.tasks[0].localStatus = "completed";
+	});
+	moveRemote(ws, "MP-1", "s-review");
+
+	const failed = await runCli(ws, "sync.ts", ["--update"], {
+		MOCK_LINEAR_FAIL_UPDATE: "MP-1",
+	});
+	assert.equal(failed.exitCode, 1, failed.stdout);
+	assert.equal(readRemote(ws)["MP-1"].status, "In Review");
+	const cached = readCycle(ws).tasks.find((t) => t.id === "MP-1");
+	assert.equal(cached?.localStatus, "completed");
+	assert.equal(cached?.status, "In Review");
+
+	// A plain sync keeps the intent too
+	const plain = await runCli(ws, "sync.ts", []);
+	assert.equal(plain.exitCode, 0, plain.stderr);
+	assert.equal(readLocalStatuses(ws)["MP-1"], "completed");
+
+	const rerun = await runCli(ws, "sync.ts", ["--update"]);
+	assert.equal(rerun.exitCode, 0, rerun.stderr);
+	assert.equal(readRemote(ws)["MP-1"].status, "Done");
+	assert.deepEqual(readLocalStatuses(ws), { "MP-2": "pending" });
+});
+
+test("sync (Trello): a local completion keeps its intent when the card moved to review and the Done push is refused; the rerun pushes Done (A-F006)", async () => {
+	const ws = makeTrelloWorkspace(
+		{ WorkCard: { list: "list-progress" }, TodoCard: { list: "list-todo" } },
+		{ localConfig: { status_source: "local" } },
+	);
+	editCycle(ws, (d) => {
+		const card = d.tasks.find((t) => t.id === "WorkCard");
+		if (card) card.localStatus = "completed";
+	});
+	const board = JSON.parse(readFileSync(ws.statePath, "utf8"));
+	board.cards.WorkCard.list = "list-review";
+	writeFileSync(ws.statePath, JSON.stringify(board));
+
+	const failed = await runCli(ws, "sync.ts", ["--update"], {
+		MOCK_TRELLO_FAIL_UPDATE: "WorkCard",
+	});
+	assert.equal(failed.exitCode, 1, failed.stdout);
+	assert.equal(readBoard(ws).WorkCard.status, "Review");
+	assert.equal(readLocalStatuses(ws).WorkCard, "completed");
+
+	const rerun = await runCli(ws, "sync.ts", ["--update"]);
+	assert.equal(rerun.exitCode, 0, rerun.stderr);
+	assert.equal(readBoard(ws).WorkCard.status, "Done");
+	assert.equal(readLocalStatuses(ws).WorkCard, undefined);
 });
 
 test("sync (Trello): sync <shortLink> --update checks the card first and pushes only it (A-F007)", async () => {

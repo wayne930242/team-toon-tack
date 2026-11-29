@@ -4,7 +4,7 @@
  * reaches a real Linear workspace.
  */
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -191,6 +191,41 @@ export function runCli(
 			resolve({ stdout, stderr, exitCode, requests });
 		});
 	});
+}
+
+/**
+ * Pause a run at its first request of `operation` (MOCK_LINEAR_HOLD): pass
+ * `env` to the run, await `reached()` to know it is there, then `release()`.
+ */
+export function holdAt(
+	workspace: LinearWorkspace,
+	operation: string,
+): {
+	env: Record<string, string>;
+	reached: () => Promise<void>;
+	release: () => void;
+} {
+	const file = path.join(workspace.dir, `release-${operation}`);
+	return {
+		env: { MOCK_LINEAR_HOLD: `${operation}=${file}` },
+		reached: async () => {
+			while (!existsSync(`${file}.held`)) {
+				await new Promise((resolve) => setTimeout(resolve, 20));
+			}
+		},
+		release: () => writeFileSync(file, ""),
+	};
+}
+
+/** Move a ticket to another workflow state in the fake, as someone at the source would. */
+export function moveRemote(
+	workspace: LinearWorkspace,
+	id: string,
+	state: string,
+): void {
+	const s = JSON.parse(readFileSync(workspace.statePath, "utf8"));
+	s.issues[id].state = state;
+	writeFileSync(workspace.statePath, JSON.stringify(s, null, 2));
 }
 
 /** Remote state of every ticket in the fake: status name and comments. */

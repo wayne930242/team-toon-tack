@@ -32,10 +32,14 @@ What it does:
   - Filters by current_user assignee (all users if none configured)
   - Filters by label if configured
   - Remote mode: takes each ticket's status from the source
-  - Local mode: keeps a local status until the source moves the ticket
+  - Local mode: keeps a local change that waits for --update until the
+    source shows it applied or closes the ticket, and any other local
+    status until the source moves the ticket
   - Keeps tickets in progress or in review here while they are open at
     the source, even when they left the filter; so too a ticket whose push
-    failed, or a local completion --update has not pushed yet
+    failed, or a local change --update has not pushed yet
+  - Keeps what another command wrote while the sync ran (a claim, an
+    estimate), in any field
   - Updates config with new cycle info
 
 Examples:

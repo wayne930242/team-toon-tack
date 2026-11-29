@@ -8,12 +8,17 @@ import {
 	type CycleData,
 	getPrioritySortIndex,
 	type LocalConfig,
-	preserveLocalTaskFields,
 	type StatusTransitions,
 	type Task,
 	updateCycleData,
 } from "../../utils.js";
-import { applyLocalStatus, resolvePull } from "../local-status.js";
+import {
+	applyLocalStatus,
+	carryLocalStatus,
+	type LocalStatus,
+} from "../local-status.js";
+import { mapRemoteToLocalStatus } from "../status-helpers.js";
+import { hasLocalIntent, reviewPushed, updateTarget } from "./push.js";
 
 /** Sort tasks in place by the configured priority order. */
 export function sortByPriority(
@@ -46,50 +51,110 @@ export interface MergeContext {
 	localConfig: LocalConfig;
 }
 
-/** True when another command changed the ticket's statuses since the sync started. */
-function changedSince(cached: Task, started: Task | undefined): boolean {
-	return (
-		!started ||
-		started.localStatus !== cached.localStatus ||
-		started.status !== cached.status
+/** The local status and its intent: one unit, decided together. */
+const STATUS_UNIT = ["localStatus", "status", "reviewPushedAt"] as const;
+/** Fields the source never has: always the cache's. */
+const LOCAL_ONLY = ["estimate", "branch"] as const;
+
+/** A value as cycle.toon stores it: keys sorted, undefined and null dropped. */
+function canonical(value: unknown): string {
+	return JSON.stringify(value, (_key, v: unknown) => {
+		if (v === null) return undefined;
+		if (typeof v !== "object" || Array.isArray(v)) return v;
+		return Object.fromEntries(
+			Object.entries(v as Record<string, unknown>).sort(([a], [b]) =>
+				a.localeCompare(b),
+			),
+		);
+	});
+}
+
+/** True when two values are the same once stored in cycle.toon. */
+export function sameStored(a: unknown, b: unknown): boolean {
+	return canonical(a) === canonical(b);
+}
+
+type Fields = Record<string, unknown>;
+
+/**
+ * The local status a read of the source leaves on a ticket whose local
+ * status no command changed while the sync ran. Local intent stays until
+ * the source shows it applied or the ticket closed; a local status without
+ * intent stays while the source has not moved from the status the cache saw.
+ */
+export function pullLocalStatus(
+	local: Task,
+	read: SourceRead,
+	ctx: MergeContext,
+): LocalStatus {
+	const remoteStatus = read.task.status;
+	const sourceSays = mapRemoteToLocalStatus(
+		remoteStatus,
+		ctx.transitions,
+		ctx.localConfig,
 	);
+	if (ctx.mode === "remote" || read.closed) return sourceSays;
+	if (hasLocalIntent(local, ctx.transitions, ctx.localConfig)) {
+		const applied =
+			updateTarget(
+				{ ...local, status: remoteStatus },
+				ctx.transitions,
+				ctx.localConfig,
+			) === undefined;
+		return applied ? sourceSays : local.localStatus;
+	}
+	return remoteStatus === local.status ? local.localStatus : sourceSays;
 }
 
 /**
- * The ticket cycle.toon holds after the sync read it, given the cache as
- * the sync read it (`base`) and as it is at the write (`local`).
+ * One fetched ticket after the sync, by a three-way merge of the cache as
+ * the sync read it (`base`), the cache at the write (`local`), and the read.
+ * Each field follows its owner (docs/specs/2026-11-29-sync-merge.md):
+ * local-only fields come from `local`; a source field from `local` when
+ * another command changed it during the sync, else from the read; the
+ * local status unit from `local` when another command changed any of it,
+ * else from the pull. `undefined`: another command removed the ticket
+ * during the sync, and it stays removed. `reviewPushedAt` is this sync's
+ * push of the ticket's review, if it pushed one.
  */
 export function mergeTicket(
 	base: Task | undefined,
 	local: Task | undefined,
 	read: SourceRead,
 	ctx: MergeContext,
-): Task {
-	const pull = (from: Task, remoteStatus: string) =>
-		resolvePull(
-			from.localStatus,
-			remoteStatus,
-			ctx.transitions,
-			ctx.localConfig,
-			{ mode: ctx.mode, seenStatus: from.status },
-		);
-	const fetched = read.task;
-	if (!local) {
-		if (!base) return fetched;
-		return preserveLocalTaskFields(
-			{ ...fetched, localStatus: pull(base, fetched.status) },
-			base,
-		);
+	reviewPushedAt?: string,
+): Task | undefined {
+	if (!local) return base ? undefined : read.task;
+	const b = base as Fields | undefined;
+	const l = local as unknown as Fields;
+	const r = read.task as unknown as Fields;
+	const changed = (key: string) => !b || !sameStored(l[key], b[key]);
+	const unit: readonly string[] = STATUS_UNIT;
+	const localOnly: readonly string[] = LOCAL_ONLY;
+
+	const fields: Fields = {};
+	for (const key of new Set([...Object.keys(l), ...Object.keys(r)])) {
+		if (unit.includes(key)) continue;
+		fields[key] = localOnly.includes(key) || changed(key) ? l[key] : r[key];
 	}
-	const next = preserveLocalTaskFields({ ...fetched }, base);
-	if (changedSince(local, base)) {
+	const next = fields as unknown as Task;
+	// The pull below is a transition from the local status the cache holds
+	carryLocalStatus(next, local);
+	if (unit.some(changed)) {
 		// Newer than this sync's read of the source: the next sync reads it
 		next.status = local.status;
+		next.reviewPushedAt = local.reviewPushedAt;
 		applyLocalStatus(next, "pull", local.localStatus);
 	} else {
-		applyLocalStatus(next, "pull", pull(local, fetched.status));
+		next.status = read.task.status;
+		next.reviewPushedAt = reviewPushedAt ?? local.reviewPushedAt;
+		applyLocalStatus(next, "pull", pullLocalStatus(local, read, ctx));
 	}
-	return preserveLocalTaskFields(next, local);
+	if (!reviewPushed(next)) delete next.reviewPushedAt;
+	for (const key of Object.keys(fields)) {
+		if (fields[key] === undefined || fields[key] === null) delete fields[key];
+	}
+	return next;
 }
 
 export interface MergeSyncInput {
@@ -111,9 +176,9 @@ export interface MergeSyncInput {
 
 /**
  * The tickets cycle.toon holds after a sync. A full sync keeps the tickets
- * it read, and of the others those another command added or changed after
- * the sync read cycle.toon (its filter ran before that change, so it says
- * nothing about them). A single-ticket sync replaces that one ticket and
+ * it read, and of the others those another command added or changed, in
+ * any field, after the sync read cycle.toon (its filter ran before that
+ * change, so it says nothing about them). A single-ticket sync replaces that one ticket and
  * keeps the others; the ticket is matched by the id the source returned,
  * not the one typed, so a Trello card synced by its full id replaces the
  * copy cached under its shortLink.
@@ -125,21 +190,29 @@ export function mergeSync(input: MergeSyncInput): Task[] {
 	const tasks: Task[] = [];
 	const read = new Set<string>();
 	for (const r of input.reads) {
-		read.add(r.task.id);
 		const id = r.task.id;
-		const merged = mergeTicket(base.get(id), local.get(id), r, input.ctx);
+		read.add(id);
 		// A review this sync pushed is on record, so a later send-back shows
-		if (reviewed.has(id)) merged.reviewPushedAt = input.pushed?.at;
-		tasks.push(merged);
+		const merged = mergeTicket(
+			base.get(id),
+			local.get(id),
+			r,
+			input.ctx,
+			reviewed.has(id) ? input.pushed?.at : undefined,
+		);
+		if (merged) tasks.push(merged);
 	}
 	for (const copy of input.local?.tasks ?? []) {
 		if (read.has(copy.id)) continue;
+		const started = base.get(copy.id);
 		if (input.singleIssueId) {
 			if (copy.id !== input.singleIssueId) tasks.push(copy);
 		} else if (
 			input.keepAsIs?.has(copy.id) ||
-			changedSince(copy, base.get(copy.id))
+			!started ||
+			!sameStored(copy, started)
 		) {
+			// Added or changed after the sync's filter ran, in any field
 			tasks.push(copy);
 		}
 	}
