@@ -25,6 +25,19 @@ import {
 	updateTarget,
 } from "./push.js";
 
+/** What `ttt sync` was asked to do. */
+export interface SyncOptions {
+	shouldUpdate: boolean;
+	syncAll: boolean;
+	singleIssueId?: string;
+	outputPath: string;
+}
+
+/** Local work: a ticket this machine holds in progress or in review. */
+export function isLocalWork(task: Task): boolean {
+	return task.localStatus === "in-progress" || task.localStatus === "in-review";
+}
+
 /** Sort tasks in place by the configured priority order. */
 export function sortByPriority(
 	tasks: Task[],

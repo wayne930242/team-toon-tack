@@ -30,7 +30,13 @@ import {
 import { fetchIssuesPaged, MAX_FETCHED_ISSUES } from "../linear.js";
 import { getSyncStatuses, mapRemoteToLocalStatus } from "../status-helpers.js";
 import { downloadEmbeddedImages } from "./images.js";
-import { recordPushedReviews, type SourceRead, saveSynced } from "./merge.js";
+import {
+	isLocalWork,
+	recordPushedReviews,
+	type SourceRead,
+	type SyncOptions,
+	saveSynced,
+} from "./merge.js";
 import {
 	announcePush,
 	awaitsPush,
@@ -42,12 +48,7 @@ import {
 	updateTarget,
 } from "./push.js";
 
-export interface SyncOptions {
-	shouldUpdate: boolean;
-	syncAll: boolean;
-	singleIssueId?: string;
-	outputPath: string;
-}
+export { isLocalWork, type SyncOptions } from "./merge.js";
 
 const DEFAULT_TRANSITIONS: StatusTransitions = {
 	todo: "Todo",
@@ -198,11 +199,6 @@ async function fetchIssues(
 		);
 	}
 	return page.nodes;
-}
-
-/** Local work: a ticket this machine holds in progress or in review. */
-export function isLocalWork(task: Task): boolean {
-	return task.localStatus === "in-progress" || task.localStatus === "in-review";
 }
 
 /**
