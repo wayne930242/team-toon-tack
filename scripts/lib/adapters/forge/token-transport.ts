@@ -11,9 +11,11 @@ export type ForgeProvider = "github" | "gitlab";
 /** The REST API root of a forge host. */
 export function apiRoot(provider: ForgeProvider, host: string): string {
 	if (provider === "gitlab") return `https://${host}/api/v4`;
-	return host === "github.com"
-		? "https://api.github.com"
-		: `https://${host}/api/v3`;
+	const name = host.toLowerCase();
+	if (name === "github.com") return "https://api.github.com";
+	// GitHub Enterprise Cloud with data residency serves its API at api.<host>
+	if (name.endsWith(".ghe.com")) return `https://api.${name}`;
+	return `https://${host}/api/v3`;
 }
 
 const HIDDEN = "[token hidden]";
