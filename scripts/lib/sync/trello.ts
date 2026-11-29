@@ -9,7 +9,6 @@ import {
 	getUserEmails,
 	type LocalConfig,
 	loadCycleData,
-	preserveLocalTaskFields,
 	type Task,
 } from "../../utils.js";
 import { createAdapter } from "../adapters/index.js";
@@ -20,11 +19,10 @@ import {
 	ensureOutputDir,
 } from "../files.js";
 import { MAX_FETCHED_ISSUES } from "../linear.js";
-import { resolvePull } from "../local-status.js";
-import { getSyncStatuses } from "../status-helpers.js";
+import { getSyncStatuses, mapRemoteToLocalStatus } from "../status-helpers.js";
 import { downloadEmbeddedImages } from "./images.js";
 import { isLocalWork, type SyncOptions } from "./linear.js";
-import { saveSynced } from "./merge.js";
+import { type SourceRead, saveSynced } from "./merge.js";
 import {
 	announcePush,
 	awaitsPush,
@@ -100,7 +98,6 @@ export async function syncTrello(
 
 	// Load existing data
 	const existingData = await loadCycleData();
-	const existingTasksMap = new Map(existingData?.tasks.map((t) => [t.id, t]));
 
 	// A single-card sync looks the card up before anything is pushed: one
 	// the board lacks, or a failed lookup, exits 1 and changes nothing
@@ -200,7 +197,7 @@ export async function syncTrello(
 	}
 
 	// Phase 3: Convert to tasks
-	const tasks: Task[] = [];
+	const reads: SourceRead[] = [];
 	let processedCount = 0;
 	const totalIssues = issues.length;
 
@@ -259,37 +256,21 @@ export async function syncTrello(
 			"trello",
 		);
 
-		// Preserve local status or infer from remote status
-		let pulled: Task["localStatus"] = "pending";
-		if (existingTasksMap.has(issue.id)) {
-			const existing = existingTasksMap.get(issue.id);
-			pulled = resolvePull(
-				existing?.localStatus,
-				issue.status,
-				statusTransitions,
-				localConfig,
-				{ mode: pullMode, seenStatus: existing?.status },
-			);
-		} else {
-			pulled = resolvePull(
-				undefined,
-				issue.status,
-				statusTransitions,
-				localConfig,
-				{ mode: pullMode },
-			);
-		}
-
-		const existingTask = existingTasksMap.get(issue.id);
-		const task: Task = preserveLocalTaskFields(
-			{
+		// What the board says; the merge decides the local fields
+		reads.push({
+			closed: issue.status === statusTransitions.done,
+			task: {
 				id: issue.id,
 				linearId: issue.sourceId, // For backwards compatibility
 				sourceId: issue.sourceId,
 				sourceType: "trello",
 				title: issue.title,
 				status: issue.status,
-				localStatus: pulled,
+				localStatus: mapRemoteToLocalStatus(
+					issue.status,
+					statusTransitions,
+					localConfig,
+				),
 				assignee: issue.assigneeEmail,
 				priority: issue.priority,
 				labels: issue.labels,
@@ -299,34 +280,30 @@ export async function syncTrello(
 				attachments: attachments.length > 0 ? attachments : undefined,
 				comments: comments.length > 0 ? comments : undefined,
 			},
-			existingTask,
-		);
-
-		tasks.push(task);
+		});
 	}
 
 	// Trello has no cycle: the board stands in for it
 	const boardName = config.teams[localConfig.team]?.name ?? "Board";
-	tasks.push(...keptAsIs);
-	await saveSynced({ cycleId: teamId, cycleName: boardName }, tasks, {
-		singleIssueId,
-		priorityOrder: config.priority_order,
-		startedFrom: existingTasksMap,
-		pushed,
-		pull: (task, cached) =>
-			resolvePull(
-				cached.localStatus,
-				task.status,
-				statusTransitions,
-				localConfig,
-				{ mode: pullMode, seenStatus: cached.status },
-			),
-	});
+	await saveSynced(
+		{ cycleId: teamId, cycleName: boardName },
+		{
+			base: existingData,
+			reads,
+			keepAsIs: new Set(keptAsIs.map((t) => t.id)),
+			singleIssueId,
+			pushed,
+			priorityOrder: config.priority_order,
+			ctx: { mode: pullMode, transitions: statusTransitions, localConfig },
+		},
+	);
 
 	if (singleIssueId) {
 		console.log(`\n✅ Synced card ${singleIssueId}.`);
 	} else {
-		console.log(`\n✅ Synced ${tasks.length} cards from ${boardName}.`);
+		console.log(
+			`\n✅ Synced ${reads.length + keptAsIs.length} cards from ${boardName}.`,
+		);
 	}
 	reportPushFailures(pushed, "Trello");
 }

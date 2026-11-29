@@ -14,7 +14,6 @@ import {
 	getUserEmails,
 	type LocalConfig,
 	loadCycleData,
-	preserveLocalTaskFields,
 	type StatusTransitions,
 	saveConfig,
 	type Task,
@@ -29,10 +28,10 @@ import {
 	isLinearImageUrl,
 } from "../files.js";
 import { fetchIssuesPaged, MAX_FETCHED_ISSUES } from "../linear.js";
-import { resolvePull } from "../local-status.js";
+import { mapRemoteToLocalStatus } from "../status-helpers.js";
 import { getSyncStatuses } from "../status-helpers.js";
 import { downloadEmbeddedImages } from "./images.js";
-import { saveSynced } from "./merge.js";
+import { type SourceRead, saveSynced } from "./merge.js";
 import {
 	announcePush,
 	awaitsPush,
@@ -426,9 +425,6 @@ export async function syncLinear(
 		});
 	}
 
-	// Phase 3: existing tasks, to keep local status and fields
-	const existingTasksMap = new Map(existingData?.tasks.map((t) => [t.id, t]));
-
 	// Phase 4: fetch the issues with full content
 	const filterLabels = localConfig.labels;
 	const syncStatuses = getSyncStatuses(statusTransitions);
@@ -468,7 +464,7 @@ export async function syncLinear(
 		console.log(`Found ${nodes.length} issues. Processing...`);
 	}
 
-	const tasks: Task[] = [];
+	const reads: SourceRead[] = [];
 	let processedCount = 0;
 
 	for (const issueNode of nodes) {
@@ -491,74 +487,52 @@ export async function syncLinear(
 			outputPath,
 		);
 
-		let pulled: Task["localStatus"] = "pending";
-
-		// Preserve local status; a plain sync never writes to the source
-		// (local changes go up with --update)
-		const existing = existingTasksMap.get(issue.identifier);
-		if (existing) {
-			pulled = resolvePull(
-				existing.localStatus,
-				state?.name ?? "",
-				statusTransitions,
-				localConfig,
-				{ mode: pullMode, seenStatus: existing.status },
-			);
-		} else if (state) {
-			pulled = resolvePull(
-				undefined,
-				state.name,
-				statusTransitions,
-				localConfig,
-				{ mode: pullMode },
-			);
-			if (state.type === "completed") {
-				pulled = "completed";
-			}
-		}
-
-		tasks.push(
-			preserveLocalTaskFields(
-				{
-					id: issue.identifier,
-					linearId: issue.id,
-					title: issue.title,
-					status: state ? state.name : "Unknown",
-					localStatus: pulled,
-					assignee: assigneeEmail,
-					priority: issue.priority,
-					labels: labelNames,
-					description: issue.description ?? undefined,
-					parentIssueId: parent ? parent.identifier : undefined,
-					url: issue.url,
-					attachments: attachments.length > 0 ? attachments : undefined,
-					comments: comments.length > 0 ? comments : undefined,
-				},
-				existing,
-			),
-		);
+		// What the source says; the merge decides the local fields. A plain
+		// sync never writes to the source (local changes go up with --update)
+		const status = state ? state.name : "Unknown";
+		const closed = state?.type === "completed" || state?.type === "canceled";
+		reads.push({
+			closed,
+			task: {
+				id: issue.identifier,
+				linearId: issue.id,
+				title: issue.title,
+				status,
+				localStatus:
+					state?.type === "completed"
+						? "completed"
+						: mapRemoteToLocalStatus(status, statusTransitions, localConfig),
+				assignee: assigneeEmail,
+				priority: issue.priority,
+				labels: labelNames,
+				description: issue.description ?? undefined,
+				parentIssueId: parent ? parent.identifier : undefined,
+				url: issue.url,
+				attachments: attachments.length > 0 ? attachments : undefined,
+				comments: comments.length > 0 ? comments : undefined,
+			},
+		});
 	}
 
-	tasks.push(...kept.asIs);
-	await saveSynced({ cycleId: cycleId ?? `team:${teamId}`, cycleName }, tasks, {
-		singleIssueId,
-		priorityOrder: config.priority_order,
-		startedFrom: existingTasksMap,
-		pushed,
-		pull: (task, cached) =>
-			resolvePull(
-				cached.localStatus,
-				task.status,
-				statusTransitions,
-				localConfig,
-				{ mode: pullMode, seenStatus: cached.status },
-			),
-	});
+	await saveSynced(
+		{ cycleId: cycleId ?? `team:${teamId}`, cycleName },
+		{
+			base: existingData,
+			reads,
+			keepAsIs: new Set(kept.asIs.map((t) => t.id)),
+			singleIssueId,
+			pushed,
+			priorityOrder: config.priority_order,
+			ctx: { mode: pullMode, transitions: statusTransitions, localConfig },
+		},
+	);
 
 	if (singleIssueId) {
 		console.log(`\n✅ Synced issue ${singleIssueId}.`);
 	} else {
-		console.log(`\n✅ Synced ${tasks.length} tasks for ${cycleName}.`);
+		console.log(
+			`\n✅ Synced ${reads.length + kept.asIs.length} tasks for ${cycleName}.`,
+		);
 	}
 	reportPushFailures(pushed, "Linear");
 }
