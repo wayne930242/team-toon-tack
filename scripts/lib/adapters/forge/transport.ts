@@ -37,10 +37,7 @@ export class ForgeHttpError extends Error {
  */
 export function forgeMessage(body: unknown): string | undefined {
 	if (!body || typeof body !== "object") return undefined;
-	const { message, error, error_description } = body as Record<
-		string,
-		unknown
-	>;
+	const { message, error, error_description } = body as Record<string, unknown>;
 	if (typeof message === "string") return message;
 	if (message && typeof message === "object") return JSON.stringify(message);
 	if (typeof error === "string") {
@@ -102,9 +99,13 @@ function runCli(
 	command: string,
 	args: string[],
 	input: string | undefined,
+	dropEnv: readonly string[],
 ): Promise<CliRun> {
+	const env = { ...process.env };
+	for (const name of dropEnv) delete env[name];
 	return new Promise((resolve) => {
 		const child = spawn(command, args, {
+			env,
 			stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
 		});
 		// Bytes, decoded once at the end: a multibyte character split across
@@ -173,6 +174,8 @@ class CliTransport implements ForgeTransport {
 	constructor(
 		readonly host: string,
 		private readonly flavor: CliFlavor,
+		/** Variables kept from the CLI: tokens it would use over its login */
+		private readonly dropEnv: readonly string[] = [],
 	) {
 		this.forge = flavor.forge;
 	}
@@ -198,6 +201,7 @@ class CliTransport implements ForgeTransport {
 			command,
 			args,
 			body === undefined ? undefined : JSON.stringify(body),
+			this.dropEnv,
 		);
 		const login = `${command} auth login --hostname ${this.host}`;
 		if (run.missing) {
@@ -219,16 +223,20 @@ class CliTransport implements ForgeTransport {
 
 /** The `gh` transport (GitHub, GitHub Enterprise). */
 export class GhCliTransport extends CliTransport {
-	constructor(host: string) {
-		super(host, {
-			forge: "GitHub",
-			command: "gh",
-			install: "https://cli.github.com",
-			extraArgs: [],
-			loggedOut: (run, response) =>
-				!response &&
-				/gh auth login|not logged in|authentication/i.test(run.stderr),
-		});
+	constructor(host: string, dropEnv: readonly string[] = []) {
+		super(
+			host,
+			{
+				forge: "GitHub",
+				command: "gh",
+				install: "https://cli.github.com",
+				extraArgs: [],
+				loggedOut: (run, response) =>
+					!response &&
+					/gh auth login|not logged in|authentication/i.test(run.stderr),
+			},
+			dropEnv,
+		);
 	}
 }
 
@@ -238,16 +246,20 @@ export class GhCliTransport extends CliTransport {
  * JSON, said in a header: GitLab reads a body by its content type.
  */
 export class GlabCliTransport extends CliTransport {
-	constructor(host: string) {
-		super(host, {
-			forge: "GitLab",
-			command: "glab",
-			install: "https://gitlab.com/gitlab-org/cli",
-			extraArgs: ["-H", "Content-Type: application/json"],
-			loggedOut: (run, response) =>
-				response
-					? response.status === 401
-					: /glab auth login|not authenticated|no token/i.test(run.stderr),
-		});
+	constructor(host: string, dropEnv: readonly string[] = []) {
+		super(
+			host,
+			{
+				forge: "GitLab",
+				command: "glab",
+				install: "https://gitlab.com/gitlab-org/cli",
+				extraArgs: ["-H", "Content-Type: application/json"],
+				loggedOut: (run, response) =>
+					response
+						? response.status === 401
+						: /glab auth login|not authenticated|no token/i.test(run.stderr),
+			},
+			dropEnv,
+		);
 	}
 }

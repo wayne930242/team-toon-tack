@@ -226,6 +226,7 @@ The token mode takes any bearer token: GitHub personal, fine-grained, and app in
 A GitHub app installation token has no user, so init with one needs `--user <login>`: with `--user`, init skips reading the logged-in user. ttt then acts as the app on that login's behalf: comments and issues are the app's, and a claim assigns the login `--user` names. A user token (personal or fine-grained) keeps claims and comments under your own name; installation tokens are not covered by the live check.
 No flag takes a token value, since other processes can read a command line. `local.toon` stores the variable's name only, and the token never appears in output, an error, or a file.
 `--auth token` with an empty variable stops init before any request; `--auth cli` stops it when the CLI is not logged in to the host.
+With `auth: cli`, gh or glab runs without the token variables loaded from `.ttt/.env` and without the one `token_env` names, so it uses its own login; a token variable set in your own shell stays, since that is how you chose to run the CLI.
 
 ### Completion modes
 

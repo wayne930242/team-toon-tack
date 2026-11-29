@@ -226,6 +226,7 @@ GH_TOKEN=... ttt init --source github -y --auth token --token-env GH_TOKEN --in-
 GitHub App 安裝權杖沒有使用者，所以用它初始化時要加 `--user <帳號>`：有 `--user` 時，init 不讀取登入的使用者。之後 ttt 以 App 的身分代該帳號操作：留言和 issue 由 App 發出，領票則指派 `--user` 指定的帳號。使用者權杖（個人或細粒度）讓領票與留言都記在你自己名下；實機檢查沒有涵蓋安裝權杖。
 沒有任何旗標接受權杖值，因為其他行程看得到命令列。`local.toon` 只存變數名稱，權杖不會出現在輸出、錯誤訊息或任何檔案中。
 `--auth token` 而變數為空時，init 在任何請求之前就結束；`--auth cli` 而 CLI 未登入該主機時，init 也會結束。
+`auth: cli` 時，gh 或 glab 執行時不帶從 `.ttt/.env` 載入的權杖變數，也不帶 `token_env` 指定的變數，因此使用它自己的登入；你在自己 shell 設定的權杖變數會保留，因為那是你選擇的 CLI 執行方式。
 
 ### 完成模式
 

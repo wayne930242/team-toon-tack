@@ -48,6 +48,44 @@ export function envValue(name: string, envPath: string): string | undefined {
 	}
 }
 
+/** The token variables each platform CLI reads over its own login. */
+const CLI_TOKEN_VARS: Record<ForgeProvider, string[]> = {
+	github: [
+		"GH_TOKEN",
+		"GITHUB_TOKEN",
+		"GH_ENTERPRISE_TOKEN",
+		"GITHUB_ENTERPRISE_TOKEN",
+	],
+	gitlab: ["GITLAB_TOKEN", "GITLAB_ACCESS_TOKEN", "OAUTH_TOKEN"],
+};
+
+/**
+ * What `auth: cli` keeps from the CLI's environment, so it runs as its own
+ * login and never silently as a token: the variable local.toon's
+ * `token_env` names, and each token variable the CLI reads whose value
+ * came from `.ttt/.env` (bin/cli.ts loads that file into the environment).
+ * A token variable of the user's own shell stays: it is how they chose to
+ * run gh or glab.
+ */
+export function cliDroppedEnv(
+	provider: ForgeProvider,
+	auth: ForgeAuth,
+	envPath: string,
+): string[] {
+	let fromFile: Record<string, string> = {};
+	try {
+		fromFile = parseEnv(readFileSync(envPath, "utf8"));
+	} catch {
+		// No .ttt/.env
+	}
+	const drop = CLI_TOKEN_VARS[provider].filter(
+		(name) =>
+			fromFile[name] !== undefined && process.env[name] === fromFile[name],
+	);
+	if (auth.tokenEnv && !drop.includes(auth.tokenEnv)) drop.push(auth.tokenEnv);
+	return drop;
+}
+
 /** The transport for `auth`. */
 export function forgeTransport(
 	provider: ForgeProvider,
@@ -61,9 +99,10 @@ export function forgeTransport(
 			envValue(name, envPath),
 		);
 	}
+	const dropEnv = cliDroppedEnv(provider, auth, envPath);
 	return provider === "gitlab"
-		? new GlabCliTransport(host)
-		: new GhCliTransport(host);
+		? new GlabCliTransport(host, dropEnv)
+		: new GhCliTransport(host, dropEnv);
 }
 
 /** local.toon's auth mode; a missing file or field is `cli`. */
