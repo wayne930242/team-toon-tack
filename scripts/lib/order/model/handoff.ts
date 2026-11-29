@@ -91,8 +91,16 @@ export function adoptImported(
 		}
 		if (
 			local &&
-			(incoming.rev <= local.rev || !descendsFromHandoff(incoming, local))
+			incoming.rev > local.rev &&
+			!descendsFromHandoff(incoming, local)
 		) {
+			throw new OrderError(
+				`The imported copy of ${incoming.id} (rev ${incoming.rev}) was not written after this machine handed off its copy (rev ${local.rev}): ` +
+					`its log lacks that handoff, so it forked from an earlier copy, and importing it would drop writes. ` +
+					`Import the receiver's handoff export, take the local copy back with 'ttt order reclaim ${incoming.id}', or pass --force.`,
+			);
+		}
+		if (local && incoming.rev <= local.rev) {
 			throw new OrderError(
 				`The imported copy of ${incoming.id} (rev ${incoming.rev}) is not newer than the one this machine handed off (rev ${local.rev}): ` +
 					`it is that copy itself, or older than the handoff, and importing it would drop writes. ` +

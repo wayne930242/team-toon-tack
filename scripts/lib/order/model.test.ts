@@ -265,12 +265,13 @@ test("import takes only a handoff, and a handed-off copy only a newer one writte
 	handOff(back, mac);
 	assert.equal(adoptImported(back, local, box, false).owner, "coord@box");
 
-	// A copy forked before the handoff, however high its rev: refused
+	// A copy forked before the handoff, however high its rev: refused, and
+	// the message says it was not written after the handoff, not that it is old
 	const fork = { ...sealedOrder(), rev: 9 };
 	handOff(fork, mac);
 	assert.throws(
 		() => adoptImported(fork, local, box, false),
-		/not newer than the one this machine handed off/,
+		/rev 9\) was not written after this machine handed off its copy \(rev 4\)/,
 	);
 	adoptImported(fork, local, box, true);
 });
