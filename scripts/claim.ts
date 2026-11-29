@@ -493,8 +493,26 @@ async function claim() {
 		process.exit(0);
 	}
 
-	// The order takes what this run holds in progress. Refuse before any
-	// ticket changes when it cannot take them.
+	// The order takes what this run holds in progress. A ticket this machine
+	// never had that is already in progress at the source is someone else's
+	// claim (as stillFree refuses it): refuse before any ticket changes.
+	if (target) {
+		const taken = outcomes.filter(
+			(o) => resolved.fetched.has(o.task) && o.action === "already-in-progress",
+		);
+		if (taken.length > 0) {
+			const sourceName = getSourceName(config);
+			for (const { task } of taken) {
+				console.error(
+					`❌ ${sourceName}: ${task.id} is already ${task.status} at the source and not in this machine's cycle.toon; no order takes it. 'ttt sync ${task.id}' refreshes this machine's copy.`,
+				);
+			}
+			console.error("No ticket claimed.");
+			process.exit(1);
+		}
+	}
+
+	// Refuse before any ticket changes when the order cannot take them.
 	const orderTicketIds = toDisplay.map((t) => t.id);
 	const targetOrderId = target
 		? await checkClaimTarget(target, orderTicketIds)

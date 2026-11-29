@@ -1,6 +1,6 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { decode } from "@toon-format/toon";
 import type { WorkOrder } from "./lib/order/types.js";
@@ -320,6 +320,34 @@ test("ttt claim --order refuses before claiming when the order cannot take the t
 	assert.match(result.stderr, /takes no more tickets.*--order auto/);
 	assert.equal(readRemote(box)["MP-4"].status, "Todo", "nothing was claimed");
 	assert.equal(readLocalStatuses(box)["MP-4"], "pending");
+});
+
+test("ttt claim --order refuses a ticket missing from cycle.toon that is already in progress at the source (A-F004)", async () => {
+	const box = makeLinearWorkspace(
+		{ "MP-1": { state: "s-todo" }, "MP-9": { state: "s-progress" } },
+		{ localIds: ["MP-1"] },
+	);
+
+	const result = await runCli(box, "claim.ts", [
+		"MP-9",
+		"--order",
+		"auto",
+		"--project",
+		"app",
+	]);
+
+	assert.equal(result.exitCode, 1, result.stdout);
+	assert.match(result.stderr, /MP-9 is already In Progress at the source/);
+	assert.equal(
+		existsSync(path.join(box.dir, "orders", `${ORDER}.toon`)),
+		false,
+		"no order takes it",
+	);
+	assert.equal(readLocalStatuses(box)["MP-9"], undefined);
+	assert.equal(
+		result.requests.some((r) => r.name === "updateIssue"),
+		false,
+	);
 });
 
 test("close leaves a canceled ticket alone, skips a done one, and never comments twice", async () => {
