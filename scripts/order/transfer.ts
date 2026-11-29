@@ -1,0 +1,147 @@
+/**
+ * `ttt order` commands that move an order between machines: export, import,
+ * reclaim.
+ */
+import {
+	adoptImported,
+	applyReturnNotice,
+	handOff,
+	parseOrderId,
+	reclaim,
+} from "../lib/order/model.js";
+import {
+	annotateOrder,
+	findOrder,
+	loadOrder,
+	saveImported,
+	stampFor,
+	updateOrder,
+} from "../lib/order/store.js";
+import {
+	pickOrderBlock,
+	RETURN_BLOCK_TAG,
+	readBlocks,
+	renderOrderBlock,
+} from "../lib/order/transfer.js";
+import {
+	OrderError,
+	type ReturnNotice,
+	type WorkOrder,
+} from "../lib/order/types.js";
+import { loadLocalConfig } from "../utils.js";
+import { parseFlags, readText, requireId } from "./args.js";
+import { countByState } from "./print.js";
+
+/** Record return notices on this machine's copies of their orders. */
+async function importReturnNotices(notices: ReturnNotice[]): Promise<void> {
+	const stamp = stampFor(await loadLocalConfig());
+	for (const notice of [...notices].sort((a, b) => a.rev - b.rev)) {
+		const ids = notice.tickets.map((t) => t.id);
+		const { project } = parseOrderId(notice.order);
+		if (!(await findOrder(notice.order))) {
+			console.error(
+				`⚠️ Order ${notice.order} is not on this machine, so there is no copy to record the return of ${ids.join(", ")} on. Take them into your next order with their history: ttt order carry ${ids.join(" ")} --to auto --project ${project} --text <file|->`,
+			);
+			process.exitCode = 1;
+			continue;
+		}
+		let changed: string[] = [];
+		const order = await annotateOrder(notice.order, (o) => {
+			changed = applyReturnNotice(o, notice, stamp);
+			return changed.length > 0;
+		});
+		console.log(
+			changed.length > 0
+				? `Order ${order.id}: ${notice.by} returned ${changed.join(", ")}${order.handed_off ? " (this copy stays read-only)" : ""}`
+				: `Order ${order.id}: the return of ${ids.join(", ")} is already recorded`,
+		);
+		for (const ticket of notice.tickets) {
+			console.log(`  ${ticket.id}  ${ticket.returned?.reason ?? ""}`);
+		}
+		console.log(
+			`Take them into your next order with their history: ttt order carry ${ids.join(" ")} --to auto --project ${project} --from ${order.id}`,
+		);
+	}
+}
+
+export async function cmdExport(args: string[]): Promise<void> {
+	const parsed = parseFlags(args, { "--handoff": "switch" });
+	const id = requireId(parsed, "export <id> [--handoff]");
+	let order: WorkOrder;
+	if (parsed.switches.has("--handoff")) {
+		const stamp = stampFor(await loadLocalConfig());
+		order = await updateOrder(id, (o) => handOff(o, stamp));
+		// The block is the only thing on stdout, so it can be piped or pasted
+		console.error(
+			`Order ${id} handed off: this copy is now read-only. The receiver runs 'ttt order import <file|->'.`,
+		);
+	} else {
+		order = await loadOrder(id);
+	}
+	console.log(renderOrderBlock(order));
+}
+
+export async function cmdImport(args: string[]): Promise<void> {
+	const parsed = parseFlags(args, {
+		"--id": "value",
+		"--force": "switch",
+		"--returns": "switch",
+		"--order": "switch",
+	});
+	const [source] = parsed.positional;
+	if (!source) {
+		throw new OrderError(
+			"Usage: ttt order import <file|-> [--id <id>] [--force] [--returns | --order]",
+		);
+	}
+	const wantReturns = parsed.switches.has("--returns");
+	const wantOrder = parsed.switches.has("--order");
+	if (wantReturns && wantOrder) {
+		throw new OrderError("Pass --returns or --order, not both.");
+	}
+	const text = await readText(source);
+	const id = parsed.values["--id"];
+	const blocks = readBlocks(text);
+	const returns = blocks.returns.filter((n) => !id || n.order === id);
+	const hasOrder = blocks.orders.some((o) => !id || o.id === id);
+	if (returns.length > 0 && hasOrder && !wantReturns && !wantOrder) {
+		throw new OrderError(
+			"The text holds a work order block and a return notice. Pass --returns to record the return on your copy, or --order to import the order and become its writer.",
+		);
+	}
+	if (wantReturns || (returns.length > 0 && !hasOrder)) {
+		if (returns.length === 0) {
+			throw new OrderError(
+				`No return notice found${id ? ` for order ${id}` : ""}. Expected a fenced block starting with \`\`\`${RETURN_BLOCK_TAG}, as printed by 'ttt order return'.`,
+			);
+		}
+		await importReturnNotices(returns);
+		return;
+	}
+	const incoming = pickOrderBlock(text, id);
+	const stamp = stampFor(await loadLocalConfig());
+	if (!incoming.handed_off) {
+		console.error(
+			`⚠️ This export of ${incoming.id} was not handed off: ${incoming.owner} can still write to their copy.`,
+		);
+	}
+	const order = await saveImported(incoming.id, (local) =>
+		adoptImported(incoming, local, stamp, parsed.switches.has("--force")),
+	);
+	console.log(
+		`Imported order ${order.id} [${order.stage}]: ${countByState(order)}. You (${order.owner}) are now its writer.`,
+	);
+	console.log(
+		`Tickets: ${order.tickets.map((t) => `${t.id} (${t.state})`).join(", ") || "none"}`,
+	);
+}
+
+export async function cmdReclaim(args: string[]): Promise<void> {
+	const parsed = parseFlags(args, {});
+	const id = requireId(parsed, "reclaim <id>");
+	const stamp = stampFor(await loadLocalConfig());
+	const order = await updateOrder(id, (o) => reclaim(o, stamp));
+	console.log(
+		`Order ${id} reclaimed [${order.stage}]: this copy is writable again. Changes made on the other side are not in it; import their export to get them.`,
+	);
+}
