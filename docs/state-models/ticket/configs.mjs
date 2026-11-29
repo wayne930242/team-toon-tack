@@ -14,7 +14,7 @@ export const invariants = [
 	"SyncShowsSource",
 ];
 
-const ALL = ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8"];
+const ALL = ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "G2"];
 const set = (fixes) => `{${fixes.map((f) => `"${f}"`).join(", ")}}`;
 
 export const base = {
@@ -78,6 +78,12 @@ export const configs = [
 			};
 		},
 	),
+	{
+		name: "remote-forge",
+		note: "GitHub, remote mode: the claim is two writes that can land in part, then a read-back. Every fix on: the code since feat/github-write.",
+		constants: { ...shape("remote", "forge"), Fixes: set(ALL) },
+		expect: "holds",
+	},
 	// Each fix left out, on the shape where its rule can break
 	...[
 		["F1", "remote-linear", "ClaimExitMeansShared"],
@@ -88,6 +94,7 @@ export const configs = [
 		["F6", "local-linear", "LocalModeKeepsUnpushed"],
 		["F7", "remote-linear", "SyncShowsSource"],
 		["F8", "remote-linear", "SyncFailureExits"],
+		["G2", "remote-forge", "ClaimExitMeansShared"],
 	].map(([fix, s, rule]) => {
 		const [mode, source] = s.split("-");
 		return {

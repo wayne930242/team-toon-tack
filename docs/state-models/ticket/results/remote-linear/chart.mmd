@@ -28,8 +28,8 @@ stateDiagram-v2
   s7: in progress here, Done at the source
   [*] --> s0
   s0 --> s1: ttt claim
-  s0 --> s0: ttt sync fails
   s0 --> s2: ttt claim, the source refuses
+  s0 --> s0: ttt sync fails
   s1 --> s3: ttt status --set completed, the source refuses
   s1 --> s4: ttt done, the comment fails or ttt done writes the status and the comment
   s2 --> s2: ttt sync

@@ -8,7 +8,7 @@ export const invariants = [
 	"LookupFailureKeepsCache",
 ];
 
-const ALL = ["C1", "C2", "C3", "C4"];
+const ALL = ["C1", "C2", "C3", "C4", "G1"];
 const set = (fixes) => `{${fixes.map((f) => `"${f}"`).join(", ")}}`;
 const shape = (name) => `"${name}"`;
 
@@ -81,10 +81,26 @@ export const configs = [
 		.filter((f) => f.name !== "small")
 		.map((f) => ({
 			name: `fixed-${f.name}`,
-			note: `${f.note} Every fix on: the code since fix/audit-2026-11-29.`,
+			note: `${f.note} Every fix on: the code since fix/audit-2026-11-29 (G1 does not apply here).`,
 			constants: { ...f.constants, Fixes: set(ALL) },
 			expect: f.fixed ?? "holds",
 		})),
+	{
+		name: "forge-second-machine",
+		note: "GitHub: machine 2 claims t1 from its own stale cycle.toon while this machine claims it, both through the claim protocol. Every fix on: the code since feat/github-write.",
+		constants: { Second: "TRUE", Source: '"forge"', Fixes: set(ALL) },
+		expect: "holds",
+	},
+	{
+		name: "without/G1",
+		note: "Every fix but G1, family forge-second-machine: the claim adds the label and its claimer and does not read them back.",
+		constants: {
+			Second: "TRUE",
+			Source: '"forge"',
+			Fixes: set(ALL.filter((x) => x !== "G1")),
+		},
+		expect: "breaks ExclusiveClaim",
+	},
 	...[
 		["C1", "two-claims", "NoLostLocalChange"],
 		["C2", "second-machine", "ExclusiveClaim"],

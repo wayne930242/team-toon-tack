@@ -6,8 +6,8 @@ TLA+ models of the flows in `ttt` where two actors, a retry, or a failed request
 
 | Directory | Spec | Lifecycle | Code it follows |
 | --- | --- | --- | --- |
-| `ticket/` | `TicketStatus.tla` | One ticket's local status in `cycle.toon` against its status at the source, in remote and `status_source: local` mode, on Linear and on an adapter source | `scripts/claim.ts`, `status.ts`, `done-job.ts`, `lib/sync/*`, `lib/done/*`, `lib/local-status.ts`, `lib/status-helpers.ts` |
-| `cache/` | `CycleCache.tla` | `cycle.toon` as a cache: two processes on one machine, a second machine with a stale copy, the sync filter, a failed single lookup | `scripts/lib/cycle-cache.ts` `updateCycleData`, `writeTickets`, `claim.ts`, `lib/sync/*`, `lib/adapters/*` |
+| `ticket/` | `TicketStatus.tla` | One ticket's local status in `cycle.toon` against its status at the source, in remote and `status_source: local` mode, on Linear, on an adapter source, and on GitHub, whose claim is two writes and a read-back | `scripts/claim.ts`, `status.ts`, `done-job.ts`, `lib/sync/*`, `lib/done/*`, `lib/local-status.ts`, `lib/status-helpers.ts`, `lib/adapters/forge/claim.ts` |
+| `cache/` | `CycleCache.tla` | `cycle.toon` as a cache: two processes on one machine, a second machine with a stale copy (on GitHub, both through the claim protocol), the sync filter, a failed single lookup | `scripts/lib/cycle-cache.ts` `updateCycleData`, `writeTickets`, `claim.ts`, `lib/sync/*`, `lib/adapters/*`, `lib/adapters/forge/claim.ts` |
 | `auth/` | `AuthToken.tla` | The Linear OAuth client_credentials token: the cache file, refresh on a 401, two processes, two scopes | `scripts/lib/linear-auth.ts` |
 | `order-claim/` | `OrderClaim.tla` | `ttt claim --order` while another session seals the order | `scripts/claim.ts`, `lib/order/store.ts` |
 | `order-seal/` | `OrderSeal.tla` | One order from claim to close: heads, reviews, seal, drop, return, rework, merge | `lib/order/model/*`, `scripts/order/*` |
@@ -29,11 +29,11 @@ It needs the `statechart` skill (`~/.agents/skills/statechart/scripts/statechart
 
 ## Rules
 
-Every rule is *agreed*: the rules the code or the docs already promised, and those the maintainer accepted on 2026-11-29 with their fixes (marked "since 11/29"). `ExclusiveClaim` holds only in part: C2 narrows the window in which two machines both claim a ticket, but the source has no compare-and-set on status, so `fixed-second-machine` still breaks it. `NoSpuriousAuthFailure` holds only with one `LINEAR_OAUTH_SCOPE` per OAuth app; `two-scopes` breaks it, which is Linear's behaviour, documented in both READMEs and named in the error.
+Every rule is *agreed*: the rules the code or the docs already promised, and those the maintainer accepted on 2026-11-29 with their fixes (marked "since 11/29"). `ExclusiveClaim` holds only in part: C2 narrows the window in which two machines both claim a ticket, but Linear and Trello have no compare-and-set on status, so `fixed-second-machine` still breaks it. On GitHub the claimer is also an assignee, which the claim reads back (G1), so `forge-second-machine` holds it. `NoSpuriousAuthFailure` holds only with one `LINEAR_OAUTH_SCOPE` per OAuth app; `two-scopes` breaks it, which is Linear's behaviour, documented in both READMEs and named in the error.
 
 | Model | Rule | Status | Meaning |
 | --- | --- | --- | --- |
-| ticket | `ClaimExitMeansShared` | agreed (since 11/29) | When `ttt claim` or `ttt status --set` exits 0 in remote mode, the source took the change. |
+| ticket | `ClaimExitMeansShared` | agreed (since 11/29) | When `ttt claim` or `ttt status --set` exits 0 in remote mode, the source took the change (on GitHub, the label and the claimer). |
 | ticket | `DoneExitMeansRecorded` | agreed | When `ttt done` exits 0, the ticket is completed in `cycle.toon` or Done at the source. |
 | ticket | `DoneExitMeansEvidence` | agreed (since 11/29) | When `ttt done -m` exits 0 in remote mode, the source holds the completion comment. |
 | ticket | `OneCompletionComment` | agreed (since 11/29) | A completion that is retried still leaves one comment. |
@@ -43,7 +43,7 @@ Every rule is *agreed*: the rules the code or the docs already promised, and tho
 | ticket | `SyncFailureExits` | agreed | A sync that failed does not exit 0. |
 | ticket | `SyncShowsSource` | agreed (since 11/29) | In remote mode, after a sync exits 0, `cycle.toon` shows the source's status. |
 | cache | `NoLostLocalChange` | agreed | No write of `cycle.toon` puts back a stale copy of a ticket another command changed. |
-| cache | `ExclusiveClaim` | agreed (since 11/29) | Two agents never both hold a successful claim of one ticket. |
+| cache | `ExclusiveClaim` | agreed (since 11/29) | Two agents never both hold a successful claim of one ticket (on GitHub since 11/30, G1). |
 | cache | `SyncKeepsLocalWork` | agreed (since 11/29) | A full sync does not drop a ticket in progress or in review here while it is open at the source. |
 | cache | `LookupFailureKeepsCache` | agreed | A lookup that fails removes nothing from `cycle.toon`. |
 | auth | `NoSpuriousAuthFailure` | agreed | With valid credentials no request fails with an auth error. |
@@ -68,7 +68,7 @@ Every rule is *agreed*: the rules the code or the docs already promised, and tho
 
 ## Fixes
 
-Each fix is a member of the model's `Fixes` constant, and each landed on `fix/audit-2026-11-29` in the commit named here, with a replay test that was red before it (`scripts/*.replay.test.ts`). The `without/<fix>` configs leave one out and show the rule it restores breaking again, so no fix is decoration.
+Each fix is a member of the model's `Fixes` constant, and each landed on `fix/audit-2026-11-29` (G1 and G2 on `feat/github-write`) in the commit named here, with a replay test that was red before it (`scripts/*.replay.test.ts`). The `without/<fix>` configs leave one out and show the rule it restores breaking again, so no fix is decoration.
 
 | Fix | Model | Change | Restores | Commit |
 | --- | --- | --- | --- | --- |
@@ -84,6 +84,8 @@ Each fix is a member of the model's `Fixes` constant, and each landed on `fix/au
 | C2 | cache | Claim reads the ticket at the source and refuses one already In Progress. It narrows the window; it does not close it (`fixed-second-machine` still breaks). | `ExclusiveClaim` (partly) | 6c9cf62 |
 | C3 | cache | A full sync keeps a ticket in progress or in review here while it is open at the source. | `SyncKeepsLocalWork` | 7a461e4 |
 | C4 | cache | A failed single lookup on Trello leaves `cycle.toon` alone, as on Linear. | `LookupFailureKeepsCache` | c3846fa, d490798 |
+| G1 | cache | A GitHub claim reads the issue back after adding the label and its claimer, and is contested (takes back only its own assignment, exits 1) when another assignee appeared that its first read did not see. | `ExclusiveClaim` (on GitHub) | 34975f5 |
+| G2 | ticket | A GitHub claim the forge kept only in part (the label without the claimer) takes back what it added and exits 1. | `ClaimExitMeansShared` (on GitHub) | 4b816e8 |
 | A1 | auth | A 401 for a token older than the active one replays with the active token instead of minting again. | `OneMintPerRevocation` | b668b6d |
 | O1 | order-claim | The ticket joins the order under the project lock before the source write. | `RefusedClaimTouchesNothing` | 471074c |
 | S1 | order-seal | `set --head` or `--review` on a sealed order reopens it. | `SealMatchesHeads` | 424e266 |
@@ -135,6 +137,8 @@ Generated by `node docs/state-models/run.mjs`; every verdict below is the one it
 | cache | fixed-second-machine | 10 | breaks | ExclusiveClaim |
 | cache | fixed-filter | 34 | holds | - |
 | cache | fixed-trello-single | 14 | holds | - |
+| cache | forge-second-machine | 31 | holds | - |
+| cache | without/G1 | 28 | breaks | ExclusiveClaim |
 | cache | without/C1 | 23 | breaks | NoLostLocalChange |
 | cache | without/C2 | 10 | breaks | ExclusiveClaim |
 | cache | without/C3 | 34 | breaks | SyncKeepsLocalWork |
@@ -203,6 +207,7 @@ Generated by `node docs/state-models/run.mjs`; every verdict below is the one it
 | ticket | fixed-remote-trello | 365 | holds | - |
 | ticket | fixed-local-linear | 348 | holds | - |
 | ticket | fixed-local-trello | 317 | holds | - |
+| ticket | remote-forge | 653 | holds | - |
 | ticket | without/F1 | 939 | breaks | ClaimExitMeansShared |
 | ticket | without/F2 | 371 | breaks | DoneExitMeansEvidence, OneCompletionComment |
 | ticket | without/F3 | 350 | breaks | DoneExitMeansRecorded |
@@ -211,4 +216,5 @@ Generated by `node docs/state-models/run.mjs`; every verdict below is the one it
 | ticket | without/F6 | 358 | breaks | LocalModeKeepsUnpushed |
 | ticket | without/F7 | 704 | breaks | SyncShowsSource |
 | ticket | without/F8 | 680 | breaks | SyncFailureExits |
+| ticket | without/G2 | 1,118 | breaks | ClaimExitMeansShared |
 <!-- results:end -->

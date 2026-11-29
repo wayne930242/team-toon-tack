@@ -9,15 +9,18 @@
 \* filter, concurrent writers, and a second machine. Source "trello" also
 \* stands for the local board's ttt done (lib/done/adapter-handler.ts); the
 \* local board's ttt sync returns early, so the sync steps do not apply to it.
+\* Source "forge" is GitHub: everything goes as on an adapter source but the
+\* claim, which is two writes (the in-progress label, then the claimer as an
+\* assignee) that can land in part, then a read-back (lib/adapters/forge/claim.ts).
 EXTENDS Naturals
 
 CONSTANTS
   Mode,          \* "remote" | "local"   (local.toon status_source)
-  Source,        \* "linear" | "trello" (Linear handlers, or the Trello adapter)
+  Source,        \* "linear" | "trello" | "forge" (Linear handlers, the Trello adapter, GitHub)
   Failures,      \* BOOLEAN: the source can refuse a status write or a read
   CommentFails,  \* BOOLEAN: the completion comment can fail
   Others,        \* BOOLEAN: another actor can move the ticket at the source once
-  Fixes          \* fixes switched on (see README); all of them is the code since fix/audit-2026-11-29, {} is main d313895
+  Fixes          \* fixes switched on (see README); all of them is the code since fix/audit-2026-11-29 (G2: feat/github-write), {} is main d313895
 
 Statuses == {"Todo", "InProgress", "Testing", "Done"}
 Locals   == {"pending", "in-progress", "in-review", "completed"}
@@ -52,9 +55,12 @@ VARIABLES
   doneWrote,    \* what this ttt done run has written: [status, comment]
   report,       \* what the last finished command printed
   syncWrote,    \* a plain ttt sync (no --update) has written to the source
-  moves         \* moves the other actor has made
+  moves,        \* moves the other actor has made
+  assigned,     \* forge: the claimer is an assignee of the ticket at the source
+  had           \* forge: the claim's first read already saw the in-progress label
 
-vars == <<remote, comments, cache, seen, pc, doneWrote, report, syncWrote, moves>>
+vars == <<remote, comments, cache, seen, pc, doneWrote, report, syncWrote, moves, assigned, had>>
+claimVars == <<assigned, had>>
 
 \* moved: the source had moved since cycle.toon last saw it when the command began.
 NoReport == [cmd |-> "none", exit |-> 0, failed |-> FALSE, shared |-> FALSE,
@@ -71,11 +77,13 @@ TypeOK ==
   /\ comments \in 0..3
   /\ cache \in Locals
   /\ seen \in Statuses
-  /\ pc \in {"idle", "readback"}
+  /\ pc \in {"idle", "readback", "labelled", "verify"}
   /\ doneWrote \in [status : BOOLEAN, comment : BOOLEAN]
   /\ report.cmd \in Cmds
   /\ syncWrote \in BOOLEAN
   /\ moves \in 0..1
+  /\ assigned \in BOOLEAN
+  /\ had \in BOOLEAN
 
 Init ==
   /\ remote = "Todo"
@@ -87,20 +95,25 @@ Init ==
   /\ report = NoReport
   /\ syncWrote = FALSE
   /\ moves = 0
+  /\ assigned = FALSE
+  /\ had = FALSE
 
 Idle == pc = "idle"
 
 \* --- ttt claim ---------------------------------------------------------------
 
+\* A forge claim in remote mode is the claim protocol below.
+ForgeClaim == Source = "forge" /\ Mode = "remote"
+
 \* The source takes the In Progress write (or status_source local: nothing is sent).
 ClaimAccepted ==
-  /\ Idle /\ cache = "pending"
+  /\ Idle /\ cache = "pending" /\ ~ForgeClaim
   /\ remote' = IF Mode = "remote" THEN "InProgress" ELSE remote
   /\ cache' = "in-progress"
   /\ seen' = IF Mode = "remote" THEN "InProgress" ELSE seen
   /\ report' = Report("claim", 0, FALSE, Mode = "remote", FALSE, FALSE,
                       "pending", "in-progress", remote', FALSE)
-  /\ UNCHANGED <<comments, pc, doneWrote, syncWrote, moves>>
+  /\ UNCHANGED <<comments, pc, doneWrote, syncWrote, moves, claimVars>>
 
 \* The source refuses the write, or getStatuses fails, or the in_progress name
 \* is missing there (claim.ts resolveRemoteTarget/pushRemoteStatus). Today the
@@ -112,7 +125,51 @@ ClaimRefused ==
   /\ cache' = IF "F1" \in Fixes THEN cache ELSE "in-progress"
   /\ report' = Report("claim", IF "F1" \in Fixes THEN 1 ELSE 0, TRUE, FALSE,
                       FALSE, FALSE, "pending", cache', remote, FALSE)
-  /\ UNCHANGED <<remote, comments, seen, pc, doneWrote, syncWrote, moves>>
+  /\ UNCHANGED <<remote, comments, seen, pc, doneWrote, syncWrote, moves, claimVars>>
+
+\* --- ttt claim on a forge ------------------------------------------------------
+
+\* The in-progress label lands (the first of the claim's two writes).
+ForgeLabel ==
+  /\ ForgeClaim /\ Idle /\ cache = "pending"
+  /\ had' = (remote = "InProgress")
+  /\ remote' = "InProgress"
+  /\ pc' = "labelled"
+  /\ UNCHANGED <<comments, cache, seen, doneWrote, report, syncWrote, moves, assigned>>
+
+\* The claimer is added as an assignee.
+ForgeAssign ==
+  /\ pc = "labelled"
+  /\ assigned' = TRUE
+  /\ pc' = "verify"
+  /\ UNCHANGED <<remote, comments, cache, seen, doneWrote, report, syncWrote, moves, had>>
+
+\* The assignee write fails, or GitHub drops the login silently (no access):
+\* the label is there, the claimer is not.
+ForgeAssignDropped ==
+  /\ Failures /\ pc = "labelled"
+  /\ pc' = "verify"
+  /\ UNCHANGED <<remote, comments, cache, seen, doneWrote, report, syncWrote, moves, assigned, had>>
+
+\* The claim reads the ticket back. Without G2 it holds whatever the read
+\* shows; G2 holds it only with the label and the claimer, and otherwise
+\* takes back the label it added and its own assignment, and exits 1.
+ForgeVerify ==
+  LET ok == remote = "InProgress" /\ assigned
+  IN /\ pc = "verify"
+     /\ pc' = "idle"
+     /\ IF ok \/ "G2" \notin Fixes
+          THEN /\ cache' = "in-progress"
+               /\ seen' = remote
+               /\ report' = Report("claim", 0, ~ok, ok, FALSE, FALSE,
+                                   "pending", "in-progress", remote, FALSE)
+               /\ UNCHANGED <<remote, assigned>>
+          ELSE /\ remote' = IF remote = "InProgress" /\ ~had THEN "Todo" ELSE remote
+               /\ assigned' = FALSE
+               /\ report' = Report("claim", 1, TRUE, FALSE, FALSE, FALSE,
+                                   "pending", "pending", remote', FALSE)
+               /\ UNCHANGED <<cache, seen>>
+  /\ UNCHANGED <<comments, doneWrote, syncWrote, moves, had>>
 
 \* --- ttt status --set completed -------------------------------------------------
 
@@ -125,7 +182,7 @@ StatusSetAccepted ==
   /\ cache' = "completed"
   /\ report' = Report("status", 0, FALSE, Mode = "remote", TRUE, FALSE,
                       "in-progress", "completed", remote', FALSE)
-  /\ UNCHANGED <<comments, pc, doneWrote, syncWrote, moves>>
+  /\ UNCHANGED <<comments, pc, doneWrote, syncWrote, moves, claimVars>>
 
 \* The source refuses: status.ts catches and drops the error, saves the local
 \* status and exits 0 (status.ts:256-258). F1: nothing changes, exit 1.
@@ -135,7 +192,7 @@ StatusSetRefused ==
   /\ cache' = IF "F1" \in Fixes THEN cache ELSE "completed"
   /\ report' = Report("status", IF "F1" \in Fixes THEN 1 ELSE 0, TRUE, FALSE,
                       FALSE, FALSE, "in-progress", cache', remote, FALSE)
-  /\ UNCHANGED <<remote, comments, seen, pc, doneWrote, syncWrote, moves>>
+  /\ UNCHANGED <<remote, comments, seen, pc, doneWrote, syncWrote, moves, claimVars>>
 
 \* --- ttt done -m (one ticket, in progress) -------------------------------------
 
@@ -152,7 +209,7 @@ DoneWritten ==
        ELSE /\ UNCHANGED <<remote, comments>>
             /\ doneWrote' = [status |-> FALSE, comment |-> FALSE]
   /\ pc' = "readback"
-  /\ UNCHANGED <<cache, seen, report, syncWrote, moves>>
+  /\ UNCHANGED <<cache, seen, report, syncWrote, moves, claimVars>>
 
 \* The status lands, the comment fails. Today success is returned anyway
 \* (adapter-handler.ts:53-62, linear-handler.ts:309-315). F2: the run fails
@@ -164,7 +221,7 @@ DoneCommentLost ==
   /\ remote' = "Done"
   /\ doneWrote' = [status |-> TRUE, comment |-> FALSE]
   /\ pc' = "readback"
-  /\ UNCHANGED <<comments, cache, seen, report, syncWrote, moves>>
+  /\ UNCHANGED <<comments, cache, seen, report, syncWrote, moves, claimVars>>
 
 \* The source refuses the status write: ttt done fails, nothing else moves.
 DoneRefused ==
@@ -172,7 +229,7 @@ DoneRefused ==
   /\ Idle /\ cache = "in-progress"
   /\ report' = Report("done", 1, TRUE, FALSE, FALSE, comments > 0,
                       cache, cache, remote, FALSE)
-  /\ UNCHANGED <<remote, comments, cache, seen, pc, doneWrote, syncWrote, moves>>
+  /\ UNCHANGED <<remote, comments, cache, seen, pc, doneWrote, syncWrote, moves, claimVars>>
 
 \* Linear: syncSingleIssue(preserveLocalStatus: false) reads the ticket back
 \* and stores the source's status as the local one, then checks it against
@@ -194,7 +251,7 @@ DoneReadBack ==
                             comments > 0, "in-progress", stored, remote, FALSE)
   /\ pc' = "idle"
   /\ doneWrote' = [status |-> FALSE, comment |-> FALSE]
-  /\ UNCHANGED <<remote, comments, syncWrote, moves>>
+  /\ UNCHANGED <<remote, comments, syncWrote, moves, claimVars>>
 
 \* The read-back request fails (Linear): ttt done fails, local stays in progress.
 DoneReadBackFails ==
@@ -203,7 +260,7 @@ DoneReadBackFails ==
                       "in-progress", cache, remote, FALSE)
   /\ pc' = "idle"
   /\ doneWrote' = [status |-> FALSE, comment |-> FALSE]
-  /\ UNCHANGED <<remote, comments, cache, seen, syncWrote, moves>>
+  /\ UNCHANGED <<remote, comments, cache, seen, syncWrote, moves, claimVars>>
 
 \* --- ttt order review (its effect on the ticket) -------------------------------
 
@@ -215,7 +272,7 @@ Review ==
   /\ seen' = IF Mode = "remote" THEN "Testing" ELSE seen
   /\ cache' = "in-review"
   /\ report' = Report("review", 0, FALSE, FALSE, FALSE, FALSE, cache, "in-review", remote', FALSE)
-  /\ UNCHANGED <<comments, pc, doneWrote, syncWrote, moves>>
+  /\ UNCHANGED <<comments, pc, doneWrote, syncWrote, moves, claimVars>>
 
 \* --- ttt sync (pull) -----------------------------------------------------------
 
@@ -242,7 +299,7 @@ PullFrom(r, isUpdate, before, pushFailed) ==
 Sync ==
   /\ Idle
   /\ PullFrom(remote, FALSE, cache, FALSE)
-  /\ UNCHANGED <<comments, pc, doneWrote, moves>>
+  /\ UNCHANGED <<comments, pc, doneWrote, moves, claimVars>>
 
 \* The sync throws (network, success=false on the heal write). Today
 \* sync().catch(console.error) exits 0 (sync.ts:916); nothing is saved.
@@ -250,7 +307,7 @@ SyncFails ==
   /\ Failures /\ Idle
   /\ report' = Report("sync", IF "F8" \in Fixes THEN 1 ELSE 0, TRUE, FALSE,
                       FALSE, FALSE, cache, cache, remote, FALSE)
-  /\ UNCHANGED <<remote, comments, cache, seen, pc, doneWrote, syncWrote, moves>>
+  /\ UNCHANGED <<remote, comments, cache, seen, pc, doneWrote, syncWrote, moves, claimVars>>
 
 \* --- ttt sync --update (push local changes, then pull) ------------------------
 
@@ -272,13 +329,13 @@ SyncUpdate ==
   /\ LET target == PushTarget
          r == IF target = "none" THEN remote ELSE target
      IN PullFrom(r, TRUE, cache, FALSE)
-  /\ UNCHANGED <<comments, pc, doneWrote, moves>>
+  /\ UNCHANGED <<comments, pc, doneWrote, moves, claimVars>>
 
 \* The push is refused: it is logged and the sync goes on to the pull and exits 0.
 SyncUpdatePushRefused ==
   /\ Failures /\ Idle /\ PushTarget # "none"
   /\ PullFrom(remote, TRUE, cache, TRUE)
-  /\ UNCHANGED <<comments, pc, doneWrote, moves>>
+  /\ UNCHANGED <<comments, pc, doneWrote, moves, claimVars>>
 
 \* --- someone else at the source --------------------------------------------------
 
@@ -286,10 +343,11 @@ OthersMove(s) ==
   /\ Others /\ moves < 1 /\ s # remote
   /\ remote' = s
   /\ moves' = moves + 1
-  /\ UNCHANGED <<comments, cache, seen, pc, doneWrote, report, syncWrote>>
+  /\ UNCHANGED <<comments, cache, seen, pc, doneWrote, report, syncWrote, claimVars>>
 
 Next ==
   \/ ClaimAccepted \/ ClaimRefused
+  \/ ForgeLabel \/ ForgeAssign \/ ForgeAssignDropped \/ ForgeVerify
   \/ StatusSetAccepted \/ StatusSetRefused
   \/ DoneWritten \/ DoneCommentLost \/ DoneRefused \/ DoneReadBack \/ DoneReadBackFails
   \/ Review
@@ -301,8 +359,9 @@ Spec == Init /\ [][Next]_vars
 
 \* --- rules ------------------------------------------------------------------------
 
-\* Agreed 2026-11-29 (F1). When `ttt claim` or `ttt status --set` exits 0 in remote mode, the
-\* source took the change (claim: In Progress).
+\* Agreed 2026-11-29 (F1; G2 on a forge). When `ttt claim` or `ttt status --set` exits 0 in
+\* remote mode, the source took the change (claim: In Progress; on a forge, the label and the
+\* claimer).
 ClaimExitMeansShared ==
   (report.cmd \in {"claim", "status"} /\ report.exit = 0 /\ Mode = "remote") => report.shared
 

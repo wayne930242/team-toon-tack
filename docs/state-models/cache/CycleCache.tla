@@ -3,6 +3,10 @@
 \* share it (two agent sessions under one .ttt), a second machine with its own
 \* stale copy, and the sync filter that decides what stays cached
 \* (scripts/lib/cycle-cache.ts saveCycleData, claim.ts, sync.ts, lib/status-helpers.ts).
+\* Source "forge" is GitHub's claim protocol (lib/adapters/forge/claim.ts):
+\* the status is a label, so a claim reads the issue, adds the label and its
+\* claimer as an assignee, then reads it again; G1 refuses the claim when the
+\* second read shows another new assignee.
 \*
 \* Each process runs one command once. A command reads cycle.toon when it
 \* starts and writes the whole file when it ends; between the two it talks to
@@ -12,10 +16,10 @@ EXTENDS Naturals, FiniteSets
 CONSTANTS
   Shape,         \* which processes run: "claim" | "two-claims" | "claim-sync" | "claim-syncone"
   Mode,          \* "remote" | "local" (status_source)
-  Source,        \* "linear" | "trello"
+  Source,        \* "linear" | "trello" | "forge"
   Second,        \* BOOLEAN: a second machine claims t1 from its own stale cache
   Others,        \* BOOLEAN: someone moves t1 at the source once (to review)
-  Fixes          \* fixes switched on; all of them is the code since fix/audit-2026-11-29, {} is main d313895
+  Fixes          \* fixes switched on; all of them is the code since fix/audit-2026-11-29 (G1: feat/github-write), {} is main d313895
 
 T == {"t1", "t2"}
 \* What each process on machine 1 runs: ttt claim t1, ttt claim t2, a full
@@ -26,6 +30,10 @@ Roles ==
     [] Shape = "claim-sync"    -> [p \in {"p1", "p2"} |-> IF p = "p1" THEN "claim1" ELSE "sync"]
     [] Shape = "claim-syncone" -> [p \in {"p1", "p2"} |-> IF p = "p1" THEN "claim1" ELSE "syncone"]
 P == DOMAIN Roles
+\* Everyone who may claim: machine 1's processes and machine 2
+Claimers == P \cup {"m2"}
+\* The claim protocol applies: a forge, and the source is written
+Forge == Source = "forge" /\ Mode = "remote"
 Statuses == {"Todo", "InProgress", "Review", "Done"}
 Locals == {"absent", "pending", "in-progress", "in-review"}
 \* Default filter: status_transitions.todo + in_progress (getSyncStatuses)
@@ -67,16 +75,24 @@ VARIABLES
   lost,       \* a write put back a stale copy of a ticket another command changed
   droppedWork, \* a sync dropped a ticket in progress or in review here, still open at the source
   deletedOnFailure, \* a failed lookup removed a ticket from cycle.toon
-  moved       \* the other actor has moved t1
+  moved,      \* the other actor has moved t1
+  asg,        \* per ticket: its assignees at the source (forge)
+  a0,         \* per claimer: the assignees its first read saw (forge)
+  pc2,        \* machine 2's claim on a forge: "idle" | "checked" | "wrote" | "done"
+  chk2        \* t1's source status as machine 2's first read saw it
 
-vars == <<cache, remote, pc, snap, fetched, chk, cache2, holders, lost, droppedWork, deletedOnFailure, moved>>
+vars == <<cache, remote, pc, snap, fetched, chk, cache2, holders, lost, droppedWork, deletedOnFailure, moved, asg, a0, pc2, chk2>>
+forgeVars == <<asg, a0, pc2, chk2>>
 
 TypeOK ==
   /\ cache \in [T -> Locals]
   /\ remote \in [T -> Statuses]
-  /\ pc \in [P -> {"idle", "read", "checked", "fetched", "done"}]
+  /\ pc \in [P -> {"idle", "read", "checked", "wrote", "fetched", "done"}]
   /\ holders \in [T -> SUBSET (P \cup {"m2"})]
   /\ lost \in BOOLEAN /\ droppedWork \in BOOLEAN /\ deletedOnFailure \in BOOLEAN
+  /\ asg \in [T -> SUBSET Claimers]
+  /\ a0 \in [Claimers -> SUBSET Claimers]
+  /\ pc2 \in {"idle", "checked", "wrote", "done"}
 
 Init ==
   /\ cache = [t \in T |-> "pending"]
@@ -91,6 +107,10 @@ Init ==
   /\ droppedWork = FALSE
   /\ deletedOnFailure = FALSE
   /\ moved = FALSE
+  /\ asg = [t \in T |-> {}]
+  /\ a0 = [c \in Claimers |-> {}]
+  /\ pc2 = "idle"
+  /\ chk2 = "Todo"
 
 ClaimTicket(p) == IF Roles[p] = "claim1" THEN "t1" ELSE "t2"
 
@@ -99,7 +119,7 @@ Start(p) ==
   /\ pc[p] = "idle"
   /\ pc' = [pc EXCEPT ![p] = "read"]
   /\ snap' = [snap EXCEPT ![p] = cache]
-  /\ UNCHANGED <<cache, remote, fetched, chk, cache2, holders, lost, droppedWork, deletedOnFailure, moved>>
+  /\ UNCHANGED <<cache, remote, fetched, chk, cache2, holders, lost, droppedWork, deletedOnFailure, moved, forgeVars>>
 
 \* What this process writes back is built on what it read (today) or, with
 \* C1, on cycle.toon as it is when the write takes a lock and re-reads it.
@@ -112,10 +132,12 @@ ClaimCheck(p) ==
   /\ Roles[p] \in {"claim1", "claim2"} /\ pc[p] = "read"
   /\ pc' = [pc EXCEPT ![p] = "checked"]
   /\ chk' = [chk EXCEPT ![p] = remote[t]]
-  /\ UNCHANGED <<cache, remote, snap, fetched, cache2, holders, lost, droppedWork, deletedOnFailure, moved>>
+  /\ a0' = [a0 EXCEPT ![p] = asg[t]]
+  /\ UNCHANGED <<cache, remote, snap, fetched, cache2, holders, lost, droppedWork, deletedOnFailure, moved, asg, pc2, chk2>>
 
 \* ttt claim, then: push In Progress (remote mode) and write cycle.toon.
-\* C2: refuse a ticket the check saw In Progress already.
+\* C2: refuse a ticket the check saw In Progress already. On a forge the
+\* push adds the label and the claimer; ClaimVerify decides the claim.
 ClaimWrite(p) ==
   LET t == ClaimTicket(p)
       refuse == \/ snap[p][t] # "pending"
@@ -123,21 +145,49 @@ ClaimWrite(p) ==
       new == [Base(p) EXCEPT ![t] = "in-progress"]
       correct == [cache EXCEPT ![t] = "in-progress"]
   IN /\ Roles[p] \in {"claim1", "claim2"} /\ pc[p] = "checked"
-     /\ pc' = [pc EXCEPT ![p] = "done"]
      /\ IF refuse
-          THEN UNCHANGED <<cache, remote, holders, lost>>
-          ELSE /\ cache' = new
+          THEN /\ pc' = [pc EXCEPT ![p] = "done"]
+               /\ UNCHANGED <<cache, remote, holders, lost, asg>>
+          ELSE IF Forge
+          THEN /\ pc' = [pc EXCEPT ![p] = "wrote"]
+               /\ remote' = [remote EXCEPT ![t] = "InProgress"]
+               /\ asg' = [asg EXCEPT ![t] = @ \cup {p}]
+               /\ UNCHANGED <<cache, holders, lost>>
+          ELSE /\ pc' = [pc EXCEPT ![p] = "done"]
+               /\ cache' = new
                /\ remote' = IF Mode = "remote" THEN [remote EXCEPT ![t] = "InProgress"] ELSE remote
                /\ holders' = [holders EXCEPT ![t] = @ \cup {p}]
                /\ lost' = (lost \/ new # correct)
-  /\ UNCHANGED <<snap, fetched, cache2, chk, droppedWork, deletedOnFailure, moved>>
+               /\ UNCHANGED asg
+  /\ UNCHANGED <<snap, fetched, cache2, chk, droppedWork, deletedOnFailure, moved, a0, pc2, chk2>>
+
+\* Whether a forge claim's second read lets it hold: G1 refuses it when an
+\* assignee appeared that neither the first read saw nor is the claimer.
+Holds(c, t) == "G1" \notin Fixes \/ asg[t] \subseteq (a0[c] \cup {c})
+
+\* ttt claim on a forge, last: read the issue again; hold the claim and
+\* write cycle.toon, or take the claimer's assignment back (contested).
+ClaimVerify(p) ==
+  LET t == ClaimTicket(p)
+      new == [Base(p) EXCEPT ![t] = "in-progress"]
+      correct == [cache EXCEPT ![t] = "in-progress"]
+  IN /\ pc[p] = "wrote"
+     /\ pc' = [pc EXCEPT ![p] = "done"]
+     /\ IF Holds(p, t)
+          THEN /\ cache' = new
+               /\ holders' = [holders EXCEPT ![t] = @ \cup {p}]
+               /\ lost' = (lost \/ new # correct)
+               /\ UNCHANGED asg
+          ELSE /\ asg' = [asg EXCEPT ![t] = @ \ {p}]
+               /\ UNCHANGED <<cache, holders, lost>>
+  /\ UNCHANGED <<remote, snap, fetched, cache2, chk, droppedWork, deletedOnFailure, moved, a0, pc2, chk2>>
 
 \* ttt sync: fetch the filtered tickets from the source ...
 SyncFetch(p) ==
   /\ Roles[p] = "sync" /\ pc[p] = "read"
   /\ pc' = [pc EXCEPT ![p] = "fetched"]
   /\ fetched' = [fetched EXCEPT ![p] = remote]
-  /\ UNCHANGED <<cache, remote, snap, chk, cache2, holders, lost, droppedWork, deletedOnFailure, moved>>
+  /\ UNCHANGED <<cache, remote, snap, chk, cache2, holders, lost, droppedWork, deletedOnFailure, moved, forgeVars>>
 
 \* ... and write the whole cycle.toon back.
 SyncWrite(p) ==
@@ -151,7 +201,7 @@ SyncWrite(p) ==
      /\ droppedWork' = (droppedWork \/ \E t \in T :
             base[t] \in {"in-progress", "in-review"} /\ new[t] = "absent"
               /\ fetched[p][t] # "Done")
-  /\ UNCHANGED <<remote, snap, fetched, cache2, chk, holders, deletedOnFailure, moved>>
+  /\ UNCHANGED <<remote, snap, fetched, cache2, chk, holders, deletedOnFailure, moved, forgeVars>>
 
 \* ttt sync t1 whose lookup fails (network, search miss). Trello treats the
 \* miss as "no such card" and writes cycle.toon without it (sync.ts:749-753,
@@ -165,30 +215,59 @@ SyncOneFails(p) ==
             /\ deletedOnFailure' = (cache["t1"] # "absent")
             /\ lost' = (lost \/ new # [cache EXCEPT !["t1"] = "absent"])
        ELSE UNCHANGED <<cache, deletedOnFailure, lost>>
-  /\ UNCHANGED <<remote, snap, fetched, cache2, chk, holders, droppedWork, moved>>
+  /\ UNCHANGED <<remote, snap, fetched, cache2, chk, holders, droppedWork, moved, forgeVars>>
 
 \* Machine 2 claims t1 from its cycle.toon, which still shows it to do.
 SecondClaim ==
   LET refuse == "C2" \in Fixes /\ Mode = "remote" /\ remote["t1"] = "InProgress"
-  IN /\ Second /\ cache2 = "pending"
+  IN /\ Second /\ ~Forge /\ cache2 = "pending"
      /\ cache2' = IF refuse THEN cache2 ELSE "in-progress"
      /\ remote' = IF refuse \/ Mode = "local" THEN remote ELSE [remote EXCEPT !["t1"] = "InProgress"]
      /\ holders' = IF refuse THEN holders ELSE [holders EXCEPT !["t1"] = @ \cup {"m2"}]
-  /\ UNCHANGED <<cache, pc, snap, fetched, chk, lost, droppedWork, deletedOnFailure, moved>>
+  /\ UNCHANGED <<cache, pc, snap, fetched, chk, lost, droppedWork, deletedOnFailure, moved, forgeVars>>
+
+\* On a forge machine 2 runs the same claim protocol, step by step: read ...
+SecondCheck ==
+  /\ Second /\ Forge /\ pc2 = "idle"
+  /\ pc2' = "checked"
+  /\ chk2' = remote["t1"]
+  /\ a0' = [a0 EXCEPT !["m2"] = asg["t1"]]
+  /\ UNCHANGED <<cache, remote, pc, snap, fetched, chk, cache2, holders, lost, droppedWork, deletedOnFailure, moved, asg>>
+
+\* ... add the label and itself (C2 refuses what the read saw In Progress) ...
+SecondWrite ==
+  LET refuse == "C2" \in Fixes /\ chk2 = "InProgress"
+  IN /\ pc2 = "checked"
+     /\ pc2' = IF refuse THEN "done" ELSE "wrote"
+     /\ remote' = IF refuse THEN remote ELSE [remote EXCEPT !["t1"] = "InProgress"]
+     /\ asg' = IF refuse THEN asg ELSE [asg EXCEPT !["t1"] = @ \cup {"m2"}]
+  /\ UNCHANGED <<cache, pc, snap, fetched, chk, cache2, holders, lost, droppedWork, deletedOnFailure, moved, a0, chk2>>
+
+\* ... and read it again.
+SecondVerify ==
+  /\ pc2 = "wrote"
+  /\ pc2' = "done"
+  /\ IF Holds("m2", "t1")
+       THEN /\ cache2' = "in-progress"
+            /\ holders' = [holders EXCEPT !["t1"] = @ \cup {"m2"}]
+            /\ UNCHANGED asg
+       ELSE /\ asg' = [asg EXCEPT !["t1"] = @ \ {"m2"}]
+            /\ UNCHANGED <<cache2, holders>>
+  /\ UNCHANGED <<cache, remote, pc, snap, fetched, chk, lost, droppedWork, deletedOnFailure, moved, a0, chk2>>
 
 \* Someone sends t1 to review at the source (e.g. ttt order review elsewhere).
 OthersReview ==
   /\ Others /\ ~moved /\ remote["t1"] = "InProgress"
   /\ remote' = [remote EXCEPT !["t1"] = "Review"]
   /\ moved' = TRUE
-  /\ UNCHANGED <<cache, pc, snap, fetched, chk, cache2, holders, lost, droppedWork, deletedOnFailure>>
+  /\ UNCHANGED <<cache, pc, snap, fetched, chk, cache2, holders, lost, droppedWork, deletedOnFailure, forgeVars>>
 
 AllDone == /\ \A p \in P : pc[p] = "done"
            /\ UNCHANGED vars
 
 Next ==
-  \/ \E p \in P : Start(p) \/ ClaimCheck(p) \/ ClaimWrite(p) \/ SyncFetch(p) \/ SyncWrite(p) \/ SyncOneFails(p)
-  \/ SecondClaim
+  \/ \E p \in P : Start(p) \/ ClaimCheck(p) \/ ClaimWrite(p) \/ ClaimVerify(p) \/ SyncFetch(p) \/ SyncWrite(p) \/ SyncOneFails(p)
+  \/ SecondClaim \/ SecondCheck \/ SecondWrite \/ SecondVerify
   \/ OthersReview
   \/ AllDone
 
@@ -198,7 +277,9 @@ Spec == Init /\ [][Next]_vars
 \* command changes that ticket: no write puts back a stale copy.
 NoLostLocalChange == ~lost
 
-\* Agreed 2026-11-29 (C2 narrows the window; fixed-second-machine still breaks it). Two agents never both hold a successful claim of one ticket.
+\* Agreed 2026-11-29 (C2 narrows the window; fixed-second-machine still breaks it on Linear
+\* and Trello; on a forge, G1 closes it: forge-second-machine holds). Two agents never both
+\* hold a successful claim of one ticket.
 ExclusiveClaim == \A t \in T : Cardinality(holders[t]) <= 1
 
 \* Agreed 2026-11-29 (C3). A full sync does not drop a ticket that is in progress or in

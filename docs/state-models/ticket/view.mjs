@@ -14,8 +14,14 @@ const source = {
 
 export const title = "One ticket, local status vs source status";
 
+const waiting = {
+	readback: ", ttt done waiting to read back",
+	labelled: ", ttt claim added the label",
+	verify: ", ttt claim waiting to read back",
+};
+
 export const state = (v) =>
-	`${local[v.cache]}, ${source[v.remote]}${v.pc === "readback" ? ", ttt done waiting to read back" : ""}`;
+	`${local[v.cache]}, ${source[v.remote]}${v.assigned ? ", assigned" : ""}${waiting[v.pc] ?? ""}`;
 
 export const group = (v) =>
 	({
@@ -38,6 +44,14 @@ export const step = (action, _from, to) => {
 			return "ttt claim";
 		case "ClaimRefused":
 			return "ttt claim, the source refuses";
+		case "ForgeLabel":
+			return "ttt claim adds the in-progress label";
+		case "ForgeAssign":
+			return "ttt claim adds the claimer";
+		case "ForgeAssignDropped":
+			return "ttt claim, the claimer is dropped";
+		case "ForgeVerify":
+			return "ttt claim reads the ticket back";
 		case "StatusSetAccepted":
 			return "ttt status --set completed";
 		case "StatusSetRefused":
