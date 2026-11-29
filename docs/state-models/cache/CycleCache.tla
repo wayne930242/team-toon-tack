@@ -2,7 +2,7 @@
 \* cycle.toon as a cache of the source: two ttt processes on one machine that
 \* share it (two agent sessions under one .ttt), a second machine with its own
 \* stale copy, and the sync filter that decides what stays cached
-\* (scripts/utils.ts saveCycleData, claim.ts, sync.ts, lib/status-helpers.ts).
+\* (scripts/lib/cycle-cache.ts saveCycleData, claim.ts, sync.ts, lib/status-helpers.ts).
 \*
 \* Each process runs one command once. A command reads cycle.toon when it
 \* starts and writes the whole file when it ends; between the two it talks to

@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { select } from "@inquirer/prompts";
 import { createAdapter } from "./lib/adapters/index.js";
+import { writeTickets } from "./lib/cycle-cache.js";
 import {
 	type Config,
 	getSourceType,
@@ -8,7 +9,6 @@ import {
 	loadConfig,
 	loadCycleData,
 	type Task,
-	updateCycleData,
 } from "./utils.js";
 
 function parseArgs(args: string[]): { issueId?: string; assignee?: string } {
@@ -137,13 +137,14 @@ Examples:
 	console.log(`\n✅ ${task.id} assigned to ${user.displayName}`);
 
 	let cached = false;
-	await updateCycleData((cycleData) => {
-		const localTask = cycleData?.tasks.find((t) => t.id === task.id);
-		if (!cycleData || !localTask) return null;
-		localTask.assignee = user.email ?? user.displayName;
-		cycleData.updatedAt = new Date().toISOString();
+	await writeTickets("edit", (cycleData) => {
+		if (!cycleData?.tasks.some((t) => t.id === task.id)) return null;
 		cached = true;
-		return cycleData;
+		return {
+			tickets: [
+				{ id: task.id, fields: { assignee: user.email ?? user.displayName } },
+			],
+		};
 	});
 	if (cached) console.log(`   Local cache updated.`);
 }

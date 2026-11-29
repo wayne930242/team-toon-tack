@@ -10,13 +10,13 @@ import {
 	getSourceName,
 	type LocalConfig,
 	type Task,
-	updateCycleData,
 } from "../../utils.js";
 import {
 	createAdapter,
 	type SourceStatus,
 	type TaskSourceAdapter,
 } from "../adapters/index.js";
+import { type TicketWrite, writeTickets } from "../cycle-cache.js";
 import { getStatusTransitions } from "../linear.js";
 import { applyLocalStatus, type LocalStatusEvent } from "../local-status.js";
 import { mapRemoteToLocalStatus } from "../status-helpers.js";
@@ -176,22 +176,28 @@ export async function recordLocalStatuses(
 	localConfig: LocalConfig,
 ): Promise<void> {
 	if (updates.size === 0) return;
-	await updateCycleData((data) => {
+	await writeTickets("order", (data) => {
 		if (!data) return null;
-		return applyStatusUpdates(data, updates, localStatus, config, localConfig)
-			? data
-			: null;
+		const tickets = statusWrites(
+			data,
+			updates,
+			localStatus,
+			config,
+			localConfig,
+		);
+		return tickets.length > 0 ? { tickets } : null;
 	});
 }
 
-function applyStatusUpdates(
+/** The fields each update sets, from the copy cycle.toon holds now. */
+function statusWrites(
 	data: CycleData,
 	updates: Map<string, string | null>,
 	localStatus: Task["localStatus"],
 	config: Config,
 	localConfig: LocalConfig,
-): boolean {
-	let changed = false;
+): TicketWrite<"order">[] {
+	const writes: TicketWrite<"order">[] = [];
 	for (const [id, statusName] of updates) {
 		const task = findTaskByIssueId(data.tasks, id);
 		if (!task) continue;
@@ -199,9 +205,11 @@ function applyStatusUpdates(
 			applyLocalStatus(task, LOCAL_EVENT[localStatus] ?? "set", localStatus);
 			// The source has not seen this change: a review pushed before it
 			// is no longer the ticket's latest
-			delete task.reviewPushedAt;
+			writes.push({
+				id: task.id,
+				fields: { localStatus: task.localStatus, reviewPushedAt: undefined },
+			});
 		} else {
-			task.status = statusName;
 			applyLocalStatus(
 				task,
 				"pull",
@@ -211,9 +219,11 @@ function applyStatusUpdates(
 					localConfig,
 				),
 			);
+			writes.push({
+				id: task.id,
+				fields: { status: statusName, localStatus: task.localStatus },
+			});
 		}
-		changed = true;
 	}
-	if (changed) data.updatedAt = new Date().toISOString();
-	return changed;
+	return writes;
 }

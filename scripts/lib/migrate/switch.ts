@@ -3,14 +3,10 @@
  * work orders switch to the Linear team and its ids.
  */
 import { encode } from "@toon-format/toon";
-import {
-	type Config,
-	type StatusTransitions,
-	updateCycleData,
-	withRetry,
-} from "../../utils.js";
+import { type Config, type StatusTransitions, withRetry } from "../../utils.js";
 import { writeFileAtomic } from "../atomic-file.js";
 import { buildConfig, buildLocalConfig } from "../config-builder.js";
+import { type TicketWrite, writeTickets } from "../cycle-cache.js";
 import type { LocalBoard } from "../local/types.js";
 import { renameTickets, stampFor } from "../order/store.js";
 import type { MigrateOptions } from "./linear.js";
@@ -107,28 +103,37 @@ export async function switchToLinear(
 	// stay. A task already moved (a rerun after a crash) is left alone. It
 	// goes through the one cycle.toon write, under its lock, so a command
 	// running meanwhile keeps its change. No cycle.toon: nothing to move.
-	await updateCycleData((cycle) => {
+	await writeTickets("migrate", (cycle) => {
 		if (!cycle) return null;
+		const tickets: TicketWrite<"migrate">[] = [];
 		for (const task of cycle.tasks) {
 			if (task.sourceType === "linear") continue;
 			const entry = mapping.issues.find((e) => e.local === task.id);
 			if (!entry?.identifier) continue;
-			task.id = entry.identifier;
-			task.linearId = entry.id;
-			task.sourceId = entry.id;
-			task.sourceType = "linear";
-			task.status = states.get(task.status)?.name ?? task.status;
-			if (task.parentIssueId) {
-				task.parentIssueId =
-					mapping.issues.find((e) => e.local === task.parentIssueId)
-						?.identifier ?? task.parentIssueId;
-			}
-			delete task.relations;
-			delete task.url;
+			tickets.push({
+				id: task.id,
+				fields: {
+					id: entry.identifier,
+					linearId: entry.id,
+					sourceId: entry.id,
+					sourceType: "linear",
+					status: states.get(task.status)?.name ?? task.status,
+					parentIssueId: task.parentIssueId
+						? (mapping.issues.find((e) => e.local === task.parentIssueId)
+								?.identifier ?? task.parentIssueId)
+						: undefined,
+					relations: undefined,
+					url: undefined,
+				},
+			});
 		}
-		cycle.cycleName = `Migrated from local board ${board.team.key}`;
-		cycle.updatedAt = new Date().toISOString();
-		return stripUndefined(cycle);
+		return {
+			cycle: {
+				cycleId: cycle.cycleId,
+				cycleName: `Migrated from local board ${board.team.key}`,
+			},
+			tickets,
+		};
 	});
 
 	// config.toon last: until it names Linear, a rerun can finish the switch

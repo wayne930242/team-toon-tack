@@ -1,7 +1,7 @@
 /**
- * cycle.toon has one writer, updateCycleData in utils.ts: a command that
- * saved the copy it read at start would put back a stale copy of tickets
- * another command changed meanwhile.
+ * cycle.toon has one writer, updateCycleData in lib/cycle-cache.ts: a
+ * command that saved the copy it read at start would put back a stale copy
+ * of tickets another command changed meanwhile.
  */
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
@@ -33,7 +33,9 @@ test("only updateCycleData saves cycle.toon", () => {
 	});
 	// The one call is the write inside updateCycleData
 	expect(calls).toHaveLength(1);
-	expect(calls[0]).toMatch(/^utils\.ts:\d+: await saveCycleData\(next\);$/);
+	expect(calls[0]).toMatch(
+		/^lib\/cycle-cache\.ts:\d+: await saveCycleData\(next\);$/,
+	);
 });
 
 /**
@@ -60,7 +62,7 @@ test("no module writes cycle.toon by its path except updateCycleData and first i
 	// saveCycleData, the write inside updateCycleData
 	expect(writes).toEqual([
 		expect.stringMatching(
-			/^utils\.ts:\d+: await writeFileAtomic\(getPaths\(\)\.cyclePath, encode\(data\)\);$/,
+			/^lib\/cycle-cache\.ts:\d+: await writeFileAtomic\(getPaths\(\)\.cyclePath, encode\(data\)\);$/,
 		),
 	]);
 });

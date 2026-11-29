@@ -10,8 +10,8 @@ import {
 	type LocalConfig,
 	type StatusTransitions,
 	type Task,
-	updateCycleData,
 } from "../../utils.js";
+import { fieldsOf, WRITERS, writeTickets } from "../cycle-cache.js";
 import {
 	applyLocalStatus,
 	carryLocalStatus,
@@ -219,15 +219,31 @@ export function mergeSync(input: MergeSyncInput): Task[] {
 	return sortByPriority(tasks, input.priorityOrder);
 }
 
-/** Write the synced tickets under one cycle (see mergeSync). */
+/**
+ * Write the synced tickets under one cycle (see mergeSync). The sync owns
+ * the source's fields and the local status unit: the local-only fields
+ * stay as cycle.toon holds them at the write, whatever the merge returned.
+ */
 export async function saveSynced(
 	cycle: { cycleId: string; cycleName: string },
 	input: Omit<MergeSyncInput, "local">,
 ): Promise<void> {
-	await updateCycleData((current) => ({
-		cycleId: cycle.cycleId,
-		cycleName: cycle.cycleName,
-		updatedAt: new Date().toISOString(),
-		tasks: mergeSync({ ...input, local: current }),
-	}));
+	await writeTickets("sync", (current) => {
+		const merged = mergeSync({ ...input, local: current });
+		const held = new Map(current?.tasks.map((t) => [t.id, t]));
+		const after = new Set(merged.map((t) => t.id));
+		return {
+			cycle,
+			// A ticket kept as cycle.toon holds it is not written again
+			tickets: merged
+				.filter((t) => held.get(t.id) !== t)
+				.map((t) => ({
+					id: t.id,
+					fields: fieldsOf(t, WRITERS.sync),
+					add: t,
+				})),
+			remove: [...held.keys()].filter((id) => !after.has(id)),
+			sortedIds: merged.map((t) => t.id),
+		};
+	});
 }

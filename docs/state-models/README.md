@@ -7,7 +7,7 @@ TLA+ models of the flows in `ttt` where two actors, a retry, or a failed request
 | Directory | Spec | Lifecycle | Code it follows |
 | --- | --- | --- | --- |
 | `ticket/` | `TicketStatus.tla` | One ticket's local status in `cycle.toon` against its status at the source, in remote and `status_source: local` mode, on Linear and on an adapter source | `scripts/claim.ts`, `status.ts`, `done-job.ts`, `lib/sync/*`, `lib/done/*`, `lib/local-status.ts`, `lib/status-helpers.ts` |
-| `cache/` | `CycleCache.tla` | `cycle.toon` as a cache: two processes on one machine, a second machine with a stale copy, the sync filter, a failed single lookup | `scripts/utils.ts` `updateCycleData`, `claim.ts`, `lib/sync/*`, `lib/adapters/*` |
+| `cache/` | `CycleCache.tla` | `cycle.toon` as a cache: two processes on one machine, a second machine with a stale copy, the sync filter, a failed single lookup | `scripts/lib/cycle-cache.ts` `updateCycleData`, `writeTickets`, `claim.ts`, `lib/sync/*`, `lib/adapters/*` |
 | `auth/` | `AuthToken.tla` | The Linear OAuth client_credentials token: the cache file, refresh on a 401, two processes, two scopes | `scripts/lib/linear-auth.ts` |
 | `order-claim/` | `OrderClaim.tla` | `ttt claim --order` while another session seals the order | `scripts/claim.ts`, `lib/order/store.ts` |
 | `order-seal/` | `OrderSeal.tla` | One order from claim to close: heads, reviews, seal, drop, return, rework, merge | `lib/order/model/*`, `scripts/order/*` |

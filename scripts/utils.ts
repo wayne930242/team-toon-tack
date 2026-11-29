@@ -12,7 +12,7 @@ import {
 } from "./lib/adapters/registry.js";
 import type { SourceIssue } from "./lib/adapters/types.js";
 import { writeFileAtomic } from "./lib/atomic-file.js";
-import { withFileLock } from "./lib/file-lock.js";
+import { fieldsOf, WRITERS, writeTickets } from "./lib/cycle-cache.js";
 import {
 	authMode,
 	createLinearClient,
@@ -23,6 +23,11 @@ import {
 } from "./lib/linear-auth.js";
 import { type AncestorSearch, getPaths } from "./lib/paths.js";
 
+export {
+	loadCycleData,
+	saveCycleData,
+	updateCycleData,
+} from "./lib/cycle-cache.js";
 export {
 	type AncestorSearch,
 	findAncestorWithTtt,
@@ -347,59 +352,6 @@ export function getLinearClient(): LinearClient {
 	}
 }
 
-export async function loadCycleData(): Promise<CycleData | null> {
-	const { cyclePath } = getPaths();
-	try {
-		await fs.access(cyclePath);
-	} catch {
-		return null;
-	}
-	try {
-		const fileContent = await fs.readFile(cyclePath, "utf-8");
-		return decode(fileContent, { strict: false }) as unknown as CycleData;
-	} catch (error) {
-		console.error(
-			`Warning: Failed to decode ${cyclePath}: ${error instanceof Error ? error.message : error}`,
-		);
-		return null;
-	}
-}
-
-export async function saveCycleData(data: CycleData): Promise<void> {
-	await writeFileAtomic(getPaths().cyclePath, encode(data));
-}
-
-/**
- * Read cycle.toon, change it, write it back: the one way commands write it.
- * `change` gets the current data (null when there is none) and returns
- * what to write, or null to write nothing. Returns what was written, else
- * the data `change` saw.
- *
- * The read and the write happen under `cycle.toon.lock`, and `change` sees
- * the file as it is then, not as the command read it at start: a command
- * changes its own tickets in it, so two commands at once keep both
- * changes. The write is atomic.
- */
-export async function updateCycleData(
-	change: (current: CycleData | null) => CycleData | null | undefined,
-): Promise<CycleData | null> {
-	const { cyclePath } = getPaths();
-	return withFileLock(
-		`${cyclePath}.lock`,
-		(holder) =>
-			new Error(
-				`${cyclePath} is locked by ${holder}. Wait for that command to finish; if none runs, remove ${cyclePath}.lock.`,
-			),
-		async () => {
-			const current = await loadCycleData();
-			const next = change(current);
-			if (!next) return current;
-			await saveCycleData(next);
-			return next;
-		},
-	);
-}
-
 /** Put `tasks` into `data`: each replaces the task of its id, else is appended. */
 export function putTasks(data: CycleData, tasks: Task[]): CycleData {
 	for (const task of tasks) {
@@ -516,7 +468,8 @@ function adoptWritten(target: CycleData, written: CycleData | null): CycleData {
 
 /**
  * Update or insert a task in cycle data and save to disk.
- * If the task exists (matched by id), it is replaced. Otherwise it is appended.
+ * If the task exists (matched by id), it is replaced, keeping the branch,
+ * estimate, and review record cycle.toon holds. Otherwise it is appended.
  * `cycleData` is changed to what was written and returned.
  */
 export async function upsertTaskInCycleData(
@@ -527,16 +480,27 @@ export async function upsertTaskInCycleData(
 		console.error("No cycle data found. Run ttt sync first.");
 		process.exit(1);
 	}
-	const written = await updateCycleData((current) => {
-		const data = current ?? cycleData;
-		const idx = data.tasks.findIndex((t) => t.id === task.id);
-		if (idx >= 0) {
-			data.tasks[idx] = preserveLocalTaskFields(task, data.tasks[idx]);
-		} else {
-			data.tasks.push(task);
+	const written = await writeTickets("api", (current) => {
+		if (!current) {
+			// cycle.toon is gone: write the caller's copy with the task
+			const { cycleId, cycleName } = cycleData;
+			const index = cycleData.tasks.findIndex((t) => t.id === task.id);
+			const tasks =
+				index >= 0
+					? cycleData.tasks.map((t, i) =>
+							i === index ? preserveLocalTaskFields(task, t) : t,
+						)
+					: [...cycleData.tasks, task];
+			return {
+				cycle: { cycleId, cycleName },
+				tickets: tasks.map((t) => ({ id: t.id, fields: {}, add: t })),
+			};
 		}
-		data.updatedAt = new Date().toISOString();
-		return data;
+		const existing = current.tasks.find((t) => t.id === task.id);
+		const fields = existing
+			? fieldsOf(preserveLocalTaskFields(task, existing), WRITERS.api)
+			: {};
+		return { tickets: [{ id: task.id, fields, add: task }] };
 	});
 	return adoptWritten(cycleData, written);
 }
@@ -553,11 +517,17 @@ export async function removeTaskFromCycleData(
 		console.error("No cycle data found. Run ttt sync first.");
 		process.exit(1);
 	}
-	const written = await updateCycleData((current) => {
-		const data = current ?? cycleData;
-		data.tasks = data.tasks.filter((t) => t.id !== taskId);
-		data.updatedAt = new Date().toISOString();
-		return data;
+	const written = await writeTickets("cancel", (current) => {
+		if (!current) {
+			const { cycleId, cycleName } = cycleData;
+			return {
+				cycle: { cycleId, cycleName },
+				tickets: cycleData.tasks
+					.filter((t) => t.id !== taskId)
+					.map((t) => ({ id: t.id, fields: {}, add: t })),
+			};
+		}
+		return { remove: [taskId] };
 	});
 	return adoptWritten(cycleData, written);
 }
