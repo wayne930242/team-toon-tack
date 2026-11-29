@@ -6,8 +6,8 @@
  * MOCK_TRELLO_STATE names a JSON file holding the board:
  * `{ lists: [{ id, name }], cards: { <shortLink>: { list, comments? } } }`.
  * Card moves and new comments are written back, so several CLI processes can
- * share one fake board. The board id is board-1; a card's id is
- * `card-<shortLink>`.
+ * share one fake board. The board id is board-1; a card's id is its `id`
+ * when seeded with one (a 24-hex id, as Trello's), else `card-<shortLink>`.
  *
  * Failure switches, each a comma-separated list of shortLinks:
  * MOCK_TRELLO_FAIL_UPDATE refuses a card move, MOCK_TRELLO_FAIL_COMMENT a
@@ -16,6 +16,8 @@
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 
 interface MockCard {
+	/** Full card id; default card-<shortLink> */
+	id?: string;
 	/** List id the card sits in */
 	list: string;
 	title?: string;
@@ -44,21 +46,22 @@ function envList(name: string): string[] {
 	return (process.env[name] ?? "").split(",").filter(Boolean);
 }
 
-const cardId = (shortLink: string) => `card-${shortLink}`;
+const cardId = (shortLink: string, card: MockCard) =>
+	card.id ?? `card-${shortLink}`;
 
 function findCard(
 	board: MockBoard,
 	idOrShortLink: string,
 ): [string, MockCard] | undefined {
 	return Object.entries(board.cards).find(
-		([shortLink]) =>
-			shortLink === idOrShortLink || cardId(shortLink) === idOrShortLink,
+		([shortLink, card]) =>
+			shortLink === idOrShortLink || cardId(shortLink, card) === idOrShortLink,
 	);
 }
 
 function cardNode(shortLink: string, card: MockCard) {
 	return {
-		id: cardId(shortLink),
+		id: cardId(shortLink, card),
 		name: card.title ?? `Card ${shortLink}`,
 		desc: "",
 		url: `https://trello.com/c/${shortLink}`,

@@ -383,3 +383,15 @@ test("sync (Linear): sync <id> --update checks the ticket first and pushes only 
 		["Todo", "In Progress"],
 	);
 });
+
+test("sync (Trello): sync <full card id> replaces the cached card, not adds a second (A-F009)", async () => {
+	const fullId = "0123456789abcdef01234567";
+	const ws = makeTrelloWorkspace({
+		TodoCard: { list: "list-todo" },
+		WorkCard: { id: fullId, list: "list-progress" },
+	});
+	const run = await runCli(ws, "sync.ts", [fullId]);
+	assert.equal(run.exitCode, 0, run.stderr);
+	const ids = readCycle(ws).tasks.map((t) => t.id);
+	assert.deepEqual(ids.sort(), ["TodoCard", "WorkCard"]);
+});

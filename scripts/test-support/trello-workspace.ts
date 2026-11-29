@@ -31,6 +31,8 @@ const LOCAL_STATUS: Record<string, string> = {
 };
 
 export interface TrelloCardSeed {
+	/** Full card id (24 hex, as Trello's); default card-<shortLink> */
+	id?: string;
 	/** List id: list-todo, list-progress, list-review, list-done */
 	list: string;
 	comments?: string[];
@@ -85,8 +87,8 @@ export function makeTrelloWorkspace(
 			updatedAt: "2026-09-01T00:00:00.000Z",
 			tasks: localIds.map((id) => ({
 				id,
-				linearId: `card-${id}`,
-				sourceId: `card-${id}`,
+				linearId: cards[id].id ?? `card-${id}`,
+				sourceId: cards[id].id ?? `card-${id}`,
 				sourceType: "trello",
 				title: `Card ${id}`,
 				status: LIST_NAMES[cards[id].list],

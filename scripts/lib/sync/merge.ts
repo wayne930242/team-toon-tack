@@ -26,7 +26,9 @@ export function sortByPriority(
 /**
  * The tickets cycle.toon holds after a sync. A full sync replaces the list
  * with what the source returned; a single-ticket sync replaces that one
- * ticket and keeps the others.
+ * ticket and keeps the others. The ticket is matched by the id the source
+ * returned, not the one typed: a Trello card synced by its full id replaces
+ * the copy cached under its shortLink.
  */
 export function mergeSynced(
 	synced: Task[],
@@ -35,7 +37,8 @@ export function mergeSynced(
 	priorityOrder?: string[],
 ): Task[] {
 	if (!singleIssueId || !existing) return synced;
-	const others = existing.tasks.filter((t) => t.id !== singleIssueId);
+	const replaced = new Set([singleIssueId, ...synced.map((t) => t.id)]);
+	const others = existing.tasks.filter((t) => !replaced.has(t.id));
 	return sortByPriority([...others, ...synced], priorityOrder);
 }
 
