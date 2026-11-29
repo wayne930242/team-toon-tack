@@ -8,7 +8,8 @@
 \* writes cycle.toon under its lock, re-reading it then (local). The other
 \* command writes under the same lock, so each write is one step. Fixes = {}
 \* is the merge at dfcd627 (round 3 of the audit); M1 and M2 are the design
-\* in docs/specs/2026-11-29-sync-merge.md.
+\* in docs/specs/2026-11-29-sync-merge.md; M3 (A-F014) is its rule that a
+\* ticket closed at the source ends intent, applied to the push.
 EXTENDS Naturals
 
 CONSTANTS
@@ -21,7 +22,7 @@ CONSTANTS
   Update,      \* BOOLEAN: the sync runs with --update
   PushFails,   \* BOOLEAN: the source may refuse the push
   Others,      \* BOOLEAN: someone may move the ticket at the source once
-  Fixes        \* subset of {"M1", "M2"}
+  Fixes        \* subset of {"M1", "M2", "M3"}
 
 Statuses == {"Backlog", "Todo", "InProgress", "Review", "Done"}
 Locals == {"pending", "in-progress", "in-review", "completed"}
@@ -88,9 +89,10 @@ VARIABLES
   wrote,       \* what the other command left in cycle.toon
   moved,       \* the other actor has moved the ticket
   lostWrite,   \* the sync's write undid what the other command wrote during it
-  intentLost   \* the sync's write dropped local intent the source had not applied
+  intentLost,  \* the sync's write dropped local intent the source had not applied
+  reopened     \* the sync's push moved a ticket closed at the source back to work
 
-vars == <<remote, cache, spc, base, pushed, fetched, closedAt, cpc, during, wrote, moved, lostWrite, intentLost>>
+vars == <<remote, cache, spc, base, pushed, fetched, closedAt, cpc, during, wrote, moved, lostWrite, intentLost, reopened>>
 
 Ticket == [present : BOOLEAN, local : Locals, seen : Statuses, est : 0..2]
 
@@ -101,6 +103,7 @@ TypeOK ==
   /\ pushed \in {"none", "ok", "failed"}
   /\ fetched \in Statuses \cup {"none"}
   /\ cpc \in {"idle", "done"}
+  /\ reopened \in BOOLEAN
 
 Start0 == [present |-> TRUE, local |-> InitLocal, seen |-> InitSeen, est |-> InitEst]
 
@@ -118,6 +121,7 @@ Init ==
   /\ moved = FALSE
   /\ lostWrite = FALSE
   /\ intentLost = FALSE
+  /\ reopened = FALSE
 
 \* --- ttt sync ----------------------------------------------------------------
 
@@ -125,17 +129,28 @@ SyncRead ==
   /\ spc = "idle"
   /\ spc' = "read"
   /\ base' = cache
-  /\ UNCHANGED <<remote, cache, pushed, fetched, closedAt, cpc, during, wrote, moved, lostWrite, intentLost>>
+  /\ UNCHANGED <<remote, cache, pushed, fetched, closedAt, cpc, during, wrote, moved, lostWrite, intentLost, reopened>>
 
-\* --update pushes what the base holds; the source may refuse
+\* --update pushes what the base holds; the source may refuse. At dfcd627 the
+\* push moved the ticket from the status the base saw. M3 (push.ts): the push
+\* reads the ticket at the source first; that read decides, and a ticket
+\* closed there is not pushed. (The read and the write are two requests and
+\* the source has no compare-and-set; the model takes them as one step.)
+PushTarget ==
+  IF "M3" \in Fixes
+    THEN IF remote = "Done" THEN "none" ELSE Target(base.local, remote)
+    ELSE Target(base.local, base.seen)
+
 SyncPush ==
   /\ spc = "read"
   /\ spc' = "pushed"
-  /\ LET t == Target(base.local, base.seen) IN
+  /\ LET t == PushTarget IN
      IF Update /\ base.present /\ t # "none"
        THEN \/ /\ remote' = t /\ pushed' = "ok"
-            \/ /\ PushFails /\ pushed' = "failed" /\ UNCHANGED remote
-       ELSE UNCHANGED <<remote, pushed>>
+               /\ reopened' = (reopened \/ (remote = "Done" /\ t # "Done"))
+            \/ /\ PushFails /\ pushed' = "failed"
+               /\ UNCHANGED <<remote, reopened>>
+       ELSE UNCHANGED <<remote, pushed, reopened>>
   /\ UNCHANGED <<cache, base, fetched, closedAt, cpc, during, wrote, moved, lostWrite, intentLost>>
 
 \* The filter, and openLocalWork: a ticket the base held as local work or
@@ -147,7 +162,7 @@ SyncFetch ==
                   (base.local \in {"in-progress", "in-review"} \/ Intent(base) \/ pushed = "failed")
      IN fetched' = IF InFilter(remote) \/ again THEN remote ELSE "none"
   /\ closedAt' = (remote = "Done")
-  /\ UNCHANGED <<remote, cache, base, pushed, cpc, during, wrote, moved, lostWrite, intentLost>>
+  /\ UNCHANGED <<remote, cache, base, pushed, cpc, during, wrote, moved, lostWrite, intentLost, reopened>>
 
 SyncWrite ==
   /\ spc = "fetched"
@@ -164,7 +179,7 @@ SyncWrite ==
                 ELSE ~new.present \/ new.est # wrote.est))
         /\ intentLost' = (intentLost \/ (Intent(cache) /\ ~applied /\
               (~new.present \/ new.local # cache.local)))
-  /\ UNCHANGED <<remote, base, pushed, fetched, closedAt, cpc, during, wrote, moved>>
+  /\ UNCHANGED <<remote, base, pushed, fetched, closedAt, cpc, during, wrote, moved, reopened>>
 
 \* --- the other command, under the cycle.toon lock ------------------------------
 
@@ -193,7 +208,7 @@ CmdRun ==
   /\ cpc' = "done"
   /\ during' = Running
   /\ wrote' = cache'
-  /\ UNCHANGED <<spc, base, pushed, fetched, closedAt, moved, lostWrite, intentLost>>
+  /\ UNCHANGED <<spc, base, pushed, fetched, closedAt, moved, lostWrite, intentLost, reopened>>
 
 \* --- someone at the source --------------------------------------------------------
 
@@ -201,7 +216,7 @@ OthersMove(s) ==
   /\ Others /\ ~moved /\ s # remote
   /\ remote' = s
   /\ moved' = TRUE
-  /\ UNCHANGED <<cache, spc, base, pushed, fetched, closedAt, cpc, during, wrote, lostWrite, intentLost>>
+  /\ UNCHANGED <<cache, spc, base, pushed, fetched, closedAt, cpc, during, wrote, lostWrite, intentLost, reopened>>
 
 Finished ==
   /\ spc = "done"
@@ -225,4 +240,8 @@ NoLostLocalWrite == ~lostWrite
 \* that holds it, unless the source it read shows the intent applied or the
 \* ticket closed.
 IntentKept == ~intentLost
+
+\* Agreed 2026-11-29 (A-F014). A sync's push never moves a ticket closed at the
+\* source back to work: a closed ticket ends local intent on every path.
+ClosedStaysClosed == ~reopened
 ====

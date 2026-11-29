@@ -86,7 +86,7 @@ stateDiagram-v2
   s5 --> s15: ttt sync starts and reads cycle.toon
   s6 --> s1: another ttt command writes the ticket
   s6 --> s16: ttt sync starts and reads cycle.toon
-  s7 --> s17: nothing to push
+  s7 --> s17: closed at the source: nothing to push
   s7 --> s18: someone moves it to Backlog
   s7 --> s19: someone moves it to In Progress
   s7 --> s20: someone moves it to Review
@@ -104,7 +104,7 @@ stateDiagram-v2
   s13 --> s7: another ttt command writes the ticket
   s13 --> s23: nothing to push
   s14 --> s7: another ttt command writes the ticket
-  s14 --> s24: nothing to push
+  s14 --> s24: closed at the source: nothing to push
   s15 --> s7: another ttt command writes the ticket
   s15 --> s25: nothing to push
   s16 --> s7: another ttt command writes the ticket

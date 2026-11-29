@@ -125,6 +125,8 @@ A source read that shows anything else leaves `localStatus` alone and updates `s
 
 The third case is a choice this note makes: a ticket someone closed at the source is not reopened by a stale local claim or review.
 It matches what a full sync already did before this note, which drops a ticket closed at the source even when it held local work.
+The push follows the same rule (A-F014): `sync --update` reads each ticket it would push and decides from that read, not from the status `cycle.toon` last saw, so it neither pushes a change the source already shows nor reopens a ticket closed there.
+A single-ticket sync decides from the lookup it made before the push; a full sync reads each ticket whose local status waits for a push.
 
 ## (c) Invariants and states
 
@@ -135,6 +137,7 @@ It matches what a full sync already did before this note, which drops a ticket c
 - **LocalOnlyFromLocal.** A sync never writes `estimate` or `branch` from anything but L.
 - **ReviewRecordValid.** `reviewPushedAt` is a valid timestamp or absent, and only `sync --update`'s push sets it.
 - **RemoteShowsSource** (`SyncShowsSource`, F7, unchanged). In remote mode, a ticket nobody changed during the sync shows the source's status after it.
+- **ClosedStaysClosed.** A sync's push never moves a ticket closed at the source back to work.
 
 ### Status and intent, local mode
 
@@ -181,6 +184,7 @@ In both modes a ticket another command changed during the sync keeps L's local s
 ## (d) Model
 
 `docs/state-models/sync-merge/SyncMerge.tla` models one ticket through one sync, with one other command at any point (claim, completion, estimate, clearing the estimate), someone moving the ticket at the source, the filter, and a refused push.
-`Fixes = {}` is the merge at `dfcd627`; M1 is the three-way merge by owner, M2 is intent kept until applied.
+`Fixes = {}` is the merge at `dfcd627`; M1 is the three-way merge by owner, M2 is intent kept until applied, M3 is the push deciding from its read of the source.
 The configs `estimate-unfetched`, `clear-estimate`, `review-refused`, and `local-work` break NoLostLocalWrite or IntentKept at `dfcd627` and hold with both fixes; `without/M1-*` and `without/M2-*` break them again.
 `claim-unfetched` and `push-failed`, the first variants of A-F005 and A-F006, hold at `dfcd627` already and still hold.
+`push-after-closed` (A-F014), a local claim whose ticket someone closes at the source before the push, breaks ClosedStaysClosed at `dfcd627` and holds with M3; `without/M3-push-after-closed` breaks it again.

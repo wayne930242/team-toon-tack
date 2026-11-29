@@ -624,3 +624,76 @@ test("sync (Trello): --update says it is pushing before it reads the board's lis
 	assert.match(run.stdout, /Pushing local status changes to Trello\.\.\./);
 	assert.match(run.stderr, /Trello API error \(500\)/);
 });
+
+test("sync (Linear): --update does not reopen a ticket closed at the source since the cache saw it, single or full (A-F014)", async () => {
+	for (const [state, args] of [
+		["s-done", ["MP-1", "--update"]],
+		["s-done", ["--update"]],
+		["s-canceled", ["--update"]],
+	] as const) {
+		const ws = makeLinearWorkspace(
+			{ "MP-1": { state: "s-todo" }, "MP-2": { state: "s-todo" } },
+			{ localConfig: { status_source: "local" } },
+		);
+		// Claimed here while the cache saw Todo; then someone closes it there
+		editCycle(ws, (d) => {
+			d.tasks[0].localStatus = "in-progress";
+		});
+		moveRemote(ws, "MP-1", state);
+
+		const run = await runCli(ws, "sync.ts", [...args]);
+		const label = `${state} ${args.join(" ")}`;
+		assert.equal(run.exitCode, 0, `${label}: ${run.stderr}`);
+		assert.equal(
+			run.requests.some((r) => r.name === "updateIssue"),
+			false,
+			`${label}: nothing pushed`,
+		);
+		assert.equal(
+			readRemote(ws)["MP-1"].status,
+			state === "s-done" ? "Done" : "Canceled",
+			label,
+		);
+		// The closed ticket ends the intent: completed here, or gone after a
+		// full sync
+		assert.equal(
+			readLocalStatuses(ws)["MP-1"],
+			args.length === 2 ? "completed" : undefined,
+			label,
+		);
+		assert.match(
+			run.stdout,
+			/MP-1 is (Done|Canceled) at Linear, closed there; not pushed/,
+		);
+	}
+});
+
+test("sync (Trello): --update does not reopen a card moved to Done since the cache saw it, single or full (A-F014)", async () => {
+	for (const args of [["WorkCard", "--update"], ["--update"]]) {
+		const ws = makeTrelloWorkspace(
+			{ WorkCard: { list: "list-todo" }, TodoCard: { list: "list-todo" } },
+			{ localConfig: { status_source: "local" } },
+		);
+		editCycle(ws, (d) => {
+			const card = d.tasks.find((t) => t.id === "WorkCard");
+			if (card) card.localStatus = "in-progress";
+		});
+		const board = JSON.parse(readFileSync(ws.statePath, "utf8"));
+		board.cards.WorkCard.list = "list-done";
+		writeFileSync(ws.statePath, JSON.stringify(board));
+
+		const run = await runCli(ws, "sync.ts", args);
+		const label = args.join(" ");
+		assert.equal(run.exitCode, 0, `${label}: ${run.stderr}`);
+		assert.equal(readBoard(ws).WorkCard.status, "Done", label);
+		assert.equal(
+			readLocalStatuses(ws).WorkCard,
+			args.length === 2 ? "completed" : undefined,
+			label,
+		);
+		assert.match(
+			run.stdout,
+			/WorkCard is Done at Trello, closed there; not pushed/,
+		);
+	}
+});

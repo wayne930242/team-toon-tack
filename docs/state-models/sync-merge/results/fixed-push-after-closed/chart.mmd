@@ -1,0 +1,78 @@
+---
+title: "One ticket through one ttt sync"
+---
+stateDiagram-v2
+  s0: in progress here (saw Todo) / Todo at the source
+  s1: in progress here (saw Todo) / Todo at the source / sync has read cycle.toon
+  s2: in progress here (saw Todo) / Backlog at the source
+  s3: in progress here (saw Todo) / Done at the source
+  s4: in progress here (saw Todo) / In Progress at the source
+  s5: in progress here (saw Todo) / Review at the source
+  s6: in progress here (saw Todo) / In Progress at the source / sync has pushed
+  s7: in progress here (saw Todo) / Backlog at the source / sync has read cycle.toon
+  s8: in progress here (saw Todo) / Done at the source / sync has read cycle.toon
+  s9: in progress here (saw Todo) / In Progress at the source / sync has read cycle.toon
+  s10: in progress here (saw Todo) / Review at the source / sync has read cycle.toon
+  s11: in progress here (saw Todo) / In Progress at the source / sync has fetched
+  s12: in progress here (saw Todo) / Done at the source / sync has pushed
+  s13: in progress here (saw Todo) / Backlog at the source / sync has pushed
+  s14: in progress here (saw Todo) / Review at the source / sync has pushed
+  s15: in progress here (saw Todo) / Todo at the source / sync has pushed
+  s16: in progress here (saw In Progress) / In Progress at the source / synced
+  s17: in progress here (saw Todo) / Backlog at the source / sync has fetched
+  s18: in progress here (saw Todo) / Done at the source / sync has fetched
+  s19: in progress here (saw Todo) / Review at the source / sync has fetched
+  s20: in progress here (saw Todo) / Todo at the source / sync has fetched
+  s21: in progress here (saw Backlog) / Backlog at the source / synced
+  s22: in progress here (saw In Progress) / Backlog at the source / synced
+  s23: in progress here (saw In Progress) / Done at the source / synced
+  s24: in progress here (saw In Progress) / Review at the source / synced
+  s25: in progress here (saw Review) / Review at the source / synced
+  s26: in progress here (saw In Progress) / Todo at the source / synced
+  s27: in progress here (saw Todo) / Todo at the source / synced
+  s28: not cached / Done at the source / synced
+  [*] --> s0
+  s0 --> s1: ttt sync starts and reads cycle.toon
+  s0 --> s2: someone moves it to Backlog
+  s0 --> s3: someone moves it to Done
+  s0 --> s4: someone moves it to In Progress
+  s0 --> s5: someone moves it to Review
+  s1 --> s6: sync --update pushes
+  s1 --> s7: someone moves it to Backlog
+  s1 --> s8: someone moves it to Done
+  s1 --> s9: someone moves it to In Progress
+  s1 --> s10: someone moves it to Review
+  s2 --> s7: ttt sync starts and reads cycle.toon
+  s3 --> s8: ttt sync starts and reads cycle.toon
+  s4 --> s9: ttt sync starts and reads cycle.toon
+  s5 --> s10: ttt sync starts and reads cycle.toon
+  s6 --> s11: sync fetches the ticket
+  s6 --> s13: someone moves it to Backlog
+  s6 --> s12: someone moves it to Done
+  s6 --> s14: someone moves it to Review
+  s6 --> s15: someone moves it to Todo
+  s7 --> s6: sync --update pushes
+  s8 --> s12: closed at the source: nothing to push
+  s9 --> s6: nothing to push
+  s10 --> s6: sync --update pushes
+  s11 --> s16: sync writes cycle.toon
+  s11 --> s17: someone moves it to Backlog
+  s11 --> s18: someone moves it to Done
+  s11 --> s19: someone moves it to Review
+  s11 --> s20: someone moves it to Todo
+  s12 --> s18: the fetch leaves the ticket out
+  s13 --> s17: sync fetches the ticket
+  s14 --> s19: sync fetches the ticket
+  s15 --> s20: sync fetches the ticket
+  s16 --> s22: someone moves it to Backlog
+  s16 --> s23: someone moves it to Done
+  s16 --> s24: someone moves it to Review
+  s16 --> s26: someone moves it to Todo
+  s17 --> s21: sync writes cycle.toon
+  s17 --> s22: sync writes cycle.toon
+  s18 --> s23: sync writes cycle.toon
+  s19 --> s24: sync writes cycle.toon
+  s19 --> s25: sync writes cycle.toon
+  s20 --> s26: sync writes cycle.toon
+  s20 --> s27: sync writes cycle.toon
+  s18 --> s28: sync writes cycle.toon

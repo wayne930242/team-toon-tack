@@ -1,7 +1,7 @@
 # SyncMerge
 
-TLC reached 189 states and 361 steps. The chart draws 69 states and 180 arrows.
-The view hides 74 steps, so the chart does not draw them.
+TLC reached 205 states and 377 steps. The chart draws 69 states and 178 arrows.
+The view hides 80 steps, so the chart does not draw them.
 
 ## Rules that hold
-TypeOK, NoLostLocalWrite, IntentKept, NoDeadlock
+TypeOK, NoLostLocalWrite, IntentKept, ClosedStaysClosed, NoDeadlock

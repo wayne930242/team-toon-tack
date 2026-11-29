@@ -129,6 +129,18 @@ export async function syncTrello(
 		const statusIdMap = new Map(statuses.map((s) => [s.name, s.id]));
 		pushed = await pushLocalStatuses(toPush, {
 			sourceName: "Trello",
+			// A single-card sync read the card in its lookup
+			read: async (task) => {
+				const card =
+					singleIssue ??
+					(await adapter.getIssue(task.sourceId ?? task.linearId));
+				return (
+					card && {
+						status: card.status,
+						closed: card.status === statusTransitions.done,
+					}
+				);
+			},
 			targetFor: (task) => updateTarget(task, statusTransitions, localConfig),
 			statusId: (name) => statusIdMap.get(name),
 			write: (task, statusId) =>

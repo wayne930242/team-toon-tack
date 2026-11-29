@@ -21,10 +21,12 @@ Options:
   --all       Sync all issues regardless of status (default: only Todo/In Progress)
   --update    Push local status changes to the source first (for local mode
               users): in-progress to the in-progress status, in-review to
-              the testing status, completed to the done status. A ticket
-              the source refuses keeps its local status; the rest still go
-              and the sync exits 1. Without it, sync never writes to the
-              source.
+              the testing status, completed to the done status. Each
+              ticket is read at the source first and that read decides: a
+              ticket closed there (done, canceled) is not reopened. A
+              ticket the source refuses keeps its local status; the rest
+              still go and the sync exits 1. Without it, sync never writes
+              to the source.
 
 What it does:
   - Fetches active cycle from Linear

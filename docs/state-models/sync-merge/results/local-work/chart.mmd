@@ -3,8 +3,8 @@ title: "One ticket through one ttt sync"
 ---
 stateDiagram-v2
   state "Legend" as legend {
-    lg0: Breaks IntentKept in some cases
-    lg1: Path to the IntentKept bug
+    lg0: Breaks ClosedStaysClosed or IntentKept in some cases
+    lg1: Path to the ClosedStaysClosed or IntentKept bug
   }
   class lg0 mayBreak
   class lg1 bugPath
@@ -130,7 +130,7 @@ stateDiagram-v2
   s14 --> s13: sync --update pushes
   s15 --> s21: another ttt command writes the ticket
   s15 --> s28: the source refuses the push
-  s15 --> s13: sync --update pushes
+  s15 --> s13: sync --update pushes, reopening a closed ticket
   s16 --> s22: another ttt command writes the ticket
   s16 --> s13: the source refuses the push or sync --update pushes
   s17 --> s23: another ttt command writes the ticket
@@ -159,7 +159,7 @@ stateDiagram-v2
   s24 --> s32: someone moves it to Review
   s24 --> s18: someone moves it to Todo
   s20 --> s24: sync --update pushes
-  s21 --> s24: sync --update pushes
+  s21 --> s24: sync --update pushes, reopening a closed ticket
   s23 --> s24: sync --update pushes
   s25 --> s30: another ttt command writes the ticket
   s25 --> s35: sync writes cycle.toon
@@ -257,10 +257,19 @@ stateDiagram-v2
   classDef mayBreak fill:#fff3e6,stroke:#e8730c,stroke-width:2.5px,color:#b85a06
   class s0 bugPath
   class s3 bugPath
+  class s4 bugPath
+  class s13 mayBreak
+  class s13 bugPath
   class s14 bugPath
+  class s15 bugPath
+  class s24 mayBreak
+  class s26 mayBreak
   class s27 bugPath
+  class s33 mayBreak
   class s36 mayBreak
   class s37 bugPath
+  class s40 mayBreak
+  class s44 mayBreak
   class s50 mayBreak
   class s50 bugPath
   class s54 mayBreak

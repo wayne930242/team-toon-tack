@@ -28,8 +28,7 @@ import {
 	isLinearImageUrl,
 } from "../files.js";
 import { fetchIssuesPaged, MAX_FETCHED_ISSUES } from "../linear.js";
-import { mapRemoteToLocalStatus } from "../status-helpers.js";
-import { getSyncStatuses } from "../status-helpers.js";
+import { getSyncStatuses, mapRemoteToLocalStatus } from "../status-helpers.js";
 import { downloadEmbeddedImages } from "./images.js";
 import { type SourceRead, saveSynced } from "./merge.js";
 import {
@@ -38,6 +37,7 @@ import {
 	type PushResult,
 	pushLocalStatuses,
 	reportPushFailures,
+	type SourceState,
 	updateTarget,
 } from "./push.js";
 
@@ -129,13 +129,13 @@ async function resolveCycle(
 }
 
 /**
- * The one issue a single-ticket sync names. One Linear lacks exits 1
- * before anything is pushed or written.
+ * The one issue a single-ticket sync names, with its workflow state. One
+ * Linear lacks exits 1 before anything is pushed or written.
  */
 async function findSingleIssue(
 	client: LinearClient,
 	singleIssueId: string,
-): Promise<{ id: string; identifier: string }> {
+): Promise<{ id: string; identifier: string; stateId?: string }> {
 	console.log(`Fetching issue ${singleIssueId}...`);
 	const searchResult = await withRetry(
 		() => client.searchIssues(singleIssueId),
@@ -388,6 +388,16 @@ export async function syncLinear(
 		{ label: "fetch workflow states" },
 	);
 	const stateMap = new Map(workflowStates.nodes.map((s) => [s.name, s.id]));
+	const stateById = new Map(workflowStates.nodes.map((s) => [s.id, s]));
+	/** An issue's state as the push reads it: its name and whether it is closed */
+	const sourceState = (id: string, stateId?: string): SourceState => {
+		const state = stateId ? stateById.get(stateId) : undefined;
+		if (!state) throw new Error(`${id} has a workflow state this team lacks`);
+		return {
+			status: state.name,
+			closed: state.type === "completed" || state.type === "canceled",
+		};
+	};
 	const statusTransitions = config.status_transitions || DEFAULT_TRANSITIONS;
 	const pullMode = localConfig.status_source === "local" ? "local" : "remote";
 
@@ -406,6 +416,19 @@ export async function syncLinear(
 		announcePush("Linear");
 		pushed = await pushLocalStatuses(toPush, {
 			sourceName: "Linear",
+			// A single-ticket sync read the ticket in its lookup
+			read: async (task) => {
+				if (single) return sourceState(task.id, single.stateId);
+				try {
+					const issue = await withRetry(() => client.issue(task.linearId), {
+						label: `fetch ${task.id}`,
+					});
+					return sourceState(task.id, issue.stateId);
+				} catch (error) {
+					if (isLinearAbsent(error)) return null;
+					throw error;
+				}
+			},
 			targetFor: (task) => updateTarget(task, statusTransitions, localConfig),
 			statusId: (name) => stateMap.get(name),
 			write: async (task, stateId) => {

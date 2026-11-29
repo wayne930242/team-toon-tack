@@ -37,11 +37,15 @@ export const step = (action, from, to) => {
 		case "SyncRead":
 			return "ttt sync starts and reads cycle.toon";
 		case "SyncPush":
-			return to.pushed === "failed"
-				? "the source refuses the push"
-				: to.pushed === "ok" && from.pushed !== "ok"
-					? "sync --update pushes"
-					: "nothing to push";
+			if (to.pushed === "failed") return "the source refuses the push";
+			if (to.pushed === "ok" && from.pushed !== "ok") {
+				return to.reopened && !from.reopened
+					? "sync --update pushes, reopening a closed ticket"
+					: "sync --update pushes";
+			}
+			return from.remote === "Done"
+				? "closed at the source: nothing to push"
+				: "nothing to push";
 		case "SyncFetch":
 			return to.fetched === "none"
 				? "the fetch leaves the ticket out"

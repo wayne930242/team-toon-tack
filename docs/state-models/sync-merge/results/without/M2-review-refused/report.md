@@ -1,7 +1,7 @@
 # SyncMerge
 
-TLC reached 59 states and 96 steps. The chart draws 33 states and 64 arrows.
-The view hides 19 steps, so the chart does not draw them.
+TLC reached 62 states and 98 steps. The chart draws 33 states and 64 arrows.
+The view hides 20 steps, so the chart does not draw them.
 
 ## IntentKept breaks
 The shortest path has 5 steps:
@@ -13,4 +13,4 @@ The shortest path has 5 steps:
 5. sync writes cycle.toon: to do here (saw Backlog) / Backlog at the source / synced
 
 ## Rules that hold
-TypeOK, NoLostLocalWrite, NoDeadlock
+TypeOK, NoLostLocalWrite, ClosedStaysClosed, NoDeadlock

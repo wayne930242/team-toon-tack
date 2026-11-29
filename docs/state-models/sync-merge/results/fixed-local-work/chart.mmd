@@ -125,10 +125,9 @@ stateDiagram-v2
   s14 --> s27: the source refuses the push
   s14 --> s13: sync --update pushes
   s15 --> s21: another ttt command writes the ticket
-  s15 --> s28: the source refuses the push
-  s15 --> s13: sync --update pushes
+  s15 --> s28: closed at the source: nothing to push
   s16 --> s22: another ttt command writes the ticket
-  s16 --> s13: the source refuses the push or sync --update pushes
+  s16 --> s13: nothing to push
   s17 --> s23: another ttt command writes the ticket
   s17 --> s29: the source refuses the push
   s17 --> s13: sync --update pushes
@@ -144,8 +143,8 @@ stateDiagram-v2
   s19 --> s34: the fetch leaves the ticket out
   s20 --> s31: the source refuses the push
   s20 --> s19: sync --update pushes
-  s21 --> s19: the source refuses the push or sync --update pushes
-  s22 --> s24: the source refuses the push or sync --update pushes
+  s21 --> s19: closed at the source: nothing to push
+  s22 --> s24: the source refuses the push or nothing to push
   s22 --> s19: sync --update pushes
   s23 --> s32: the source refuses the push
   s23 --> s19: sync --update pushes
@@ -155,7 +154,6 @@ stateDiagram-v2
   s24 --> s32: someone moves it to Review
   s24 --> s18: someone moves it to Todo
   s20 --> s24: sync --update pushes
-  s21 --> s24: sync --update pushes
   s23 --> s24: sync --update pushes
   s25 --> s30: another ttt command writes the ticket
   s25 --> s35: sync writes cycle.toon

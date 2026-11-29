@@ -64,9 +64,25 @@ export function hasLocalIntent(
 	);
 }
 
+/** A ticket at the source, as the push reads it before it writes. */
+export interface SourceState {
+	status: string;
+	/**
+	 * The source's own word that the ticket is finished: a Linear state of
+	 * type completed or canceled, Trello's done list
+	 */
+	closed: boolean;
+}
+
 export interface PushPlan {
 	/** The source's name in messages ("Linear", "Trello") */
 	sourceName: string;
+	/**
+	 * The ticket at the source now: null when the source does not have it;
+	 * throws when the read fails. A single-ticket sync answers from the
+	 * lookup it already made
+	 */
+	read: (task: Task) => Promise<SourceState | null>;
 	/** The status name to move this ticket to, or undefined to leave it */
 	targetFor: (task: Task) => string | undefined;
 	/** The source's id of a status name, or undefined when it has none */
@@ -94,8 +110,12 @@ export function announcePush(sourceName: string): void {
 }
 
 /**
- * Push every task that needs it. A ticket that fails is reported and the
- * rest still go; the caller exits non-zero when any failed.
+ * Push every task that needs it. Each is read at the source first, and that
+ * read decides, not the status cycle.toon last saw: a ticket the source
+ * already shows the change on is left, and one closed there is not pushed,
+ * since a closed ticket ends local intent (A-F014). A ticket whose read or
+ * push fails is reported and the rest still go; the caller exits non-zero
+ * when any failed.
  */
 export async function pushLocalStatuses(
 	tasks: Task[],
@@ -107,8 +127,31 @@ export async function pushLocalStatuses(
 	const at = new Date().toISOString();
 
 	for (const task of tasks) {
-		const targetName = plan.targetFor(task);
+		// Only a ticket whose local status waits for a push is read
+		if (!plan.targetFor(task)) continue;
+		let state: SourceState | null;
+		try {
+			state = await plan.read(task);
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			console.error(
+				`  Failed to update ${task.id}: cannot read it at ${plan.sourceName} (${message})`,
+			);
+			failed.push(task.id);
+			continue;
+		}
+		if (!state) {
+			console.log(`  ${task.id} is not at ${plan.sourceName}; not pushed`);
+			continue;
+		}
+		const targetName = plan.targetFor({ ...task, status: state.status });
 		if (!targetName) continue;
+		if (state.closed) {
+			console.log(
+				`  ${task.id} is ${state.status} at ${plan.sourceName}, closed there; not pushed`,
+			);
+			continue;
+		}
 		const targetId = plan.statusId(targetName);
 		if (!targetId) {
 			console.error(

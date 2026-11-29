@@ -13,4 +13,4 @@ The shortest path has 5 steps:
 5. sync writes cycle.toon: to do here (saw Todo), estimated / Todo at the source / synced
 
 ## Rules that hold
-TypeOK, IntentKept, NoDeadlock
+TypeOK, IntentKept, ClosedStaysClosed, NoDeadlock

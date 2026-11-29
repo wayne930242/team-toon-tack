@@ -224,6 +224,7 @@ So does a ticket whose push failed, or, in local mode, one whose local change `-
 A ticket another command added or changed in any field while the sync ran, such as a claim or an estimate, also stays, and a field another command wrote meanwhile keeps that command's value.
 [docs/specs/2026-11-29-sync-merge.md](docs/specs/2026-11-29-sync-merge.md) gives the merge rule.
 Only `--update` writes to the source: in-progress goes to the in-progress status, in-review to the testing status, and completed to the done status, where remote-mode `ttt done` leaves it.
+It reads each ticket at the source before it pushes, and what it reads decides: a change the source already shows is not pushed again, and a ticket closed there (done or canceled) is not reopened; its local change ends.
 A ticket the source refuses keeps its local status and the other tickets still go; the sync then exits 1.
 `ttt sync <id> --update` looks the ticket up first and pushes only that ticket.
 A sync that fails, or a ticket the source does not have, exits 1 and leaves `cycle.toon` unchanged.

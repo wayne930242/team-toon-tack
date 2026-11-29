@@ -1,8 +1,13 @@
 // Configs of SyncMerge.tla; docs/state-models/run.mjs writes cfg/*.cfg from them.
 export const spec = "SyncMerge.tla";
-export const invariants = ["TypeOK", "NoLostLocalWrite", "IntentKept"];
+export const invariants = [
+	"TypeOK",
+	"NoLostLocalWrite",
+	"IntentKept",
+	"ClosedStaysClosed",
+];
 
-const ALL = ["M1", "M2"];
+const ALL = ["M1", "M2", "M3"];
 const set = (fixes) => `{${fixes.map((f) => `"${f}"`).join(", ")}}`;
 const q = (s) => `"${s}"`;
 
@@ -94,7 +99,17 @@ const families = [
 			PushFails: "TRUE",
 			Others: "TRUE",
 		},
-		today: "breaks IntentKept",
+		today: "breaks IntentKept, ClosedStaysClosed",
+	},
+	{
+		name: "push-after-closed",
+		note: "A-F014: a local claim waiting for --update; someone closes the ticket at the source before the push.",
+		constants: {
+			...ticket("in-progress", "Todo"),
+			Update: "TRUE",
+			Others: "TRUE",
+		},
+		today: "breaks ClosedStaysClosed",
 	},
 	{
 		name: "remote-work",
@@ -120,7 +135,7 @@ export const configs = [
 		.filter((f) => f.name !== "small")
 		.map((f) => ({
 			name: `fixed-${f.name}`,
-			note: `${f.note} M1 and M2 on: the code since the sync-merge design.`,
+			note: `${f.note} M1, M2, and M3 on: the code since the sync-merge design.`,
 			constants: { ...f.constants, Fixes: set(ALL) },
 			expect: "holds",
 		})),
@@ -128,6 +143,7 @@ export const configs = [
 		["M1", "estimate-unfetched", "NoLostLocalWrite"],
 		["M1", "clear-estimate", "NoLostLocalWrite"],
 		["M2", "review-refused", "IntentKept"],
+		["M3", "push-after-closed", "ClosedStaysClosed"],
 	].map(([fix, family, rule]) => ({
 		name: `without/${fix}-${family}`,
 		note: `Every fix but ${fix}, family ${family}.`,
