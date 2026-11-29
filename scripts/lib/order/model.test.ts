@@ -732,6 +732,14 @@ test("an import keeps a return this handed-off copy recorded that the imported c
 	assert.equal(mp2?.state, "returned");
 	assert.equal(mp2?.returned?.reason, "pair not ready");
 	assert.match(imported.log.at(-1)?.event ?? "", /kept the return of MP-2/);
+	// mac's copy was sealed over MP-2 in review: that gate no longer holds (A-F013)
+	assert.equal(macExport.stage, "sealed");
+	assert.equal(imported.stage, "open");
+	assert.equal(imported.train.gated_head, undefined);
+	assert.match(
+		imported.log.at(-1)?.event ?? "",
+		/order reopened, gated head 5d6e7f8 cleared/,
+	);
 
 	// A copy that knows the return (and claimed it back since) is taken as it is
 	const known = structuredClone(atLinux);

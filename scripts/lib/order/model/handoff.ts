@@ -3,6 +3,7 @@
  */
 import { OrderError, type OrderTicket, type WorkOrder } from "../types.js";
 import { assertWritable, hasLeft, log, type Stamp } from "./ids.js";
+import { reopenIfSealed } from "./tickets.js";
 
 /** Mark this copy read-only: its content now travels with the export. */
 export function handOff(order: WorkOrder, stamp: Stamp): void {
@@ -69,6 +70,8 @@ function unknownReturns(incoming: WorkOrder, local: WorkOrder): OrderTicket[] {
  *   handoff, not its own block back nor a block older than the handoff;
  * - a return this copy recorded from a notice that the import does not
  *   know is kept, or the import is refused when the ticket is done there.
+ *   Keeping it changes the batch the imported copy was sealed over, so a
+ *   sealed import reopens and loses its gated head, as a return there would.
  */
 export function adoptImported(
 	incoming: WorkOrder,
@@ -123,6 +126,7 @@ export function adoptImported(
 	const order: WorkOrder = {
 		...incoming,
 		owner: stamp.by,
+		train: { ...incoming.train },
 		tickets: [...incoming.tickets],
 	};
 	delete order.handed_off;
@@ -136,7 +140,7 @@ export function adoptImported(
 		log(
 			order,
 			stamp,
-			`kept the return of ${kept.map((t) => t.id).join(", ")} recorded here`,
+			`kept the return of ${kept.map((t) => t.id).join(", ")} recorded here${reopenIfSealed(order)}`,
 		);
 	}
 	return order;
