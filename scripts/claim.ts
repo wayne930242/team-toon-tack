@@ -46,9 +46,13 @@ const NO_PENDING_MESSAGE = "✅ 沒有待處理的任務，所有工作已完成
 const HELP = `Usage: ttt claim [issue-id...] [options]
 
 Claim ticket(s): move them to in-progress locally and on the remote source.
-In remote mode claim reads each ticket at the source first and refuses one
-another agent already moved on (in progress, in review, done); this narrows,
-but cannot close, the window in which two machines both claim it. Then the
+In remote mode claim reads each ticket at the source first, and the source
+decides, not this machine's cycle.toon: one In Progress there and assigned
+to you is a re-claim (stored, exit 0, nothing written to the source); one In
+Progress there and not assigned to you is refused, and claim exits 1 before
+any ticket changes; one in review, done, or canceled there is not claimed,
+and claim exits 1 after claiming the others. This narrows, but cannot
+close, the window in which two machines both claim a ticket. Then the
 source moves first: a ticket it refuses stays as it was, and claim exits 1.
 Alias: ttt work-on
 
@@ -183,6 +187,22 @@ function selectNext(
 }
 
 /**
+ * The local status a source status of `type` stands for, where its name
+ * alone says `named`. Closed states are named per team ("Canceled",
+ * "Duplicate", ...), and so are started ones, so the configured names alone
+ * miss them; the state type does not.
+ */
+function localStatusOfType(
+	type: string | undefined,
+	named: Task["localStatus"],
+): Task["localStatus"] {
+	if (named !== "pending") return named;
+	if (type === "completed" || type === "canceled") return "completed";
+	if (type === "started") return "in-progress";
+	return named;
+}
+
+/**
  * Fetch a ticket that local data does not hold. Returns null when the source
  * is unreachable or has no such ticket; the caller aborts the batch.
  */
@@ -205,15 +225,11 @@ async function fetchRemoteTask(
 				localConfig,
 			),
 		);
-		// Closed states are named per team ("Canceled", "Duplicate", ...), so
-		// the configured done name alone misses them; the state type does not.
 		const teamId = config.teams[localConfig.team]?.id;
 		if (task.localStatus === "pending" && teamId) {
 			const statuses = await adapter.getStatuses(teamId);
 			const type = statuses.find((s) => s.name === task.status)?.type;
-			if (type === "completed" || type === "canceled") {
-				applyLocalStatus(task, "pull", "completed");
-			}
+			applyLocalStatus(task, "pull", localStatusOfType(type, "pending"));
 		}
 		return task;
 	} catch (error) {
@@ -360,33 +376,92 @@ async function stillFree(
 }
 
 /**
- * Claim the tickets: at the source first in remote mode, then in
- * cycle.toon. A ticket the source refused is left as it was. Returns the
+ * The source target of a remote-mode claim: its in-progress status and the
+ * team's statuses. Exits 1 before anything changes when the source cannot
+ * give them.
+ */
+async function connectSource(
+	config: Config,
+	localConfig: LocalConfig,
+): Promise<SourceTarget> {
+	const target = await resolveSourceTarget(
+		config,
+		localConfig,
+		getStatusTransitions(config).in_progress,
+	);
+	if (!target.ok) {
+		console.error(
+			`❌ ${getSourceName(config)}: cannot claim (${target.reason}). No ticket claimed.`,
+		);
+		process.exit(1);
+	}
+	return target.value;
+}
+
+/**
+ * The ticket as the source has it now: the cached copy with the source's
+ * status and assignee, and the local status they stand for. The claim is
+ * decided from this, never from what cycle.toon last recorded. A ticket the
+ * source cannot read, or does not have, stops the batch before anything
+ * changes.
+ */
+async function readAtSource(
+	remote: SourceTarget,
+	task: Task,
+	config: Config,
+	localConfig: LocalConfig,
+): Promise<Task> {
+	const sourceName = getSourceName(config);
+	let issue: Awaited<ReturnType<SourceTarget["adapter"]["searchIssue"]>>;
+	try {
+		issue = await remote.adapter.searchIssue(task.id);
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		console.error(
+			`❌ ${sourceName}: cannot read ${task.id} (${message}). No ticket claimed.`,
+		);
+		process.exit(1);
+	}
+	if (!issue) {
+		console.error(
+			`❌ ${sourceName}: ${task.id} is not at the source. No ticket claimed.`,
+		);
+		process.exit(1);
+	}
+	const view: Task = {
+		...task,
+		status: issue.status,
+		assignee: issue.assigneeEmail,
+	};
+	const type = remote.statuses.find((s) => s.name === issue.status)?.type;
+	applyLocalStatus(
+		view,
+		"pull",
+		localStatusOfType(
+			type,
+			mapRemoteToLocalStatus(
+				issue.status,
+				getStatusTransitions(config),
+				localConfig,
+			),
+		),
+	);
+	return view;
+}
+
+/**
+ * Claim the tickets: at the source first in remote mode (`remote`), then
+ * in cycle.toon. A ticket the source refused is left as it was. Returns the
  * tickets claimed.
  */
 async function applyClaims(
 	toClaim: Task[],
 	config: Config,
 	localConfig: LocalConfig,
+	remote: SourceTarget | null,
 ): Promise<Task[]> {
-	const statusSource = localConfig.status_source || "remote";
 	const sourceName = getSourceName(config);
 	const transitions = getStatusTransitions(config);
-	let remote: SourceTarget | null = null;
-	if (statusSource === "remote") {
-		const target = await resolveSourceTarget(
-			config,
-			localConfig,
-			transitions.in_progress,
-		);
-		if (!target.ok) {
-			console.error(
-				`❌ ${sourceName}: cannot claim (${target.reason}). No ticket claimed.`,
-			);
-			return [];
-		}
-		remote = target.value;
-	}
 
 	const claimed: Task[] = [];
 	for (const task of toClaim) {
@@ -416,7 +491,7 @@ async function applyClaims(
 		await updateCycleData((current) => current && putTasks(current, claimed));
 	}
 
-	if (statusSource === "local") {
+	if (!remote) {
 		console.log(
 			`(${sourceName} status not updated - use 'sync --update' to push)`,
 		);
@@ -499,36 +574,43 @@ async function claim() {
 
 	// Availability Check — resolve the whole batch before mutating anything
 	const resolved = await resolveTasks(data, issueIds, config, localConfig);
-	const outcomes = resolved.tasks.map(decide);
+	// In remote mode the source decides every ticket, read before anything
+	// changes; in local mode only a ticket fetched from it is a source read
+	const remote =
+		(localConfig.status_source || "remote") === "remote"
+			? await connectSource(config, localConfig)
+			: null;
+	const sourceRead = new Set<Task>(resolved.fetched);
+	const tasks: Task[] = [];
+	for (const task of resolved.tasks) {
+		if (!remote || resolved.fetched.has(task)) {
+			tasks.push(task);
+			continue;
+		}
+		const view = await readAtSource(remote, task, config, localConfig);
+		sourceRead.add(view);
+		tasks.push(view);
+	}
+	const outcomes = tasks.map(decide);
 	const toClaim = pickTasks(outcomes, (a) => a === "claim");
 	const toDisplay = pickTasks(outcomes, (a) => a !== "skip");
+	// One the source has in review, done, or canceled is not claimed: the
+	// run reports it and exits 1, after claiming the others
+	const movedOn = outcomes
+		.filter((o) => sourceRead.has(o.task) && o.action === "skip")
+		.map((o) => o.task);
+	const reportMovedOn = () => {
+		for (const task of movedOn) {
+			console.error(
+				`❌ ${getSourceName(config)}: ${task.id} is already ${task.status} at the source; not claimed. 'ttt sync ${task.id}' refreshes this machine's copy.`,
+			);
+		}
+		if (movedOn.length > 0) process.exitCode = 1;
+	};
 
 	if (toDisplay.length === 0) {
-		process.exit(0);
-	}
-
-	// A ticket this machine never had that is already in progress at the
-	// source is someone else's claim (as stillFree refuses it), unless the
-	// source assigns it to the current user: then it is this user's own
-	// claim, stored as a re-claim. Refuse before any ticket changes.
-	const fetchedInProgress = outcomes.filter(
-		(o) => resolved.fetched.has(o.task) && o.action === "already-in-progress",
-	);
-	if (fetchedInProgress.length > 0) {
-		const mine = new Set((await getUserEmails()).map((e) => e.toLowerCase()));
-		const taken = fetchedInProgress.filter(
-			({ task }) => !task.assignee || !mine.has(task.assignee.toLowerCase()),
-		);
-		if (taken.length > 0) {
-			const sourceName = getSourceName(config);
-			for (const { task } of taken) {
-				console.error(
-					`❌ ${sourceName}: ${task.id} is already ${task.status} at the source${task.assignee ? ` (assigned to ${task.assignee})` : ""} and not in this machine's cycle.toon; not claimed. 'ttt sync ${task.id}' refreshes this machine's copy. (claim checks the source first: that narrows, but cannot close, the window in which two machines both claim a ticket.)`,
-				);
-			}
-			console.error("No ticket claimed.");
-			process.exit(1);
-		}
+		reportMovedOn();
+		process.exit(process.exitCode ?? 0);
 	}
 
 	// Refuse before any ticket changes when the order cannot take them.
@@ -537,17 +619,37 @@ async function claim() {
 		? await checkClaimTarget(target, orderTicketIds)
 		: undefined;
 
+	// A ticket in progress at the source is someone else's claim, unless the
+	// source assigns it to the current user: then it is this user's own
+	// claim, stored as a re-claim with nothing written to the source. Refuse
+	// before any ticket changes.
+	const inProgressAtSource = outcomes.filter(
+		(o) => sourceRead.has(o.task) && o.action === "already-in-progress",
+	);
+	if (inProgressAtSource.length > 0) {
+		const mine = new Set((await getUserEmails()).map((e) => e.toLowerCase()));
+		const taken = inProgressAtSource.filter(
+			({ task }) => !task.assignee || !mine.has(task.assignee.toLowerCase()),
+		);
+		if (taken.length > 0) {
+			const sourceName = getSourceName(config);
+			for (const { task } of taken) {
+				console.error(
+					`❌ ${sourceName}: ${task.id} is already ${task.status} at the source${task.assignee ? ` (assigned to ${task.assignee})` : " (unassigned)"}; not claimed. 'ttt sync ${task.id}' refreshes this machine's copy. (claim checks the source first: that narrows, but cannot close, the window in which two machines both claim a ticket.)`,
+				);
+			}
+			console.error("No ticket claimed.");
+			process.exit(1);
+		}
+	}
+
 	let refused: Task[] = [];
-	// Fetched tickets are stored when they are claimed (applyClaims) or
-	// already in progress, so a later `ttt done` finds them; a dry run, a
-	// skipped ticket, or one the source refused leaves local data untouched.
+	// Tickets read at the source are stored when they are claimed
+	// (applyClaims) or re-claimed, so a later `ttt done` finds them; a dry
+	// run, a skipped ticket, or one the source refused leaves local data
+	// untouched.
 	if (!dryRun) {
-		const toStore = outcomes
-			.filter(
-				(o) =>
-					resolved.fetched.has(o.task) && o.action === "already-in-progress",
-			)
-			.map((o) => o.task);
+		const toStore = inProgressAtSource.map((o) => o.task);
 		// The order takes the tickets before the source moves: a seal that
 		// lands meanwhile refuses this claim before anything is claimed, or
 		// is itself refused because the tickets are in progress in the order
@@ -566,7 +668,9 @@ async function claim() {
 			await updateCycleData((current) => current && putTasks(current, toStore));
 		}
 		const claimed =
-			toClaim.length > 0 ? await applyClaims(toClaim, config, localConfig) : [];
+			toClaim.length > 0
+				? await applyClaims(toClaim, config, localConfig, remote)
+				: [];
 		refused = toClaim.filter((t) => !claimed.includes(t));
 
 		if (joined && refused.length > 0) {
@@ -596,6 +700,7 @@ async function claim() {
 		displayTaskFull(task, icon);
 	}
 
+	reportMovedOn();
 	if (dryRun) {
 		console.log("(dry-run: no changes made)");
 	} else if (refused.length > 0) {
@@ -603,7 +708,7 @@ async function claim() {
 			`Not claimed: ${refused.map((t) => t.id).join(", ")} (the source did not take the change; they are unchanged).`,
 		);
 		process.exitCode = 1;
-	} else {
+	} else if (movedOn.length === 0) {
 		console.log("Next: bun type-check && bun lint");
 	}
 }

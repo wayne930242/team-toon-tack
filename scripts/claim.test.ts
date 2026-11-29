@@ -4,6 +4,12 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { decode, encode } from "@toon-format/toon";
+import {
+	makeLinearWorkspace,
+	moveRemote,
+	readLocalStatuses,
+	runCli,
+} from "./test-support/linear-workspace.js";
 
 interface StoredTask {
 	id: string;
@@ -299,6 +305,42 @@ test("ttt claim stores a remote-only ticket already in progress and assigned to 
 	assert.equal(readStatuses(dir)["MP-7"], "in-progress");
 	assert.equal(
 		requests.some((r) => r.name === "updateIssue"),
+		false,
+	);
+});
+
+test("ttt claim refuses a cached in-progress ticket the source has In Progress for someone else", async () => {
+	// cycle.toon holds MP-1 in progress; the source has it assigned to Alice
+	const ws = makeLinearWorkspace({
+		"MP-1": { state: "s-progress", assigneeId: "u-alice" },
+	});
+
+	const r = await runCli(ws, "claim.ts", ["MP-1"]);
+
+	assert.equal(r.exitCode, 1, r.stdout);
+	assert.match(r.stderr, /MP-1 is already In Progress at the source/);
+	assert.match(r.stderr, /alice@example\.com/);
+	assert.equal(
+		r.requests.some((q) => q.name === "updateIssue"),
+		false,
+	);
+});
+
+test("ttt claim re-claims a cached pending ticket the source has In Progress and assigned to me", async () => {
+	// cycle.toon still shows MP-1 to do; the source has it In Progress for me
+	const ws = makeLinearWorkspace({ "MP-1": { state: "s-todo" } });
+	moveRemote(ws, "MP-1", "s-progress");
+	const remote = JSON.parse(readFileSync(ws.statePath, "utf8"));
+	remote.issues["MP-1"].assigneeId = "u1";
+	writeFileSync(ws.statePath, JSON.stringify(remote));
+
+	const r = await runCli(ws, "claim.ts", ["MP-1"]);
+
+	assert.equal(r.exitCode, 0, r.stdout + r.stderr);
+	assert.match(r.stdout, /MP-1 已在進行中/);
+	assert.equal(readLocalStatuses(ws)["MP-1"], "in-progress");
+	assert.equal(
+		r.requests.some((q) => q.name === "updateIssue"),
 		false,
 	);
 });

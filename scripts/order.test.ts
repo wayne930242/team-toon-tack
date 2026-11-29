@@ -392,6 +392,55 @@ test("ttt claim --order takes a ticket missing from cycle.toon that is in progre
 	);
 });
 
+test("ttt claim --order refuses a cached in-progress ticket the source has In Progress for someone else", async () => {
+	const box = makeLinearWorkspace({
+		"MP-1": { state: "s-progress", assigneeId: "u-alice" },
+	});
+
+	const result = await runCli(box, "claim.ts", [
+		"MP-1",
+		"--order",
+		"auto",
+		"--project",
+		"app",
+	]);
+
+	assert.equal(result.exitCode, 1, result.stdout);
+	assert.match(result.stderr, /MP-1 is already In Progress at the source/);
+	assert.equal(
+		existsSync(path.join(box.dir, "orders", `${ORDER}.toon`)),
+		false,
+		"no order takes it",
+	);
+	assert.equal(
+		result.requests.some((r) => r.name === "updateIssue"),
+		false,
+	);
+});
+
+test("ttt claim --order re-claims a cached pending ticket the source has In Progress and assigned to me", async () => {
+	const box = makeLinearWorkspace({ "MP-1": { state: "s-todo" } });
+	const remote = JSON.parse(readFileSync(box.statePath, "utf8"));
+	remote.issues["MP-1"] = { state: "s-progress", assigneeId: "u1" };
+	writeFileSync(box.statePath, JSON.stringify(remote));
+
+	const result = await runCli(box, "claim.ts", [
+		"MP-1",
+		"--order",
+		"auto",
+		"--project",
+		"app",
+	]);
+
+	assert.equal(result.exitCode, 0, result.stdout + result.stderr);
+	assert.deepEqual(states(readOrder(box)), { "MP-1": "in-progress" });
+	assert.equal(readLocalStatuses(box)["MP-1"], "in-progress");
+	assert.equal(
+		result.requests.some((r) => r.name === "updateIssue"),
+		false,
+	);
+});
+
 test("close leaves a canceled ticket alone, skips a done one, and never comments twice", async () => {
 	const box = await sealedOnBox(threeTodo);
 	const marker = `- **Work order:** \`${ORDER}\``;
