@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
-import { OrderError } from "./lib/order/types.js";
 /**
  * ttt order - work orders: one file per train batch, from claim to Done.
  * The subcommands live in scripts/order/.
  */
+
+import { OrderError } from "./lib/order/types.js";
 import { refuseReadOnlySource } from "./lib/source-writes.js";
 import {
 	cmdList,
