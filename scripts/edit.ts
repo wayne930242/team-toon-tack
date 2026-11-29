@@ -361,4 +361,7 @@ Examples:
 	}
 }
 
-edit().catch(console.error);
+edit().catch((error) => {
+	console.error(error instanceof Error ? error.message : error);
+	process.exitCode = 1;
+});

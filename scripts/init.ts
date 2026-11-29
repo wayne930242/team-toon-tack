@@ -78,4 +78,7 @@ async function init() {
 	await (flows[source] ?? initLinear)(options, initPaths);
 }
 
-init().catch(console.error);
+init().catch((error) => {
+	console.error(error instanceof Error ? error.message : error);
+	process.exitCode = 1;
+});

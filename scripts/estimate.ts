@@ -187,4 +187,7 @@ Examples:
 	console.log(`Local: ${task.id} estimate → ${task.estimate.hours}h${suffix}`);
 }
 
-estimate().catch(console.error);
+estimate().catch((error) => {
+	console.error(error instanceof Error ? error.message : error);
+	process.exitCode = 1;
+});

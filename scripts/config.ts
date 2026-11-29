@@ -49,4 +49,7 @@ Examples:
 	}
 }
 
-config().catch(console.error);
+config().catch((error) => {
+	console.error(error instanceof Error ? error.message : error);
+	process.exitCode = 1;
+});

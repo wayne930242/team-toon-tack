@@ -148,4 +148,7 @@ Examples:
 	if (cached) console.log(`   Local cache updated.`);
 }
 
-assign().catch(console.error);
+assign().catch((error) => {
+	console.error(error instanceof Error ? error.message : error);
+	process.exitCode = 1;
+});

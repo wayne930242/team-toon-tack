@@ -52,7 +52,7 @@ test("TicketStatus#1 ClaimExitMeansShared: a claim the source refuses must not e
 	assert.ok(
 		run.exitCode !== 0 || readRemote(ws)["MP-1"].status === "In Progress",
 		`claim exited ${run.exitCode}; source ${readRemote(ws)["MP-1"].status}; cache ${readLocalStatuses(ws)["MP-1"]}`,
-	);	// and a refused claim changes nothing here
+	); // and a refused claim changes nothing here
 	assert.equal(readLocalStatuses(ws)["MP-1"], "pending");
 });
 
@@ -67,7 +67,8 @@ test("TicketStatus#1b ClaimExitMeansShared: an in-progress status name the sourc
 	assert.ok(
 		run.exitCode !== 0 || readRemote(ws)["MP-1"].status === "In Progress",
 		`claim exited ${run.exitCode}; source ${readRemote(ws)["MP-1"].status}; cache ${readLocalStatuses(ws)["MP-1"]}; stdout: ${run.stdout.trim().split("\n").slice(0, 2).join(" | ")}`,
-	);	assert.equal(readLocalStatuses(ws)["MP-1"], "pending");
+	);
+	assert.equal(readLocalStatuses(ws)["MP-1"], "pending");
 });
 
 // --- TicketStatus: DoneExitMeansRecorded (status_source: local, Linear) -----
@@ -150,8 +151,7 @@ test.skip("TicketStatus#7b LocalModeKeepsUnpushed: sync --update pushes a local 
 
 // --- TicketStatus: a failed sync must not exit 0 --------------------------------
 
-// Red until B3.
-test.skip("TicketStatus#9 SyncFailureExits: a sync that throws exits non-zero", async () => {
+test("TicketStatus#9 SyncFailureExits: a sync that throws exits non-zero", async () => {
 	const ws = makeLinearWorkspace({ "MP-1": { state: "s-progress" } });
 	// A completed cache entry makes plain sync push it to testing; the fake refuses
 	setLocalStatus(ws.dir, "MP-1", "completed");
@@ -292,7 +292,8 @@ test("TicketStatus#1c ClaimExitMeansShared: status --set completed the source re
 	assert.ok(
 		run.exitCode !== 0 || readRemote(ws)["MP-1"].status === "Done",
 		`status exited ${run.exitCode}; source ${readRemote(ws)["MP-1"].status}; cache ${readLocalStatuses(ws)["MP-1"]}`,
-	);	assert.equal(readLocalStatuses(ws)["MP-1"], "in-progress");
+	);
+	assert.equal(readLocalStatuses(ws)["MP-1"], "in-progress");
 });
 
 test("static: status --set +1 on an in-review ticket moves it forward, not to pending", async () => {
