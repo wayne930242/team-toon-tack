@@ -1,0 +1,105 @@
+#!/usr/bin/env bun
+/**
+ * ttt capabilities - what this ttt and the workspace's source can do.
+ * Offline: it reads the install and config.toon, never a source, and takes
+ * no lease. `--toon` is the machine interface pi-team-work checks first.
+ */
+import { readFileSync } from "node:fs";
+import { decode, encode } from "@toon-format/toon";
+import { readForgeAuth } from "./lib/adapters/forge/auth.js";
+import {
+	githubRepoOf,
+	gitlabProjectOf,
+	SOURCES,
+	sourceOf,
+} from "./lib/adapters/registry.js";
+import { getPaths } from "./lib/paths.js";
+import { packageVersion } from "./lib/skills.js";
+import type { Config } from "./utils.js";
+
+/**
+ * Interfaces a caller may rely on, by name: `capabilities` (this command),
+ * `show-toon` (`ttt show <id> --remote --toon`), `comment-file`
+ * (`ttt comment <id> --file <path|->`).
+ */
+export const FEATURES = ["capabilities", "show-toon", "comment-file"];
+
+const HELP = `ttt capabilities - what this ttt and the workspace's source can do
+
+USAGE:
+  ttt capabilities [--toon]
+
+Reads the installed version and .ttt/config.toon only: no source is reached
+and nothing is written. --toon prints one TOON document: ttt (the version),
+features, sources, and workspace (null outside a workspace).`;
+
+function readConfig(): Config | null {
+	try {
+		return decode(readFileSync(getPaths().configPath, "utf8"), {
+			strict: false,
+		}) as unknown as Config;
+	} catch {
+		return null;
+	}
+}
+
+function workspaceOf(config: Config | null) {
+	if (!config) return null;
+	const entry = sourceOf(config);
+	const forge =
+		entry.type === "github"
+			? githubRepoOf(config)
+			: entry.type === "gitlab"
+				? gitlabProjectOf(config)
+				: undefined;
+	return {
+		source: entry.type,
+		name: entry.name,
+		...(forge
+			? {
+					project: forge.project,
+					key: forge.key,
+					auth: readForgeAuth(getPaths().localPath).mode,
+				}
+			: {}),
+		capabilities: entry.capabilitiesOf(config),
+	};
+}
+
+function main(): void {
+	const args = process.argv.slice(2);
+	if (args.includes("--help") || args.includes("-h")) {
+		console.log(HELP);
+		return;
+	}
+	const unknown = args.find((arg) => arg !== "--toon");
+	if (unknown) {
+		console.error(`Error: unknown argument ${unknown}. ${HELP}`);
+		process.exit(1);
+	}
+	const report = {
+		ttt: packageVersion(),
+		features: FEATURES,
+		sources: Object.keys(SOURCES),
+		workspace: workspaceOf(readConfig()),
+	};
+	if (args.includes("--toon")) {
+		console.log(encode(report));
+		return;
+	}
+	console.log(`team-toon-tack v${report.ttt}`);
+	console.log(`Features: ${report.features.join(", ")}`);
+	console.log(`Sources: ${report.sources.join(", ")}`);
+	const ws = report.workspace;
+	if (!ws) {
+		console.log("Workspace: none (run ttt init)");
+		return;
+	}
+	const where = "project" in ws ? ` (${ws.project}, auth ${ws.auth})` : "";
+	console.log(`Source: ${ws.name}${where}`);
+	for (const [name, on] of Object.entries(ws.capabilities)) {
+		console.log(`  ${name}: ${on ? "yes" : "no"}`);
+	}
+}
+
+main();
