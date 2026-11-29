@@ -178,6 +178,46 @@ async function fetchIssues(
 	return page.nodes;
 }
 
+/** Local work: a ticket this machine holds in progress or in review. */
+export function isLocalWork(task: Task): boolean {
+	return task.localStatus === "in-progress" || task.localStatus === "in-review";
+}
+
+/**
+ * Local work a full sync's filter missed (sent to review, reassigned, moved
+ * out of the cycle) that is still open at the source: it stays in
+ * cycle.toon with its local fields. A ticket the lookup cannot read stays
+ * as it is; one closed at the source, or gone, leaves.
+ */
+async function openLocalWork(
+	client: LinearClient,
+	existing: CycleData | null,
+	fetched: Array<{ identifier: string }>,
+): Promise<{ nodes: Array<{ id: string; identifier: string }>; asIs: Task[] }> {
+	const have = new Set(fetched.map((n) => n.identifier));
+	const nodes: Array<{ id: string; identifier: string }> = [];
+	const asIs: Task[] = [];
+	for (const task of existing?.tasks ?? []) {
+		if (have.has(task.id) || !isLocalWork(task)) continue;
+		try {
+			const issue = await withRetry(() => client.issue(task.linearId), {
+				label: `fetch ${task.id}`,
+			});
+			const state = await issue.state;
+			if (state?.type === "completed" || state?.type === "canceled") continue;
+			nodes.push({ id: issue.id, identifier: issue.identifier });
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			if (/not found/i.test(message)) continue;
+			console.warn(
+				`\nWarning: could not read ${task.id} (${message}); kept as it was.`,
+			);
+			asIs.push(task);
+		}
+	}
+	return { nodes, asIs };
+}
+
 /** Read one issue with its assignee and labels. */
 async function readIssue(
 	client: LinearClient,
@@ -365,7 +405,7 @@ export async function syncLinear(
 		? "all statuses"
 		: `${syncStatuses.join("/")} status`;
 
-	const nodes = await fetchIssues(
+	const fetched = await fetchIssues(
 		client,
 		{
 			teamId,
@@ -378,6 +418,11 @@ export async function syncLinear(
 		},
 		singleIssueId,
 	);
+	// A full sync keeps local work that left the filter but is still open
+	const kept = singleIssueId
+		? { nodes: [], asIs: [] }
+		: await openLocalWork(client, existingData, fetched);
+	const nodes = [...fetched, ...kept.nodes];
 
 	if (nodes.length === 0) {
 		console.log(`No issues found in current cycle${labelDesc}.`);
@@ -456,6 +501,7 @@ export async function syncLinear(
 		);
 	}
 
+	tasks.push(...kept.asIs);
 	await saveSynced({ cycleId: cycleId ?? `team:${teamId}`, cycleName }, tasks, {
 		singleIssueId,
 		priorityOrder: config.priority_order,

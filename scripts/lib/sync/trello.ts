@@ -23,7 +23,7 @@ import { MAX_FETCHED_ISSUES } from "../linear.js";
 import { resolvePull } from "../local-status.js";
 import { getSyncStatuses } from "../status-helpers.js";
 import { downloadEmbeddedImages } from "./images.js";
-import type { SyncOptions } from "./linear.js";
+import { isLocalWork, type SyncOptions } from "./linear.js";
 import { saveSynced } from "./merge.js";
 import { pushLocalStatuses, updateTarget } from "./push.js";
 
@@ -138,6 +138,14 @@ export async function syncTrello(
 			excludeLabels: localConfig.exclude_labels,
 			limit: MAX_FETCHED_ISSUES,
 		});
+		// Local work that left the filter (sent to review) stays while the
+		// card is open
+		const have = new Set(issues.map((i) => i.id));
+		for (const task of existingData?.tasks ?? []) {
+			if (have.has(task.id) || !isLocalWork(task)) continue;
+			const card = await adapter.getIssue(task.sourceId ?? task.linearId);
+			if (card && card.status !== statusTransitions.done) issues.push(card);
+		}
 	}
 
 	if (issues.length === 0) {

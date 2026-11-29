@@ -305,8 +305,7 @@ test("control: a full sync keeps an in-progress ticket that stays In Progress", 
 	assert.equal(readLocalStatuses(ws)["MP-1"], "in-progress");
 });
 
-// Red until B11.
-test.skip("CycleCache#4 SyncKeepsLocalWork: a sync keeps an in-progress ticket that went to review at the source", async () => {
+test("CycleCache#4 SyncKeepsLocalWork: a sync keeps an in-progress ticket that went to review at the source", async () => {
 	const ws = makeLinearWorkspace({ "MP-1": { state: "s-todo" } });
 	await runCli(ws, "claim.ts", ["MP-1"]);
 	// Someone sends it to review, outside the default Todo/In Progress filter

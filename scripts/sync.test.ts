@@ -226,3 +226,35 @@ test("sync (Trello): a card shortLink argument runs a full sync today", async ()
 		"WorkCard",
 	]);
 });
+
+test("sync (Linear): local work outside the filter stays while open, leaves once done", async () => {
+	const ws = makeLinearWorkspace(FOUR, { localIds: ["MP-3", "MP-4"] });
+	editCycle(ws, (d) => {
+		for (const t of d.tasks) t.localStatus = "in-progress";
+		d.tasks[0].estimate = { hours: 2, updatedAt: "2026-11-01T00:00:00.000Z" };
+	});
+	const run = await runCli(ws, "sync.ts", []);
+	assert.equal(run.exitCode, 0, run.stderr);
+	const data = readCycle(ws);
+	// MP-3 went to review at the source and is still open there; MP-4 is Done
+	assert.deepEqual(readLocalStatuses(ws), {
+		"MP-1": "pending",
+		"MP-2": "in-progress",
+		"MP-3": "in-review",
+	});
+	assert.equal(data.tasks.find((t) => t.id === "MP-3")?.estimate?.hours, 2);
+});
+
+test("sync (Trello): a card in progress here that moved to review stays", async () => {
+	const ws = makeTrelloWorkspace(CARDS, { localIds: ["ReviewCa", "DoneCard"] });
+	editCycle(ws, (d) => {
+		for (const t of d.tasks) t.localStatus = "in-progress";
+	});
+	const run = await runCli(ws, "sync.ts", []);
+	assert.equal(run.exitCode, 0, run.stderr);
+	assert.deepEqual(readLocalStatuses(ws), {
+		TodoCard: "pending",
+		WorkCard: "in-progress",
+		ReviewCa: "in-review",
+	});
+});
