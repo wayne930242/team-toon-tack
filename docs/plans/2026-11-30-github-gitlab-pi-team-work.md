@@ -121,6 +121,7 @@ The same re-read (step 3, status only) is added for Linear and Trello claims in 
 - `token` (slice 4): `fetch` against `https://api.github.com`, `https://<host>/api/v3`, or `https://<host>/api/v4` with `Authorization: Bearer $<token_env>`. The token is read from the environment or `.ttt/.env` at the request and never written, printed, or put in an error (the Trello gateway-echo test pattern applies).
 
 `local.toon` names the mode (`auth: cli | token`, `token_env: GH_TOKEN`); there is no silent fallback from one to the other. The token mode accepts personal, fine-grained, and GitHub App installation tokens, and GitLab personal, project, and OAuth tokens: any bearer token. "OAuth" in the interactive mode is the platform CLI's own login (`gh auth login`, `glab auth login`).
+A GitHub installation token has no user (`GET /user` answers 403), so init with one needs `--user <login>`, and then skips that read; ttt acts as the app on that login's behalf (its comments and issues are the app's, a claim assigns the `--user` login). Claims and comments under the person's own name need a user token. Installation tokens are not in the live check.
 Absent is not failed: a 404 on an issue after `validateConnection` read the repo is `null`; 401, 403, 429, 5xx, and network errors throw.
 
 ### Config and cache schema

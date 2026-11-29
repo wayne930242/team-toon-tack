@@ -41,14 +41,17 @@ export async function initGitHub(
 	const adapter = new GitHubAdapter(repo, {}, transport);
 
 	console.log(`\n📡 Reading ${project} on ${host} through ${via}...`);
-	// gh missing, not logged in, or a repo this login cannot read stops init
-	const me = await adapter.currentLogin();
+	// gh missing, not logged in, or a repo this login cannot read stops init.
+	// With --user there is no logged-in user to read: an installation token
+	// has none (GET /user answers 403), so the repo read is the check
+	const named = options.user?.trim();
+	const me = named ? undefined : await adapter.currentLogin();
 	await adapter.validateConnection();
 	const [users, labels] = await Promise.all([
 		adapter.getUsers(project),
 		adapter.getLabels(project),
 	]);
-	console.log(`  Logged in as: ${me.login}`);
+	console.log(me ? `  Logged in as: ${me.login}` : `  User (--user): ${named}`);
 	console.log(`  Assignable users: ${users.length}`);
 	console.log(`  Labels: ${labels.length}`);
 
@@ -65,7 +68,7 @@ export async function initGitHub(
 		options,
 	);
 
-	const login = options.user?.trim() || me.login;
+	const login = named || (me?.login ?? "");
 	const { users: usersConfig, userKey } = forgeUsers(users, me, login);
 	const labelsConfig = forgeLabelsConfig(labels);
 

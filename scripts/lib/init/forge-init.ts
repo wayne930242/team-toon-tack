@@ -34,7 +34,7 @@ export const keyOf = (name: string) =>
  */
 export function forgeUsers(
 	users: SourceUser[],
-	me: { id: number; login: string },
+	me: { id: number; login: string } | undefined,
 	login: string,
 ): { users: Record<string, UserConfig>; userKey: string } {
 	const config: Record<string, UserConfig> = {};
@@ -49,7 +49,7 @@ export function forgeUsers(
 	const userKey = keyOf(login);
 	if (!config[userKey]) {
 		config[userKey] = {
-			id: login === me.login ? String(me.id) : login,
+			id: me && login === me.login ? String(me.id) : login,
 			login,
 			email: "",
 			displayName: login,
