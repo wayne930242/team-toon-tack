@@ -309,6 +309,29 @@ test("sync (Linear): a claim landing while a remote-mode sync fetches is not und
 	assert.equal(cached?.status, "In Progress");
 });
 
+test("sync (Linear): a full sync keeps a ticket outside its filter that another command claimed after it started (A-F005)", async () => {
+	const ws = makeLinearWorkspace(
+		{ "MP-1": { state: "s-backlog" }, "MP-2": { state: "s-todo" } },
+		{ localIds: ["MP-2"] },
+	);
+	// The sync's filter leaves out Backlog MP-1; it is held before it writes
+	const s = runCli(ws, "sync.ts", [], {
+		MOCK_LINEAR_DELAY: "issue_comments=2500",
+	});
+	await sleep(1200);
+	const c = await runCli(ws, "claim.ts", ["MP-1"]);
+	assert.equal(c.exitCode, 0, c.stderr);
+	assert.equal(readLocalStatuses(ws)["MP-1"], "in-progress");
+	const rs = await s;
+	assert.equal(rs.exitCode, 0, rs.stderr);
+
+	assert.equal(readRemote(ws)["MP-1"].status, "In Progress");
+	assert.deepEqual(readLocalStatuses(ws), {
+		"MP-1": "in-progress",
+		"MP-2": "pending",
+	});
+});
+
 test("sync (Linear): --update exits 1 when the source refuses a push, and still pushes the others (A-F006)", async () => {
 	const ws = makeLinearWorkspace(
 		{ "MP-1": { state: "s-todo" }, "MP-2": { state: "s-todo" } },

@@ -71,7 +71,10 @@ function changedSince(cached: Task, started: Task | undefined): boolean {
 /**
  * Write the synced tickets under one cycle. Each one is resolved against
  * cycle.toon as it is at the write, so a claim made while the sync fetched
- * is kept, with its local fields and the source status it wrote.
+ * is kept, with its local fields and the source status it wrote. A full
+ * sync also keeps a ticket it did not fetch that another command added or
+ * changed after the sync read cycle.toon: the sync's filter ran before
+ * that change, so it says nothing about the ticket.
  */
 export async function saveSynced(
 	cycle: { cycleId: string; cycleName: string },
@@ -93,6 +96,15 @@ export async function saveSynced(
 			}
 			return preserveLocalTaskFields(next, copy);
 		});
+		if (!options.singleIssueId) {
+			const fetched = new Set(tasks.map((t) => t.id));
+			for (const copy of current?.tasks ?? []) {
+				if (fetched.has(copy.id)) continue;
+				if (changedSince(copy, options.startedFrom.get(copy.id))) {
+					tasks.push(copy);
+				}
+			}
+		}
 		sortByPriority(tasks, options.priorityOrder);
 		return {
 			cycleId: cycle.cycleId,
