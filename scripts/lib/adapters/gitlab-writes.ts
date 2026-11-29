@@ -33,6 +33,7 @@ import { type GlIssue, type GlUser, gitlabOk } from "./gitlab-types.js";
 import type {
 	ClaimOutcome,
 	CreateIssueOptions,
+	PullRequestState,
 	SourceIssue,
 	UpdateIssueFields,
 } from "./types.js";
@@ -417,7 +418,7 @@ export async function claimTargetOf(
 export async function pullRequestOf(
 	ctx: GitLabWriteContext,
 	iid: number,
-): Promise<{ open: boolean; branch: string } | null> {
+): Promise<PullRequestState | null> {
 	const response = await ctx.transport.request(
 		"GET",
 		`${ctx.base}/merge_requests/${iid}`,
@@ -426,6 +427,15 @@ export async function pullRequestOf(
 	const mr = gitlabOk(response, `reading merge request !${iid}`) as {
 		state?: string;
 		source_branch?: string;
+		source_project_id?: number;
+		target_project_id?: number;
 	};
-	return { open: mr.state === "opened", branch: mr.source_branch ?? "" };
+	return {
+		open: mr.state === "opened",
+		branch: mr.source_branch ?? "",
+		// The project's own MR: a fork's has another source project
+		sameRepo:
+			mr.source_project_id !== undefined &&
+			mr.source_project_id === mr.target_project_id,
+	};
 }

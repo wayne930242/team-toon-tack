@@ -33,14 +33,15 @@ ttt handoff SKALD-42 ... --digest <digest> --at <at>
 | `--head` | `origin/<branch>` after `git fetch origin <branch>` |
 | `--reviewed-head` (with `--review`) | the head or an ancestor of it |
 | `--tests "<cmd> @ <sha> = pass\|fail"` | the sha is the head or an ancestor; repeatable |
-| `--pr <n>` | an open pull request (GitLab: merge request) of `--branch` |
+| `--pr <n>` | an open pull request (GitLab: merge request) of `--branch`, in this repo, not a fork |
 | `--order <id>` | a work order on this machine that holds the ticket |
 
+`--next` and each `--blocker` are one line; text like `[2]:` that would not read back is refused, so reword it.
 `--dry-run --toon` prints one TOON document: `digest`, `at`, and the exact comment in `comment[1]{body}`.
 
 ## Releasing the claim
 
-`--release` gives your claim back after the post: your assignment comes off, and the in-progress label too when nobody else is assigned. Use it when another session will pick the ticket up.
+`--release` gives your claim back before the post: your assignment comes off, and the in-progress label too when nobody else is assigned. Use it when another session will pick the ticket up. A refused release posts nothing; if the release worked but the post failed, preview again without `--release` and post that.
 It is refused on a ticket you are not assigned to, on a source without a mapped in-progress label, and on a ticket a work order on this machine carries: hand the order off with `ttt order export <id> --handoff` instead.
 
 ## Picking up

@@ -129,6 +129,8 @@ export function verifyTests(
 export interface PullRequestRead {
 	open: boolean;
 	branch: string;
+	/** Its head branch is in the configured repo, not a fork */
+	sameRepo: boolean;
 }
 
 /** Refused unless PR `number` is open with `branch` as its head branch. */
@@ -140,6 +142,11 @@ export function verifyPullRequest(
 	if (!pr)
 		throw new HandoffRefusal(`--pr ${number} is not a pull request here.`);
 	if (!pr.open) throw new HandoffRefusal(`--pr ${number} is not open.`);
+	if (!pr.sameRepo) {
+		throw new HandoffRefusal(
+			`--pr ${number} comes from another repository (a fork): its ${pr.branch} is not this repo's branch.`,
+		);
+	}
 	if (pr.branch !== branch) {
 		throw new HandoffRefusal(
 			`--pr ${number} is the pull request of ${pr.branch}, not ${branch}.`,

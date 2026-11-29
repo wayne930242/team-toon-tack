@@ -452,12 +452,12 @@ ttt handoff SKALD-42 --branch feat/skald-42 --head 2b3c4d5 \
 ttt handoff SKALD-42 ... --digest 4f1c2a9b0e7d3c58 --at 2026-11-30T10:00:00+08:00
 ```
 
-預覽前每個值都會檢查，沒通過的值直接拒絕，絕不當成「回報」貼出：`--head` 必須是 `git fetch origin <branch>` 之後的 `origin/<branch>`（在該分支的 checkout 裡執行）；`--reviewed-head`（搭配 `--review`）與每個 `--tests` 的 commit 必須是這個 head 或它的祖先，測試結果須為 `pass` 或 `fail`；`--pr` 必須是開著、head 分支為 `--branch` 的 pull request（GitLab 為 merge request）；`--order` 必須是這台機器上持有這張票的工單。
+預覽前每個值都會檢查，沒通過的值直接拒絕，絕不當成「回報」貼出：`--head` 必須是 `git fetch origin <branch>` 之後的 `origin/<branch>`（在該分支的 checkout 裡執行）；`--reviewed-head`（搭配 `--review`）與每個 `--tests` 的 commit 必須是這個 head 或它的祖先，測試結果須為 `pass` 或 `fail`；`--pr` 必須是這個 repo（不是 fork）裡開著、head 分支為 `--branch` 的 pull request（GitLab 為 merge request）；`--order` 必須是這台機器上持有這張票的工單。
 貼出時須帶預覽給的 `--digest` 與 `--at`；由參數組出的留言和預覽不同時拒絕。`--dry-run --toon` 印出 `digest`、`at`，以及放在 `comment[1]{body}` 裡的完整留言。
 票號、head 與下一步標記一次交接：三者相同的重跑不會再貼。
-`--blocker <文字>` 與 `--tests` 可重複。
+`--blocker <文字>` 與 `--tests` 可重複；`--next` 與每個阻礙都只能一行。TOON 解碼器讀回會變樣的值（像 `[2]:` 這類文字）會被拒絕：請改寫。
 
-`--release` 在貼出後交回你的認領：拿掉你的指派，重讀票，只有在沒有其他人被指派時才拿掉進行中標籤，然後再讀一次。
+`--release` 在貼出前交回你的認領：拿掉你的指派，重讀票，只有在沒有其他人被指派時才拿掉進行中標籤，然後再讀一次。交回被拒時不貼出任何東西；交回成功但隨後貼出失敗時，指令以 1 結束：請不帶 `--release` 重新預覽。
 以下情況拒絕：票沒有指派給你（在貼出任何東西之前）、來源沒有對應的進行中標籤、這台機器上有工單帶著這張票；後者請改用 `ttt order export <id> --handoff` 交出工單。
 
 `ttt show <id> --remote --toon` 在 `handoffs` 下列出票上的交接區塊，由新到舊。

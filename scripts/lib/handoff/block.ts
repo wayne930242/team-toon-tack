@@ -6,6 +6,7 @@
  * same three is the same handoff, and a rerun posts nothing.
  */
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { decode, encode } from "@toon-format/toon";
 
 export interface HandoffTest {
@@ -109,6 +110,16 @@ export function parseHandoffs(body: string): Handoff[] {
 		}
 	}
 	return found;
+}
+
+/**
+ * True when the comment's block decodes to `h` again. @toon-format/toon
+ * 2.1 misreads some text in a quoted value (an "[n]:" inside it), so such
+ * a block would never be found again: no dedupe, no pickup.
+ */
+export function readsBack(h: Handoff): boolean {
+	const found = parseHandoffs(handoffBody(h));
+	return found.length === 1 && isDeepStrictEqual(fields(found[0]), fields(h));
 }
 
 /** The same handoff: ticket, head, and next step are equal. */

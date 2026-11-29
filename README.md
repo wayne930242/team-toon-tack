@@ -452,12 +452,12 @@ ttt handoff SKALD-42 --branch feat/skald-42 --head 2b3c4d5 \
 ttt handoff SKALD-42 ... --digest 4f1c2a9b0e7d3c58 --at 2026-11-30T10:00:00+08:00
 ```
 
-Each value is checked before the preview, and one that fails is refused, never posted as reported: `--head` must be `origin/<branch>` after `git fetch origin <branch>` (run it in the branch's checkout); `--reviewed-head` (with `--review`) and each `--tests` commit must be that head or an ancestor of it, and a test's result `pass` or `fail`; `--pr` must be an open pull request (GitLab: merge request) whose head branch is `--branch`; `--order` must be a work order on this machine that holds the ticket.
+Each value is checked before the preview, and one that fails is refused, never posted as reported: `--head` must be `origin/<branch>` after `git fetch origin <branch>` (run it in the branch's checkout); `--reviewed-head` (with `--review`) and each `--tests` commit must be that head or an ancestor of it, and a test's result `pass` or `fail`; `--pr` must be an open pull request (GitLab: merge request) of this repo, not a fork, whose head branch is `--branch`; `--order` must be a work order on this machine that holds the ticket.
 A post needs `--digest` and `--at` from the preview and refuses when the comment built from the arguments differs from the one previewed. `--dry-run --toon` prints `digest`, `at`, and the exact comment in `comment[1]{body}`.
 The ticket, head, and next step mark a handoff: a rerun with the same three posts nothing.
-`--blocker <text>` and `--tests` repeat.
+`--blocker <text>` and `--tests` repeat; `--next` and each blocker are one line. A value the TOON decoder would read back differently (text like `[2]:`) is refused: reword it.
 
-`--release` gives your claim back after the post: it takes off your assignment, reads the issue again, and takes off the in-progress label only when nobody else is assigned, then reads it once more.
+`--release` gives your claim back before the post: it takes off your assignment, reads the issue again, and takes off the in-progress label only when nobody else is assigned, then reads it once more. A refused release posts nothing; if the release worked and the post then fails, the command exits 1: preview again without `--release`.
 It is refused on a ticket you are not assigned to (before anything posts), on a source without a mapped in-progress label, and on a ticket a work order on this machine carries: hand the order off with `ttt order export <id> --handoff` instead.
 
 `ttt show <id> --remote --toon` lists the issue's handoff blocks under `handoffs`, newest first.

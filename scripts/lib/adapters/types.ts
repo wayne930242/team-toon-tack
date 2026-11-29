@@ -152,6 +152,13 @@ export interface SourceIssue {
  * appeared, this user's part was taken back; `refused`: nothing is
  * claimed, for `reason`.
  */
+/** A pull or merge request: open, its head branch, and whether that branch is in this repo (not a fork). */
+export interface PullRequestState {
+	open: boolean;
+	branch: string;
+	sameRepo: boolean;
+}
+
 export type ClaimOutcome =
 	| { kind: "claimed"; assignees: string[] }
 	| { kind: "reclaimed"; assignees: string[] }
@@ -367,9 +374,7 @@ export interface TaskSourceAdapter {
 	 * A pull or merge request by number: open, and its head branch. Null
 	 * when there is none. Absent on sources without them.
 	 */
-	pullRequestOf?(
-		number: number,
-	): Promise<{ open: boolean; branch: string } | null>;
+	pullRequestOf?(number: number): Promise<PullRequestState | null>;
 
 	/** False when the source has no estimate field (create/edit --estimate). */
 	readonly supportsEstimate: boolean;

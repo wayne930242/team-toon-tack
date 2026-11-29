@@ -17,6 +17,7 @@ import {
 	localTimestamp,
 	parseHandoffs,
 	parseTestArg,
+	readsBack,
 	sameMarker,
 } from "./lib/handoff/block.js";
 import { releaseOnForge } from "./lib/handoff/release.js";
@@ -53,7 +54,7 @@ Options:
   --blocker <text>        Repeatable
   --pr <n>                An open pull request of <branch>
   --order <id>            A local work order holding the ticket
-  --release               After the post, take back your label and assignment
+  --release               Before the post, take back your label and assignment
   --dry-run               Print the comment, its digest and time; post nothing
   --toon                  With --dry-run: one TOON document: digest, at, and
                           comment[1]{body} (the exact comment)
@@ -129,6 +130,17 @@ export function parseHandoffArgs(args: string[]): HandoffArgs {
 	if (missing.length > 0) {
 		throw new HandoffRefusal(`Missing ${missing.join(", ")}.`);
 	}
+	for (const [flag, values] of [
+		["--next", [out.next as string]],
+		["--blocker", out.blockers],
+		["--review", out.review ? [out.review] : []],
+	] as const) {
+		if (values.some((v) => /[\r\n]/.test(v))) {
+			throw new HandoffRefusal(
+				`${flag} must be one line; give each blocker its own --blocker.`,
+			);
+		}
+	}
 	if (!!out.reviewedHead !== !!out.review) {
 		throw new HandoffRefusal("--reviewed-head and --review go together.");
 	}
@@ -203,7 +215,7 @@ async function buildHandoff(
 	const order = args.order
 		? verifyOrder(args.order, ticket, (await findOrder(args.order)) ?? null)
 		: undefined;
-	return {
+	const block: Handoff = {
 		ticket,
 		by: me,
 		at: args.at ?? localTimestamp(),
@@ -219,6 +231,12 @@ async function buildHandoff(
 		...(order ? { order } : {}),
 		...(args.release ? { released: true } : {}),
 	};
+	if (!readsBack(block)) {
+		throw new HandoffRefusal(
+			'the handoff block would not read back as written (the TOON decoder misreads text like "[2]:" in a value): reword --next, --review, --blocker, or a --tests command.',
+		);
+	}
+	return block;
 }
 
 /** The ticket's handoffs at the source, newest first. */
@@ -310,26 +328,33 @@ async function handoff(): Promise<void> {
 	const adapter = createAdapter(config);
 	const issue = await adapter.searchIssue(ticket);
 	if (!issue) throw new HandoffRefusal(`${ticket} not found at the source.`);
-	if (
-		args.release &&
-		!issue.assignees.some((a) => a.toLowerCase() === me.toLowerCase())
-	) {
+	const already = handoffsOf(issue).some((h) => sameMarker(h, block));
+	const mine = issue.assignees.some(
+		(a) => a.toLowerCase() === me.toLowerCase(),
+	);
+	if (args.release && !mine && !already) {
 		throw new HandoffRefusal(
 			`--release: ${ticket} is not assigned to ${me}, so there is no claim to release.`,
 		);
 	}
-	if (handoffsOf(issue).some((h) => sameMarker(h, block))) {
+	// Release first, so a block that says "released" is posted only after
+	// the release read its own result back; a refused release posts nothing
+	if (args.release && mine) await release(config, issue, me);
+	if (already) {
 		console.error(
 			`${ticket}: this handoff (head ${block.head.slice(0, 12)}, same next step) is posted already; nothing posted.`,
 		);
-	} else {
-		const posted = await adapter.addComment(issue.sourceId, body);
-		if (!posted.success) {
-			throw new HandoffRefusal(`posting the handoff failed: ${posted.error}`);
-		}
-		console.error(`${ticket}: handoff posted.`);
+		return;
 	}
-	if (args.release) await release(config, issue, me);
+	const posted = await adapter.addComment(issue.sourceId, body);
+	if (!posted.success) {
+		throw new HandoffRefusal(
+			args.release
+				? `released; handoff not posted: preview again without --release (${posted.error})`
+				: `posting the handoff failed: ${posted.error}`,
+		);
+	}
+	console.error(`${ticket}: handoff posted.`);
 }
 
 if (import.meta.main || process.argv[1]?.endsWith("handoff.js")) {

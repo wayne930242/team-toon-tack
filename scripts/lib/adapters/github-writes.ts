@@ -31,6 +31,7 @@ import { assigneeLogins, type GhIssue, labelName } from "./github-types.js";
 import type {
 	ClaimOutcome,
 	CreateIssueOptions,
+	PullRequestState,
 	SourceIssue,
 	UpdateIssueFields,
 } from "./types.js";
@@ -424,13 +425,22 @@ export async function claimTargetOf(
 export async function pullRequestOf(
 	ctx: GitHubWriteContext,
 	number: number,
-): Promise<{ open: boolean; branch: string } | null> {
+): Promise<PullRequestState | null> {
 	const response = await ctx.transport.request(
 		"GET",
 		`${base(ctx)}/pulls/${number}`,
 	);
 	if (response.status === 404) return null;
 	ok(response, `reading pull request #${number}`);
-	const pr = response.body as { state?: string; head?: { ref?: string } };
-	return { open: pr.state === "open", branch: pr.head?.ref ?? "" };
+	const pr = response.body as {
+		state?: string;
+		head?: { ref?: string; repo?: { full_name?: string } | null };
+	};
+	// A deleted fork leaves head.repo null: not this repo either
+	const from = pr.head?.repo?.full_name ?? "";
+	return {
+		open: pr.state === "open",
+		branch: pr.head?.ref ?? "",
+		sameRepo: same(from, ctx.repo.project),
+	};
 }

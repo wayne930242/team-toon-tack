@@ -38,6 +38,7 @@ import type {
 	CreateIssueOptions,
 	GetIssuesOptions,
 	InitData,
+	PullRequestState,
 	SourceComment,
 	SourceCycle,
 	SourceIssue,
@@ -270,9 +271,7 @@ export class GitHubAdapter implements TaskSourceAdapter {
 		return writes.claimTargetOf(this.writeContext, sourceId);
 	}
 
-	pullRequestOf(
-		number: number,
-	): Promise<{ open: boolean; branch: string } | null> {
+	pullRequestOf(number: number): Promise<PullRequestState | null> {
 		return writes.pullRequestOf(this.writeContext, number);
 	}
 
