@@ -1,0 +1,222 @@
+/**
+ * Pins of `ttt sync` on Linear and Trello against the fake sources: what it
+ * asks the source for, what it writes to the source, and what cycle.toon
+ * holds afterwards.
+ */
+import { test } from "bun:test";
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { decode, encode } from "@toon-format/toon";
+import {
+	type LinearWorkspace,
+	makeLinearWorkspace,
+	readLocalStatuses,
+	readRemote,
+	runCli,
+} from "./test-support/linear-workspace.js";
+import {
+	makeTrelloWorkspace,
+	readBoard,
+} from "./test-support/trello-workspace.js";
+import type { CycleData } from "./utils.js";
+
+function readCycle(ws: LinearWorkspace): CycleData {
+	return decode(readFileSync(path.join(ws.dir, "cycle.toon"), "utf8"), {
+		strict: false,
+	}) as unknown as CycleData;
+}
+
+function editCycle(ws: LinearWorkspace, edit: (data: CycleData) => void) {
+	const data = readCycle(ws);
+	edit(data);
+	writeFileSync(path.join(ws.dir, "cycle.toon"), encode(data));
+}
+
+function editLocal(ws: LinearWorkspace, fields: Record<string, unknown>) {
+	const file = path.join(ws.dir, "local.toon");
+	const local = decode(readFileSync(file, "utf8"), { strict: false });
+	writeFileSync(file, encode({ ...(local as object), ...fields }));
+}
+
+const issuesFilter = (run: {
+	requests: { name: string; variables: Record<string, unknown> }[];
+}) => run.requests.find((r) => r.name === "issues")?.variables.filter;
+
+const FOUR = {
+	"MP-1": { state: "s-todo" },
+	"MP-2": { state: "s-progress" },
+	"MP-3": { state: "s-review" },
+	"MP-4": { state: "s-done" },
+};
+
+// --- Linear ---------------------------------------------------------------
+
+test("sync (Linear): a full sync keeps Todo and In Progress tickets with their local fields", async () => {
+	const ws = makeLinearWorkspace(FOUR, { localIds: ["MP-1", "MP-2"] });
+	editCycle(ws, (d) => {
+		d.tasks[1].estimate = { hours: 3, updatedAt: "2026-11-01T00:00:00.000Z" };
+		d.tasks[1].branch = "feat/mp-2";
+	});
+	const run = await runCli(ws, "sync.ts", []);
+	assert.equal(run.exitCode, 0, run.stderr);
+	assert.match(run.stdout, /✅ Synced 2 tasks for No Cycle\./);
+	assert.deepEqual(issuesFilter(run), {
+		team: { id: { eq: "team-dev" } },
+		state: { name: { in: ["Todo", "In Progress"] } },
+		assignee: { email: { in: ["me@example.com"] } },
+	});
+	const data = readCycle(ws);
+	assert.equal(data.cycleId, "team:team-dev");
+	assert.equal(data.cycleName, "No Cycle");
+	assert.deepEqual(readLocalStatuses(ws), {
+		"MP-1": "pending",
+		"MP-2": "in-progress",
+	});
+	const mp2 = data.tasks.find((t) => t.id === "MP-2");
+	assert.equal(mp2?.estimate?.hours, 3);
+	assert.equal(mp2?.branch, "feat/mp-2");
+	assert.equal(mp2?.status, "In Progress");
+	assert.equal(run.requests.filter((r) => r.name === "updateIssue").length, 0);
+});
+
+test("sync (Linear): --all drops the state filter and maps every status", async () => {
+	const ws = makeLinearWorkspace(FOUR, { localIds: [] });
+	const run = await runCli(ws, "sync.ts", ["--all"]);
+	assert.equal(run.exitCode, 0, run.stderr);
+	const filter = issuesFilter(run) as Record<string, unknown>;
+	assert.equal(filter.state, undefined);
+	assert.deepEqual(readLocalStatuses(ws), {
+		"MP-1": "pending",
+		"MP-2": "in-progress",
+		"MP-3": "in-review",
+		"MP-4": "completed",
+	});
+});
+
+test("sync (Linear): label and team-wide filters reach the issue query", async () => {
+	const ws = makeLinearWorkspace(FOUR, { localIds: [] });
+	editLocal(ws, { labels: ["Bug", "Ops"], current_user: [] });
+	const run = await runCli(ws, "sync.ts", []);
+	assert.equal(run.exitCode, 0, run.stderr);
+	assert.deepEqual(issuesFilter(run), {
+		team: { id: { eq: "team-dev" } },
+		state: { name: { in: ["Todo", "In Progress"] } },
+		labels: { name: { in: ["Bug", "Ops"] } },
+	});
+});
+
+test("sync (Linear): a team with an active cycle filters by it and records it", async () => {
+	const ws = makeLinearWorkspace(FOUR, { localIds: [] });
+	const run = await runCli(ws, "sync.ts", [], { MOCK_LINEAR_CYCLE: "7" });
+	assert.equal(run.exitCode, 0, run.stderr);
+	const filter = issuesFilter(run) as Record<string, unknown>;
+	assert.deepEqual(filter.cycle, { id: { eq: "cycle-7" } });
+	const data = readCycle(ws);
+	assert.equal(data.cycleId, "cycle-7");
+	assert.equal(data.cycleName, "Cycle 7");
+	const config = readFileSync(path.join(ws.dir, "config.toon"), "utf8");
+	assert.match(config, /current_cycle:/);
+	assert.match(config, /start_date: 2026-11-23/);
+});
+
+test("sync (Linear): a single ticket outside the filter merges into cycle.toon", async () => {
+	const ws = makeLinearWorkspace(FOUR, { localIds: ["MP-1", "MP-2"] });
+	editCycle(ws, (d) => {
+		d.tasks[0].localStatus = "in-progress"; // a local claim not yet pushed
+	});
+	const run = await runCli(ws, "sync.ts", ["MP-3"]);
+	assert.equal(run.exitCode, 0, run.stderr);
+	assert.match(run.stdout, /✅ Synced issue MP-3\./);
+	assert.equal(run.requests.filter((r) => r.name === "issues").length, 0);
+	assert.deepEqual(readLocalStatuses(ws), {
+		"MP-1": "in-progress",
+		"MP-2": "in-progress",
+		"MP-3": "in-review",
+	});
+});
+
+test("sync (Linear): an unknown single ticket exits 1 and leaves cycle.toon", async () => {
+	const ws = makeLinearWorkspace(FOUR, { localIds: ["MP-1"] });
+	const before = readFileSync(path.join(ws.dir, "cycle.toon"), "utf8");
+	const run = await runCli(ws, "sync.ts", ["MP-99"]);
+	assert.equal(run.exitCode, 1);
+	assert.match(run.stderr, /Issue MP-99 not found\./);
+	assert.equal(readFileSync(path.join(ws.dir, "cycle.toon"), "utf8"), before);
+});
+
+test("sync (Linear): --update pushes a local claim to In Progress and a local completion to testing", async () => {
+	const ws = makeLinearWorkspace(
+		{ "MP-1": { state: "s-todo" }, "MP-2": { state: "s-progress" } },
+		{ localConfig: { status_source: "local" } },
+	);
+	editCycle(ws, (d) => {
+		d.tasks[0].localStatus = "in-progress";
+		d.tasks[1].localStatus = "completed";
+	});
+	const run = await runCli(ws, "sync.ts", ["--update"]);
+	assert.equal(run.exitCode, 0, run.stderr);
+	assert.match(run.stdout, /Pushed 2 status updates to Linear\./);
+	assert.deepEqual(
+		[readRemote(ws)["MP-1"].status, readRemote(ws)["MP-2"].status],
+		["In Progress", "In Review"],
+	);
+	// MP-2 left the Todo/In Progress filter with the push
+	assert.deepEqual(readLocalStatuses(ws), { "MP-1": "in-progress" });
+});
+
+// --- Trello ---------------------------------------------------------------
+
+const CARDS = {
+	TodoCard: { list: "list-todo" },
+	WorkCard: { list: "list-progress" },
+	ReviewCa: { list: "list-review" },
+	DoneCard: { list: "list-done" },
+};
+
+test("sync (Trello): a full sync keeps the cards in the Todo and In Progress lists", async () => {
+	const ws = makeTrelloWorkspace(CARDS, { localIds: ["TodoCard"] });
+	const run = await runCli(ws, "sync.ts", []);
+	assert.equal(run.exitCode, 0, run.stderr);
+	assert.match(run.stdout, /✅ Synced 2 cards from Dev\./);
+	const data = readCycle(ws);
+	assert.equal(data.cycleId, "board-1");
+	assert.equal(data.cycleName, "Dev");
+	assert.deepEqual(readLocalStatuses(ws), {
+		TodoCard: "pending",
+		WorkCard: "in-progress",
+	});
+	assert.equal(
+		data.tasks.find((t) => t.id === "WorkCard")?.sourceType,
+		"trello",
+	);
+});
+
+test("sync (Trello): --update moves local work to its list, completed to Done", async () => {
+	const ws = makeTrelloWorkspace(
+		{ TodoCard: { list: "list-todo" }, WorkCard: { list: "list-progress" } },
+		{ localConfig: { status_source: "local" } },
+	);
+	editCycle(ws, (d) => {
+		d.tasks[0].localStatus = "in-progress";
+		d.tasks[1].localStatus = "completed";
+	});
+	const run = await runCli(ws, "sync.ts", ["--update"]);
+	assert.equal(run.exitCode, 0, run.stderr);
+	assert.match(run.stdout, /Pushed 2 status updates to Trello\./);
+	assert.deepEqual(
+		[readBoard(ws).TodoCard.status, readBoard(ws).WorkCard.status],
+		["In Progress", "Done"],
+	);
+});
+
+test("sync (Trello): a card shortLink argument runs a full sync today", async () => {
+	const ws = makeTrelloWorkspace(CARDS, { localIds: [] });
+	const run = await runCli(ws, "sync.ts", ["ReviewCa"]);
+	assert.equal(run.exitCode, 0, run.stderr);
+	assert.match(run.stdout, /✅ Synced 2 cards from Dev\./);
+	assert.deepEqual(Object.keys(readLocalStatuses(ws)).sort(), [
+		"TodoCard",
+		"WorkCard",
+	]);
+});

@@ -180,7 +180,10 @@ interface Variables {
 	term?: string;
 	first?: number;
 	after?: string;
-	filter?: { parent?: { id?: { eq?: string } } };
+	filter?: {
+		parent?: { id?: { eq?: string } };
+		state?: { name?: { in?: string[] } };
+	};
 	input?: {
 		id?: string;
 		stateId?: string;
@@ -239,7 +242,29 @@ function respond(
 		};
 	}
 	if (query.includes("query team(")) {
-		return { team: { __typename: "Team", ...TEAM, id: variables.id } };
+		// MOCK_LINEAR_CYCLE=<n> gives the team an active cycle, cycle-<n>
+		const cycle = process.env.MOCK_LINEAR_CYCLE;
+		return {
+			team: {
+				__typename: "Team",
+				...TEAM,
+				id: variables.id,
+				...(cycle ? { activeCycle: { id: `cycle-${cycle}` } } : {}),
+			},
+		};
+	}
+	if (query.includes("query cycle(")) {
+		const number = Number(String(variables.id).replace("cycle-", ""));
+		return {
+			cycle: {
+				__typename: "Cycle",
+				id: variables.id,
+				name: `Cycle ${number}`,
+				number,
+				startsAt: "2026-11-23T00:00:00.000Z",
+				endsAt: "2026-12-07T00:00:00.000Z",
+			},
+		};
 	}
 	if (query.includes("query teams(")) {
 		return page("teams", [{ __typename: "Team", ...TEAM }]);
@@ -398,7 +423,15 @@ function respond(
 							([, issue]) => issue.parent && uuid(issue.parent) === parentId,
 						)
 						.map(([key, issue]) => issueNode(key, issue))
-				: allIssues(),
+				: allIssues().filter((node) => {
+						// Honour the state filter sync sends, as Linear does
+						const names = variables.filter?.state?.name?.in;
+						const id = (node as { state: { id: string } }).state.id;
+						return (
+							!names ||
+							names.includes(STATES.find((x) => x.id === id)?.name ?? "")
+						);
+					}),
 		);
 	}
 	if (query.includes("query searchIssues(")) {

@@ -27,6 +27,10 @@ export interface LinearWorkspace {
 	dir: string;
 	statePath: string;
 	logPath: string;
+	/** Fake source preloaded into each run (default: the fake Linear) */
+	preload?: string;
+	/** Environment the fake source reads, added to each run */
+	env?: Record<string, string>;
 }
 
 export interface CliResult {
@@ -141,7 +145,7 @@ export function runCli(
 		"bun",
 		[
 			"--preload",
-			path.join(scriptsDir, "test-support/linear-mock.ts"),
+			workspace.preload ?? path.join(scriptsDir, "test-support/linear-mock.ts"),
 			path.join(scriptsDir, script),
 			...args,
 		],
@@ -156,6 +160,7 @@ export function runCli(
 				// `bun test` runs in UTC whatever the machine's zone is; the CLI
 				// must name dates (order codes) in the zone the test computes them in
 				TZ: Intl.DateTimeFormat().resolvedOptions().timeZone,
+				...workspace.env,
 				...env,
 			},
 			stdio: [stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],

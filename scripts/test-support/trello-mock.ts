@@ -1,0 +1,181 @@
+/**
+ * Preloaded (`bun --preload`) into CLI subprocesses so they talk to a fake
+ * Trello REST API. Each request is appended to MOCK_TRELLO_LOG as one JSON
+ * line `{ method, path, body }`.
+ *
+ * MOCK_TRELLO_STATE names a JSON file holding the board:
+ * `{ lists: [{ id, name }], cards: { <shortLink>: { list, comments? } } }`.
+ * Card moves and new comments are written back, so several CLI processes can
+ * share one fake board. The board id is board-1; a card's id is
+ * `card-<shortLink>`.
+ *
+ * Failure switches, each a comma-separated list of shortLinks:
+ * MOCK_TRELLO_FAIL_UPDATE refuses a card move, MOCK_TRELLO_FAIL_COMMENT a
+ * comment, MOCK_TRELLO_FAIL_GET answers a card read with a 500.
+ */
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+
+interface MockCard {
+	/** List id the card sits in */
+	list: string;
+	title?: string;
+	labels?: string[];
+	comments?: string[];
+}
+
+interface MockBoard {
+	lists: { id: string; name: string }[];
+	cards: Record<string, MockCard>;
+}
+
+const BOARD = "board-1";
+const statePath = process.env.MOCK_TRELLO_STATE;
+
+function load(): MockBoard {
+	if (!statePath) return { lists: [], cards: {} };
+	return JSON.parse(readFileSync(statePath, "utf8"));
+}
+
+function save(board: MockBoard): void {
+	if (statePath) writeFileSync(statePath, JSON.stringify(board, null, 2));
+}
+
+function envList(name: string): string[] {
+	return (process.env[name] ?? "").split(",").filter(Boolean);
+}
+
+const cardId = (shortLink: string) => `card-${shortLink}`;
+
+function findCard(
+	board: MockBoard,
+	idOrShortLink: string,
+): [string, MockCard] | undefined {
+	return Object.entries(board.cards).find(
+		([shortLink]) =>
+			shortLink === idOrShortLink || cardId(shortLink) === idOrShortLink,
+	);
+}
+
+function cardNode(shortLink: string, card: MockCard) {
+	return {
+		id: cardId(shortLink),
+		name: card.title ?? `Card ${shortLink}`,
+		desc: "",
+		url: `https://trello.com/c/${shortLink}`,
+		shortUrl: `https://trello.com/c/${shortLink}`,
+		shortLink,
+		closed: false,
+		pos: 1,
+		due: null,
+		dueComplete: false,
+		idBoard: BOARD,
+		idList: card.list,
+		idMembers: [],
+		idLabels: [],
+		labels: (card.labels ?? []).map((name) => ({
+			id: `label-${name}`,
+			idBoard: BOARD,
+			name,
+			color: "red",
+		})),
+		dateLastActivity: "2026-11-01T00:00:00.000Z",
+	};
+}
+
+const json = (body: unknown, status = 200) =>
+	new Response(JSON.stringify(body), {
+		status,
+		headers: { "Content-Type": "application/json" },
+	});
+const fail = (status: number, text: string) => new Response(text, { status });
+
+function respond(
+	method: string,
+	path: string,
+	query: URLSearchParams,
+	body: Record<string, unknown> | undefined,
+): Response {
+	const board = load();
+	if (path === "/1/members/me") return json({ id: "me", username: "me" });
+	if (path === `/1/boards/${BOARD}/lists`) {
+		return json(
+			board.lists.map((l, pos) => ({
+				...l,
+				closed: false,
+				pos,
+				idBoard: BOARD,
+			})),
+		);
+	}
+	if (path === `/1/boards/${BOARD}/cards`) {
+		return json(
+			Object.entries(board.cards).map(([key, card]) => cardNode(key, card)),
+		);
+	}
+	if (path === `/1/boards/${BOARD}/members`) return json([]);
+	if (path === `/1/boards/${BOARD}/labels`) return json([]);
+	if (path === "/1/search") {
+		const term = query.get("query") ?? "";
+		return json({
+			cards: Object.entries(board.cards)
+				.filter(([key]) => key === term)
+				.map(([key, card]) => cardNode(key, card)),
+		});
+	}
+	const cardPath = /^\/1\/cards\/([^/]+)(\/.*)?$/.exec(path);
+	if (cardPath) {
+		const found = findCard(board, cardPath[1]);
+		if (!found) return fail(404, "The requested resource was not found.");
+		const [shortLink, card] = found;
+		const rest = cardPath[2] ?? "";
+		if (method === "GET" && rest === "") {
+			if (envList("MOCK_TRELLO_FAIL_GET").includes(shortLink)) {
+				return fail(500, "Internal server error");
+			}
+			return json(cardNode(shortLink, card));
+		}
+		if (method === "GET" && rest === "/attachments") return json([]);
+		if (method === "GET" && rest === "/actions") {
+			return json(
+				(card.comments ?? []).map((text, index) => ({
+					id: `action-${index}`,
+					type: "commentCard",
+					date: "2026-11-01T00:00:00.000Z",
+					data: { text },
+					memberCreator: { id: "me", username: "me", fullName: "Me" },
+				})),
+			);
+		}
+		if (method === "PUT" && rest === "") {
+			if (envList("MOCK_TRELLO_FAIL_UPDATE").includes(shortLink)) {
+				return fail(503, "Board busy");
+			}
+			if (typeof body?.idList === "string") card.list = body.idList;
+			save(board);
+			return json(cardNode(shortLink, card));
+		}
+		if (method === "POST" && rest === "/actions/comments") {
+			if (envList("MOCK_TRELLO_FAIL_COMMENT").includes(shortLink)) {
+				return fail(503, "Board busy");
+			}
+			const text = String(body?.text ?? query.get("text") ?? "");
+			card.comments = [...(card.comments ?? []), text];
+			save(board);
+			return json({ id: `action-${card.comments.length - 1}`, data: { text } });
+		}
+	}
+	return fail(400, `Unmocked Trello request: ${method} ${path}`);
+}
+
+globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+	const url = new URL(String(input));
+	const method = init?.method ?? "GET";
+	const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+	if (process.env.MOCK_TRELLO_LOG) {
+		appendFileSync(
+			process.env.MOCK_TRELLO_LOG,
+			`${JSON.stringify({ method, path: url.pathname, body })}\n`,
+		);
+	}
+	return respond(method, url.pathname, url.searchParams, body);
+}) as typeof fetch;
