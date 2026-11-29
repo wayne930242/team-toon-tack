@@ -1,8 +1,8 @@
 /**
  * What the GitHub live checks share: ttt run in a scratch workspace, checks
  * that print as they pass and throw with the run's output when they fail,
- * and gh wrappers on PATH that log every call ttt makes (one lets only GET
- * requests through).
+ * and gh or glab wrappers on PATH that log every call ttt makes (one lets
+ * only GET requests through to gh).
  */
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -56,19 +56,22 @@ exit 97
 	return { bin, log };
 }
 
-/** A gh that passes every call through to the real one, logging it. */
-export function loggingGuard(dir: string): { bin: string; log: string } {
-	const real = spawnSync("which", ["gh"], { encoding: "utf8" }).stdout.trim();
-	if (!real) fail("gh is not on PATH");
-	const bin = path.join(dir, "log-bin");
-	const log = path.join(dir, "gh-writes.log");
+/** A platform CLI (gh, glab) that passes every call through to the real one, logging it. */
+export function loggingGuard(
+	dir: string,
+	cli: "gh" | "glab",
+): { bin: string; log: string } {
+	const real = spawnSync("which", [cli], { encoding: "utf8" }).stdout.trim();
+	if (!real) fail(`${cli} is not on PATH`);
+	const bin = path.join(dir, `log-bin-${cli}`);
+	const log = path.join(dir, `${cli}-writes.log`);
 	spawnSync("mkdir", ["-p", bin]);
 	writeFileSync(log, "");
 	writeFileSync(
-		path.join(bin, "gh"),
+		path.join(bin, cli),
 		`#!/bin/sh\necho "$*" >> "${log}"\nexec "${real}" "$@"\n`,
 	);
-	chmodSync(path.join(bin, "gh"), 0o755);
+	chmodSync(path.join(bin, cli), 0o755);
 	return { bin, log };
 }
 

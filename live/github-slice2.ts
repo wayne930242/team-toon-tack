@@ -73,7 +73,7 @@ export async function sliceTwo(): Promise<void> {
 		api("POST", `repos/${repo}/labels`, { name: IN_PROGRESS, color: "fbca04" });
 		api("POST", `repos/${repo}/labels`, { name: IN_REVIEW, color: "0e8a16" });
 		const labelsBefore = repoLabels(repo);
-		const guard = loggingGuard(scratch);
+		const guard = loggingGuard(scratch, "gh");
 		const key = keyOf(repo);
 		const mapped = [
 			"--in-progress-label",
