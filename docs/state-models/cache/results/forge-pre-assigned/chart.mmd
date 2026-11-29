@@ -1,0 +1,73 @@
+---
+title: "cycle.toon shared by two ttt processes"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks ExclusiveClaim in some cases
+    lg1: Path to the ExclusiveClaim bug
+  }
+  class lg0 mayBreak
+  class lg1 bugPath
+  s0: t1 to do here, Todo at the source / t2 to do here, Todo at the source / t1 assigned to m2
+  s1: t1 to do here, Todo at the source / t2 to do here, Todo at the source / machine 2 asked the source, t1 assigned to m2
+  s2: t1 to do here, Todo at the source / t2 to do here, Todo at the source / p1 has read cycle.toon, t1 assigned to m2
+  s3: t1 to do here, Todo at the source / t2 to do here, Todo at the source / p1 has read cycle.toon, machine 2 asked the source, t1 assigned to m2
+  s4: t1 to do here, Todo at the source / t2 to do here, Todo at the source / p1 asked the source, t1 assigned to m2
+  s5: t1 to do here, In Progress at the source / t2 to do here, Todo at the source / machine 2 wrote its claim, t1 assigned to m2
+  s6: t1 to do here, Todo at the source / t2 to do here, Todo at the source / p1 asked the source, machine 2 asked the source, t1 assigned to m2
+  s7: t1 to do here, In Progress at the source / t2 to do here, Todo at the source / t1 assigned to m2
+  s8: t1 to do here, In Progress at the source / t2 to do here, Todo at the source / p1 wrote its claim, t1 assigned to p1, m2
+  s9: t1 to do here, In Progress at the source / t2 to do here, Todo at the source / p1 has read cycle.toon, machine 2 wrote its claim, t1 assigned to m2
+  s10: t1 to do here, In Progress at the source / t2 to do here, Todo at the source / p1 asked the source, machine 2 wrote its claim, t1 assigned to m2
+  s11: t1 to do here, In Progress at the source / t2 to do here, Todo at the source / p1 wrote its claim, machine 2 asked the source, t1 assigned to p1, m2
+  s12: t1 to do here, In Progress at the source / t2 to do here, Todo at the source / p1 has read cycle.toon, t1 assigned to m2
+  s13: t1 in progress here, In Progress at the source / t2 to do here, Todo at the source / t1 assigned to p1, m2
+  s14: t1 to do here, In Progress at the source / t2 to do here, Todo at the source / p1 asked the source, t1 assigned to m2
+  s15: t1 in progress here, In Progress at the source / t2 to do here, Todo at the source / machine 2 asked the source, t1 assigned to p1, m2
+  s16: t1 to do here, In Progress at the source / t2 to do here, Todo at the source / p1 wrote its claim, machine 2 wrote its claim, t1 assigned to p1, m2
+  s17: t1 in progress here, In Progress at the source / t2 to do here, Todo at the source / machine 2 wrote its claim, t1 assigned to p1, m2
+  [*] --> s0
+  s0 --> s1: machine 2 (ttt claim) asks the source
+  s0 --> s2: p1 starts and reads cycle.toon
+  s1 --> s3: p1 starts and reads cycle.toon
+  s1 --> s5: machine 2 (ttt claim) adds the label and itself
+  s2 --> s3: machine 2 (ttt claim) asks the source
+  s2 --> s4: p1 (ttt claim) asks the source
+  s3 --> s6: p1 (ttt claim) asks the source
+  s3 --> s9: machine 2 (ttt claim) adds the label and itself
+  s4 --> s6: machine 2 (ttt claim) asks the source
+  s4 --> s8: p1 (ttt claim) writes cycle.toon
+  s5 --> s7: machine 2 (ttt claim) reads the issue again
+  s5 --> s9: p1 starts and reads cycle.toon
+  s6 --> s11: p1 (ttt claim) writes cycle.toon
+  s6 --> s10: machine 2 (ttt claim) adds the label and itself
+  s7 --> s12: p1 starts and reads cycle.toon
+  s8 --> s11: machine 2 (ttt claim) asks the source
+  s8 --> s13: p1 (ttt claim) reads the issue again
+  s9 --> s10: p1 (ttt claim) asks the source
+  s9 --> s12: machine 2 (ttt claim) reads the issue again
+  s10 --> s14: machine 2 (ttt claim) reads the issue again
+  s10 --> s5: p1 (ttt claim) writes cycle.toon
+  s11 --> s15: p1 (ttt claim) reads the issue again
+  s11 --> s8: machine 2 (ttt claim) adds the label and itself
+  s11 --> s16: machine 2 (ttt claim) adds the label and itself
+  s12 --> s14: p1 (ttt claim) asks the source
+  s13 --> s15: machine 2 (ttt claim) asks the source
+  s10 --> s16: p1 (ttt claim) writes cycle.toon
+  s14 --> s7: p1 (ttt claim) writes cycle.toon
+  s15 --> s13: machine 2 (ttt claim) adds the label and itself
+  s15 --> s17: machine 2 (ttt claim) adds the label and itself
+  s14 --> s8: p1 (ttt claim) writes cycle.toon
+  s16 --> s8: machine 2 (ttt claim) reads the issue again
+  s16 --> s17: p1 (ttt claim) reads the issue again
+  s17 --> s13: machine 2 (ttt claim) reads the issue again
+  classDef mayBreak fill:#fff3e6,stroke:#e8730c,stroke-width:2.5px,color:#b85a06
+  class s0 bugPath
+  class s1 bugPath
+  class s3 bugPath
+  class s6 bugPath
+  class s8 bugPath
+  class s10 bugPath
+  class s13 mayBreak
+  class s13 bugPath
+  class s14 bugPath

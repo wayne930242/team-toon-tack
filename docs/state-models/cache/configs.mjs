@@ -18,6 +18,7 @@ export const base = {
 	Source: '"linear"',
 	Second: "FALSE",
 	Others: "FALSE",
+	PreAssigned: "FALSE",
 	Fixes: "{}",
 };
 
@@ -90,6 +91,17 @@ export const configs = [
 		note: "GitHub: machine 2 claims t1 from its own stale cycle.toon while this machine claims it, both through the claim protocol. Every fix on: the code since feat/github-write.",
 		constants: { Second: "TRUE", Source: '"forge"', Fixes: set(ALL) },
 		expect: "holds",
+	},
+	{
+		name: "forge-pre-assigned",
+		note: "GitHub, as forge-second-machine, but t1 is already assigned to machine 2's user: that claim adds no assignee, so G1 cannot see it. Every fix on: the code since feat/github-write.",
+		constants: {
+			Second: "TRUE",
+			Source: '"forge"',
+			PreAssigned: "TRUE",
+			Fixes: set(ALL),
+		},
+		expect: "breaks ExclusiveClaim",
 	},
 	{
 		name: "without/G1",

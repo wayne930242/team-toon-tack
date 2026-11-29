@@ -19,6 +19,7 @@ CONSTANTS
   Source,        \* "linear" | "trello" | "forge"
   Second,        \* BOOLEAN: a second machine claims t1 from its own stale cache
   Others,        \* BOOLEAN: someone moves t1 at the source once (to review)
+  PreAssigned,   \* BOOLEAN: on a forge, t1 is already assigned to machine 2's user
   Fixes          \* fixes switched on; all of them is the code since fix/audit-2026-11-29 (G1: feat/github-write), {} is main d313895
 
 T == {"t1", "t2"}
@@ -107,7 +108,7 @@ Init ==
   /\ droppedWork = FALSE
   /\ deletedOnFailure = FALSE
   /\ moved = FALSE
-  /\ asg = [t \in T |-> {}]
+  /\ asg = [t \in T |-> IF PreAssigned /\ t = "t1" THEN {"m2"} ELSE {}]
   /\ a0 = [c \in Claimers |-> {}]
   /\ pc2 = "idle"
   /\ chk2 = "Todo"
@@ -163,7 +164,12 @@ ClaimWrite(p) ==
 
 \* Whether a forge claim's second read lets it hold: G1 refuses it when an
 \* assignee appeared that neither the first read saw nor is the claimer.
+\* A claimer assigned before its first read adds nothing and is no newcomer
+\* to the other: G1 cannot see that claim (PreAssigned).
 Holds(c, t) == "G1" \notin Fixes \/ asg[t] \subseteq (a0[c] \cup {c})
+
+\* A contested claim takes back only an assignment it added.
+Withdraw(c, t) == IF c \in a0[c] THEN asg[t] ELSE asg[t] \ {c}
 
 \* ttt claim on a forge, last: read the issue again; hold the claim and
 \* write cycle.toon, or take the claimer's assignment back (contested).
@@ -178,7 +184,7 @@ ClaimVerify(p) ==
                /\ holders' = [holders EXCEPT ![t] = @ \cup {p}]
                /\ lost' = (lost \/ new # correct)
                /\ UNCHANGED asg
-          ELSE /\ asg' = [asg EXCEPT ![t] = @ \ {p}]
+          ELSE /\ asg' = [asg EXCEPT ![t] = Withdraw(p, t)]
                /\ UNCHANGED <<cache, holders, lost>>
   /\ UNCHANGED <<remote, snap, fetched, cache2, chk, droppedWork, deletedOnFailure, moved, a0, pc2, chk2>>
 
@@ -251,7 +257,7 @@ SecondVerify ==
        THEN /\ cache2' = "in-progress"
             /\ holders' = [holders EXCEPT !["t1"] = @ \cup {"m2"}]
             /\ UNCHANGED asg
-       ELSE /\ asg' = [asg EXCEPT !["t1"] = @ \ {"m2"}]
+       ELSE /\ asg' = [asg EXCEPT !["t1"] = Withdraw("m2", "t1")]
             /\ UNCHANGED <<cache2, holders>>
   /\ UNCHANGED <<cache, remote, pc, snap, fetched, chk, lost, droppedWork, deletedOnFailure, moved, a0, chk2>>
 
