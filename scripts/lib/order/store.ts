@@ -527,7 +527,7 @@ export async function renameTickets(
 	for (const project of await listProjects()) {
 		await withProjectLock(project, async () => {
 			for (const order of await listOrders(project)) {
-				if (order.log.some((e) => e.event.startsWith(`${note}:`))) continue;
+				if (!awaitsRename(order, ids, note)) continue;
 				const renamed: string[] = [];
 				for (const ticket of order.tickets) {
 					const next = ids.get(ticket.id);
@@ -535,7 +535,6 @@ export async function renameTickets(
 					renamed.push(`${ticket.id} → ${next}`);
 					ticket.id = next;
 				}
-				if (renamed.length === 0) continue;
 				order.log.push({
 					at: stamp.at,
 					by: stamp.by,
@@ -547,6 +546,35 @@ export async function renameTickets(
 		});
 	}
 	return changed;
+}
+
+/**
+ * The orders `renameTickets(ids, note)` has yet to rename: one names a
+ * ticket `ids` moves and has no note of that rename. Reads only.
+ */
+export async function ordersAwaitingRename(
+	ids: ReadonlyMap<string, string>,
+	note: string,
+): Promise<string[]> {
+	const waiting: string[] = [];
+	for (const project of await listProjects()) {
+		for (const order of await listOrders(project)) {
+			if (awaitsRename(order, ids, note)) waiting.push(order.id);
+		}
+	}
+	return waiting;
+}
+
+function awaitsRename(
+	order: WorkOrder,
+	ids: ReadonlyMap<string, string>,
+	note: string,
+): boolean {
+	if (order.log.some((e) => e.event.startsWith(`${note}:`))) return false;
+	return order.tickets.some((t) => {
+		const next = ids.get(t.id);
+		return next !== undefined && next !== t.id;
+	});
 }
 
 /** Store an imported copy; `adopt` decides against the local copy, if any. */

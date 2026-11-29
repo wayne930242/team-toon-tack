@@ -48,8 +48,9 @@ ttt sync
    - work orders that will switch to the Linear IDs.
 2. Run it with the same `--team`.
 3. On failure the source stays local and nothing is lost: fix what the error names and rerun the same command. A rerun continues where the last one stopped, never creates an issue twice, and sends issues edited since they were created as updates.
-   If a run stopped while switching (`.ttt/migration.toon` exists), every command that writes tickets, orders, or the board refuses until you rerun the same command, which finishes the switch.
+   While a run is going, or after one stopped (`.ttt/migration.toon` exists), every command that writes tickets, orders, the board, or the config, `ttt init` included, refuses until you rerun the same command, which finishes the switch from the plan in that file.
 4. "Another ttt migrate is running": wait for it. Remove `.ttt/local/migration.lock` only when no `ttt migrate` runs on this machine.
+   "Commands that write are running": migrate starts only when none runs. Wait for the ones it names, then rerun. A lease in `.ttt/leases/` whose process is gone is ignored; remove one only when the command it names runs nowhere.
 5. After success, `config.toon` names Linear, and `cycle.toon` and every order under `.ttt/orders` name the Linear IDs. Use those IDs from now on. `.ttt/local/migration-linear.toon` maps old IDs to new ones; the board stays as a record.
 
 An order still working a ticket that is no longer on the board refuses the migration: drop that ticket first (`ttt order drop <order> <ticket> --reason ...`).

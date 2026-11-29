@@ -21,6 +21,7 @@ import {
 	LinearAuthError,
 	resolveAppActorUser,
 } from "./lib/linear-auth.js";
+import { refuseDuringMigration } from "./lib/migration-marker.js";
 import { type AncestorSearch, getPaths } from "./lib/paths.js";
 
 export {
@@ -353,13 +354,16 @@ export function getLinearClient(): LinearClient {
 }
 
 /** config.toon may hold source credentials (source.trello): a new one is private. */
+/** Refused while a migration runs or is unfinished, as every store write is. */
 export async function saveConfig(config: Config): Promise<void> {
+	await refuseDuringMigration();
 	await writeFileAtomic(getPaths().configPath, encode(config), {
 		newFileMode: 0o600,
 	});
 }
 
 export async function saveLocalConfig(config: LocalConfig): Promise<void> {
+	await refuseDuringMigration();
 	await writeFileAtomic(getPaths().localPath, encode(config), {
 		newFileMode: 0o600,
 	});

@@ -3,7 +3,6 @@
  * ttt migrate --to linear - move the local board into a Linear team
  */
 import type { LinearClient } from "@linear/sdk";
-import { sourceCapabilities } from "./lib/adapters/registry.js";
 import { createLinearClient } from "./lib/linear-auth.js";
 import {
 	MigrateBusyError,
@@ -12,12 +11,7 @@ import {
 	migrateToLinear,
 } from "./lib/migrate/linear.js";
 import { readMarker } from "./lib/migration-marker.js";
-import {
-	getPaths,
-	getSourceType,
-	loadConfig,
-	loadLocalConfig,
-} from "./utils.js";
+import { getPaths, loadConfig, loadLocalConfig } from "./utils.js";
 
 const HELP = `Usage: ttt migrate --to linear [--team <key>] [--dry-run]
 
@@ -43,11 +37,13 @@ with the id Linear will store, so a failed or interrupted run can be rerun:
 it continues where it stopped, never creates an issue twice, and sends
 issues edited since they were created as updates. config.toon switches to
 Linear only after everything succeeded; the board stays as the record of
-what was migrated. Before the switch writes cycle.toon, the work orders,
-and config.toon, it writes .ttt/migration.toon; until the switch finishes,
-every command that writes tickets, work orders, or the board refuses, and
-rerunning this command finishes the switch from that file. A run holds
-.ttt/local/migration.lock, so a second run started meanwhile is refused.
+what was migrated. A run writes .ttt/migration.toon before it reads
+anything and refuses to start while a command that writes runs (each holds
+a lease in .ttt/leases/); while that file exists, every command that writes
+tickets, work orders, the board, or the config refuses, init included. The
+file holds the switch's plan once it is made, and rerunning this command
+finishes the switch from it. A run holds .ttt/local/migration.lock, so a
+second run started meanwhile is refused.
 Needs Linear credentials (LINEAR_API_KEY or OAuth).
 
 Examples:
@@ -99,41 +95,34 @@ async function migrate(): Promise<void> {
 		);
 	}
 
-	const config = await loadConfig();
-	const sourceType = getSourceType(config);
-	// A switch an earlier run left unfinished resumes whatever config.toon
-	// names by now
-	if (!sourceCapabilities(config).localBoard && !(await readMarker())) {
-		throw new MigrateError(
-			`This workspace's source is ${sourceType}; migrate moves a local board. (A finished migration leaves ${mappingPath()}.)`,
-		);
-	}
-	const localConfig = await loadLocalConfig();
-
-	let client: LinearClient;
-	try {
-		client = createLinearClient();
-	} catch (error) {
-		throw new MigrateError((error as Error).message);
-	}
-
 	const paths = getPaths();
 	try {
 		await migrateToLinear({
-			client,
-			config,
-			localConfig,
 			team: parsed.team,
 			dryRun: parsed.dryRun,
 			log: (line) => console.log(line),
 			configPath: paths.configPath,
 			localPath: paths.localPath,
 			cyclePath: paths.cyclePath,
+			// Read only once the run's marker keeps writing commands out
+			open: async () => {
+				const config = await loadConfig();
+				const localConfig = await loadLocalConfig();
+				let client: LinearClient;
+				try {
+					client = createLinearClient();
+				} catch (error) {
+					throw new MigrateError((error as Error).message);
+				}
+				return { client, config, localConfig };
+			},
 		});
 	} catch (error) {
 		if (!parsed.dryRun && !(error instanceof MigrateBusyError)) {
 			console.error(
-				"The source is still local. Nothing is lost: rerun the same command to continue where it stopped.",
+				(await readMarker())?.switch
+					? "The switch to Linear is unfinished: commands that write refuse until a rerun of the same command finishes it. Nothing is lost."
+					: "The source is still local. Nothing is lost: rerun the same command to continue where it stopped.",
 			);
 		}
 		throw error;

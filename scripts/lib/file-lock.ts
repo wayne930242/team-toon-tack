@@ -62,7 +62,7 @@ export async function withFileLock<T>(
 }
 
 /** True while process `pid` exists (EPERM: it exists, under another user). */
-function processAlive(pid: number): boolean {
+export function processAlive(pid: number): boolean {
 	try {
 		process.kill(pid, 0);
 		return true;

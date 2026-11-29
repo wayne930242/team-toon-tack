@@ -2,16 +2,26 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { enterCommand } from "../scripts/lib/command-entry.js";
 import { loadDotEnv, resolveLinearApiKey } from "../scripts/lib/env.js";
 import { prepareLinearAuth } from "../scripts/lib/linear-auth.js";
 import { findAncestorWithTtt } from "../scripts/utils.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-// When running from dist/bin/cli.js, we need to go up two levels to find package.json
-const pkg = JSON.parse(
-	readFileSync(join(__dirname, "..", "..", "package.json"), "utf-8"),
-);
-const VERSION = pkg.version;
+
+/** package.json: two levels up from dist/bin/cli.js, one from bin/cli.ts */
+function readVersion(): string {
+	for (const up of [["..", ".."], [".."]]) {
+		try {
+			return JSON.parse(
+				readFileSync(join(__dirname, ...up, "package.json"), "utf-8"),
+			).version;
+		} catch {
+			// Not this layout
+		}
+	}
+	return "unknown";
+}
 
 const COMMANDS = [
 	"init",
@@ -120,7 +130,7 @@ More info: https://github.com/wayne930242/team-toon-tack
 }
 
 function printVersion() {
-	console.log(`team-toon-tack v${VERSION}`);
+	console.log(`team-toon-tack v${readVersion()}`);
 }
 
 // Subcommands where `-d` is a subcommand flag (e.g. --description) — never
@@ -207,6 +217,22 @@ async function main() {
 		process.env.TOON_DIR = dir;
 	}
 
+	if (!COMMANDS.includes(command)) {
+		console.error(`Unknown command: ${command}`);
+		console.error(`Run 'ttt help' for usage.`);
+		process.exit(1);
+	}
+
+	// Before the command reads anything (.env and local.toon included): a
+	// command that writes takes its lease here, then refuses while a
+	// migration runs or is unfinished
+	try {
+		enterCommand(dir, command, commandArgs);
+	} catch (error) {
+		console.error(`Error: ${(error as Error).message}`);
+		process.exit(1);
+	}
+
 	// Load .ttt/.env (if present) and resolve configured Linear API key env
 	// var into LINEAR_API_KEY so downstream code is workspace-aware.
 	// Skip the resolver for `init` so the workspace picker sees the raw
@@ -225,12 +251,6 @@ async function main() {
 	// reported only when a command actually reaches Linear.
 	if (!OFFLINE_COMMANDS.has(command)) {
 		await prepareLinearAuth({ lenient: true });
-	}
-
-	if (!COMMANDS.includes(command)) {
-		console.error(`Unknown command: ${command}`);
-		console.error(`Run 'ttt help' for usage.`);
-		process.exit(1);
 	}
 
 	// Import and run the appropriate script

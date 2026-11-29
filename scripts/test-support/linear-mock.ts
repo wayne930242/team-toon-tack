@@ -136,6 +136,25 @@ if (crashBefore.length > 0 || crashAfter.length > 0) {
 	}) as typeof fsp.rename;
 }
 
+// MOCK_PAUSE_BEFORE_READ names a file (base name): the first read of it
+// creates MOCK_PAUSE_SIGNAL, then waits until MOCK_PAUSE_GATE exists, as a
+// command slow between two reads would be
+const pauseOn = process.env.MOCK_PAUSE_BEFORE_READ;
+if (pauseOn) {
+	const readFile = fsp.readFile;
+	let paused = false;
+	fsp.readFile = (async (file: Parameters<typeof readFile>[0], ...rest) => {
+		if (!paused && path.basename(String(file)) === pauseOn) {
+			paused = true;
+			writeFileSync(process.env.MOCK_PAUSE_SIGNAL as string, "");
+			while (!existsSync(process.env.MOCK_PAUSE_GATE as string)) {
+				await new Promise((resolve) => setTimeout(resolve, 50));
+			}
+		}
+		return readFile(file, ...(rest as [BufferEncoding]));
+	}) as typeof fsp.readFile;
+}
+
 function loadState(): MockState {
 	if (statePath) return JSON.parse(readFileSync(statePath, "utf8"));
 	// MOCK_LINEAR_ISSUE_STATE picks the workflow state the fake MP-7 sits

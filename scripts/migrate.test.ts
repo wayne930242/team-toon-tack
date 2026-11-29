@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
 	existsSync,
+	mkdirSync,
 	readdirSync,
 	readFileSync,
 	rmSync,
@@ -57,6 +58,85 @@ function migrate(
 		LINEAR_API_KEY: "test-key",
 		...env,
 	});
+}
+
+/** Run `ttt` through its command entry (bin/cli.ts), as a user does. */
+function ttt(
+	ws: LocalWorkspace,
+	args: string[],
+	env: Record<string, string> = {},
+) {
+	return runLocal(ws, "../bin/cli.ts", args, env);
+}
+
+async function waitFor(ready: () => boolean, ms = 60_000): Promise<void> {
+	const deadline = Date.now() + ms;
+	while (!ready()) {
+		if (Date.now() > deadline) throw new Error("timed out waiting");
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	}
+}
+
+/** Every file under `dir`, relative path to content. */
+function filesUnder(dir: string): Record<string, string> {
+	const list = (at: string): string[] =>
+		readdirSync(at, { withFileTypes: true }).flatMap((e) =>
+			e.isDirectory() ? list(path.join(at, e.name)) : [path.join(at, e.name)],
+		);
+	return Object.fromEntries(
+		list(dir).map((f) => [path.relative(dir, f), readFileSync(f, "utf8")]),
+	);
+}
+
+/**
+ * Team ENG, Linear numbering from 2: local ENG-1 (sealed in order
+ * app/2026-11-12-a) and ENG-2 (in review in app/2026-11-12-b) become Linear
+ * ENG-2 and ENG-3, so an order renamed to the Linear ids names the board's
+ * own ENG-2.
+ */
+async function ordersBoard() {
+	const ws = await makeLocalWorkspace(["--team", "ENG"]);
+	writeFileSync(ws.statePath, JSON.stringify({ issues: {}, nextNumber: 2 }));
+	const order = "app/2026-11-12-a";
+	const other = "app/2026-11-12-b";
+	const steps: [string, string[]][] = [
+		["create.ts", ["-t", "One", "-a", "alice"]],
+		["create.ts", ["-t", "Two", "-a", "alice"]],
+		["order.ts", ["open", order]],
+		["claim.ts", ["ENG-1", "--order", order]],
+		[
+			"order.ts",
+			["set", order, "ENG-1", "--head", "abc1234", "--review", "P0/P1=0"],
+		],
+		["order.ts", ["review", order, "ENG-1"]],
+		["order.ts", ["seal", order, "--gated-head", "abc1234"]],
+		["order.ts", ["open", other]],
+		["claim.ts", ["ENG-2", "--order", other]],
+		["order.ts", ["review", other, "ENG-2"]],
+	];
+	for (const [script, args] of steps) {
+		const result = await runLocal(ws, script, args);
+		expect(result.exitCode, `${script}: ${result.stderr}`).toBe(0);
+	}
+	return {
+		ws,
+		order,
+		other,
+		orderFile: path.join(ws.dir, "orders", "app", "2026-11-12-a.toon"),
+		otherFile: path.join(ws.dir, "orders", "app", "2026-11-12-b.toon"),
+		issueStatus: (id: string) =>
+			readToonFile<{ state: string }>(
+				path.join(ws.dir, "local", "issues", `${id}.toon`),
+			).state,
+		ticketsOf: (file: string) =>
+			readToonFile<{ tickets: { id: string }[] }>(file).tickets.map(
+				(t) => t.id,
+			),
+		sourceType: () =>
+			readToonFile<{ source: { type: string } }>(
+				path.join(ws.dir, "config.toon"),
+			).source.type,
+	};
 }
 
 /**
@@ -607,49 +687,19 @@ describe("ttt migrate --to linear", () => {
 	}, 90_000);
 
 	test("a migration that stopped between the work orders and config.toon blocks every write until its rerun finishes it (A-F018)", async () => {
-		// Local ENG-1 (sealed in one order) and ENG-2 (in review in another)
-		// become Linear ENG-2 and ENG-3
-		const ws = await makeLocalWorkspace(["--team", "ENG"]);
-		writeFileSync(ws.statePath, JSON.stringify({ issues: {}, nextNumber: 2 }));
-		const order = "app/2026-11-12-a";
-		const other = "app/2026-11-12-b";
-		const steps: [string, string[]][] = [
-			["create.ts", ["-t", "One", "-a", "alice"]],
-			["create.ts", ["-t", "Two", "-a", "alice"]],
-			["order.ts", ["open", order]],
-			["claim.ts", ["ENG-1", "--order", order]],
-			[
-				"order.ts",
-				["set", order, "ENG-1", "--head", "abc1234", "--review", "P0/P1=0"],
-			],
-			["order.ts", ["review", order, "ENG-1"]],
-			["order.ts", ["seal", order, "--gated-head", "abc1234"]],
-			["order.ts", ["open", other]],
-			["claim.ts", ["ENG-2", "--order", other]],
-			["order.ts", ["review", other, "ENG-2"]],
-		];
-		for (const [script, args] of steps) {
-			const result = await runLocal(ws, script, args);
-			expect(result.exitCode, `${script}: ${result.stderr}`).toBe(0);
-		}
-		const issueStatus = (id: string) =>
-			readToonFile<{ state: string }>(
-				path.join(ws.dir, "local", "issues", `${id}.toon`),
-			).state;
+		const {
+			ws,
+			order,
+			orderFile,
+			otherFile,
+			issueStatus,
+			ticketsOf,
+			sourceType,
+		} = await ordersBoard();
 		expect([issueStatus("ENG-1"), issueStatus("ENG-2")]).toEqual([
 			"In Review",
 			"In Review",
 		]);
-		const orderFile = path.join(ws.dir, "orders", "app", "2026-11-12-a.toon");
-		const otherFile = path.join(ws.dir, "orders", "app", "2026-11-12-b.toon");
-		const ticketsOf = (file: string) =>
-			readToonFile<{ tickets: { id: string }[] }>(file).tickets.map(
-				(t) => t.id,
-			);
-		const sourceType = () =>
-			readToonFile<{ source: { type: string } }>(
-				path.join(ws.dir, "config.toon"),
-			).source.type;
 
 		// The run dies after the work orders took the Linear ids, before
 		// config.toon names Linear
@@ -663,20 +713,7 @@ describe("ttt migrate --to linear", () => {
 		]);
 		expect(sourceType()).toBe("local");
 
-		const files = () => {
-			const list = (dir: string): string[] =>
-				readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
-					e.isDirectory()
-						? list(path.join(dir, e.name))
-						: [path.join(dir, e.name)],
-				);
-			return Object.fromEntries(
-				list(ws.dir).map((f) => [
-					path.relative(ws.dir, f),
-					readFileSync(f, "utf8"),
-				]),
-			);
-		};
+		const files = () => filesUnder(ws.dir);
 		const before = files();
 		// order close would complete the board's own ENG-2 by the renamed id
 		const close = await runLocal(ws, "order.ts", [
@@ -763,6 +800,152 @@ describe("ttt migrate --to linear", () => {
 		expect(mapping.finished_at).toBeDefined();
 		const after = await runLocal(ws, "estimate.ts", ["ENG-1", "2"], linear);
 		expect(after.exitCode, after.stderr).toBe(0);
+	}, 90_000);
+
+	test("a write command already running when migrate starts refuses the migration, and it finishes on the board's ids (A-F018b)", async () => {
+		const b = await ordersBoard();
+		const signal = path.join(b.ws.project, "close-paused");
+		const gate = path.join(b.ws.project, "close-go");
+		// order close has read the local config; it waits before it reads
+		// the order, as a slow close would
+		const closing = ttt(
+			b.ws,
+			["order", "close", b.order, "--merged", "def5678"],
+			{
+				MOCK_PAUSE_BEFORE_READ: "2026-11-12-a.toon",
+				MOCK_PAUSE_SIGNAL: signal,
+				MOCK_PAUSE_GATE: gate,
+			},
+		);
+		await waitFor(() => existsSync(signal));
+		const before = filesUnder(b.ws.dir);
+
+		const refused = await migrate(b.ws, []);
+		expect(refused.exitCode, refused.stdout).toBe(1);
+		expect(refused.stdout + refused.stderr).toContain("ttt order close");
+		expect(refused.requests).toEqual([]);
+		expect(filesUnder(b.ws.dir)).toEqual(before);
+
+		writeFileSync(gate, "");
+		const closed = await closing;
+		expect(closed.exitCode, closed.stdout + closed.stderr).toBe(0);
+		expect([b.issueStatus("ENG-1"), b.issueStatus("ENG-2")]).toEqual([
+			"Done",
+			"In Review",
+		]);
+		expect(readdirSync(path.join(b.ws.dir, "leases"))).toEqual([]);
+
+		// With the close finished, the migration runs
+		const after = await migrate(b.ws, []);
+		expect(after.exitCode, after.stderr).toBe(0);
+		expect(b.sourceType()).toBe("linear");
+	}, 120_000);
+
+	test("a lease of a running command refuses the migration and changes nothing; one whose process is gone is ignored", async () => {
+		const ws = await makeLocalWorkspace();
+		const created = await runLocal(ws, "create.ts", ["-t", "One"]);
+		expect(created.exitCode, created.stderr).toBe(0);
+		const leases = path.join(ws.dir, "leases");
+		mkdirSync(leases);
+		const lease = (pid: number) => {
+			const file = path.join(leases, `${pid}.test.toon`);
+			writeFileSync(
+				file,
+				encode({
+					pid,
+					host: hostname(),
+					command: "claim MP-1",
+					started_at: new Date().toISOString(),
+				}),
+			);
+			return file;
+		};
+		// This test's own process: alive
+		const live = lease(process.pid);
+		const before = filesUnder(ws.dir);
+		const refused = await migrate(ws, []);
+		expect(refused.exitCode, refused.stdout).toBe(1);
+		expect(refused.stdout + refused.stderr).toContain("ttt claim MP-1");
+		expect(refused.requests).toEqual([]);
+		expect(filesUnder(ws.dir)).toEqual(before);
+
+		rmSync(live);
+		const stale = lease(spawnSync("true").pid as number);
+		const run = await migrate(ws, []);
+		expect(run.exitCode, run.stderr).toBe(0);
+		expect(existsSync(stale)).toBe(false);
+		expect(
+			readToonFile<{ source: { type: string } }>(
+				path.join(ws.dir, "config.toon"),
+			).source.type,
+		).toBe("linear");
+	}, 90_000);
+
+	test("init refuses while a migration is unfinished; the rerun renames the work orders the crash left (A-F019)", async () => {
+		const b = await ordersBoard();
+		// The run dies once cycle.toon moved, before any work order is renamed
+		const crashed = await migrate(b.ws, [], {
+			MOCK_CRASH_AFTER_WRITE: "cycle.toon",
+		});
+		expect(crashed.exitCode).toBe(137);
+		// The crash left cycle.toon's lock, stale after 30 s: gone sooner here
+		rmSync(path.join(b.ws.dir, "cycle.toon.lock"));
+		expect([b.ticketsOf(b.orderFile), b.ticketsOf(b.otherFile)]).toEqual([
+			["ENG-1"],
+			["ENG-2"],
+		]);
+		const before = filesUnder(b.ws.dir);
+		const linear = { LINEAR_API_KEY: "test-key" };
+		const init = ["init", "--source", "linear", "--force", "-y"];
+		const refused = await ttt(b.ws, init, linear);
+		expect(refused.exitCode, refused.stdout).not.toBe(0);
+		expect(refused.stdout + refused.stderr).toContain(
+			"ttt migrate --to linear",
+		);
+		// The init script run on its own refuses at its config write
+		const direct = await runLocal(b.ws, "init.ts", init.slice(1), linear);
+		expect(direct.exitCode, direct.stdout).not.toBe(0);
+		expect(filesUnder(b.ws.dir)).toEqual(before);
+		expect(b.sourceType()).toBe("local");
+
+		const rerun = await migrate(b.ws, []);
+		expect(rerun.exitCode, rerun.stderr).toBe(0);
+		expect(rerun.requests.filter((r) => MUTATIONS.test(r.name))).toEqual([]);
+		expect([b.ticketsOf(b.orderFile), b.ticketsOf(b.otherFile)]).toEqual([
+			["ENG-2"],
+			["ENG-3"],
+		]);
+		expect(b.sourceType()).toBe("linear");
+		expect(existsSync(path.join(b.ws.dir, "migration.toon"))).toBe(false);
+	}, 120_000);
+
+	test("a rerun keeps current_user as the run mapped it, though local.toon switched before the crash (A-F020)", async () => {
+		const ws = await makeLocalWorkspace();
+		const created = await runLocal(ws, "create.ts", ["-t", "One"]);
+		expect(created.exitCode, created.stderr).toBe(0);
+		// The board knows Alice as `lead`; Linear knows her as alice
+		const configPath = path.join(ws.dir, "config.toon");
+		const localPath = path.join(ws.dir, "local.toon");
+		const config = readToonFile<{ users: Record<string, unknown> }>(configPath);
+		config.users = { lead: config.users.alice };
+		writeFileSync(configPath, encode(config));
+		const local = readToonFile(localPath);
+		writeFileSync(localPath, encode({ ...local, current_user: "lead" }));
+
+		const crashed = await migrate(ws, [], {
+			MOCK_CRASH_BEFORE_WRITE: "config.toon",
+		});
+		expect(crashed.exitCode).toBe(137);
+		const currentUser = () =>
+			readToonFile<{ current_user: unknown }>(localPath).current_user;
+		expect(currentUser()).toBe("alice");
+
+		const rerun = await migrate(ws, []);
+		expect(rerun.exitCode, rerun.stderr).toBe(0);
+		expect(currentUser()).toBe("alice");
+		expect(
+			readToonFile<{ source: { type: string } }>(configPath).source.type,
+		).toBe("linear");
 	}, 90_000);
 
 	test("an order still working a ticket that is not on the board refuses the migration", async () => {

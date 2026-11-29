@@ -1,21 +1,27 @@
 /**
- * The marker of a migration whose switch has begun: `.ttt/migration.toon`.
+ * The marker of a running or unfinished migration: `.ttt/migration.toon`.
  *
- * `ttt migrate` writes it before the first of its cycle.toon, work-order,
- * and config.toon writes, and removes it only after config.toon names the
- * new source. While it exists, those files may name one ticket by two ids
- * (work orders already holding Linear ids while config.toon still names
- * the local board), so every write of cached tickets, work orders, or the
- * local board refuses (A-F018): `refuseDuringMigration` is called by the
- * one write each of them has (updateCycleData, writeOrderFile, the local
- * board's writers). Reading still works. A rerun of `ttt migrate` finishes
- * the switch from the marker and removes it.
+ * `ttt migrate` writes it first, before it reads or writes anything else,
+ * then refuses while any command holds a lease (lib/command-lease.ts); it
+ * removes it only after the switch is verified. While it exists, every
+ * command that writes refuses at its entry (lib/command-entry.ts), so none
+ * spans the migration; the one write each store has (updateCycleData,
+ * writeOrderFile, the local board's writers) checks it too, as a backstop.
+ * Reading still works.
  *
- * Imports nothing from utils.ts, so the stores utils.ts reads can use it.
+ * Once the run has its switch planned, the marker records the plan: the
+ * moves, the order note, and the config.toon and local.toon to write. The
+ * switch runs from the plan as the marker holds it, and a rerun finishes it
+ * the same way, never from config.toon, which a crash may have left half
+ * switched (A-F019, A-F020).
+ *
+ * Imports nothing from utils.ts at run time, so the stores utils.ts reads
+ * can use it.
  */
 import fs from "node:fs/promises";
 import path from "node:path";
 import { decode, encode } from "@toon-format/toon";
+import type { Config, LocalConfig } from "../utils.js";
 import { writeFileAtomic } from "./atomic-file.js";
 import { getPaths } from "./paths.js";
 
@@ -28,20 +34,41 @@ export interface MigrationMove {
 	identifier: string;
 }
 
-export interface MigrationMarker {
-	to: "linear";
+/** The switch to the new source, planned before its first write. */
+export interface SwitchPlan {
 	/** Linear team key */
 	team: string;
 	/** The migration's started_at (its journal's), which names its order notes */
 	started_at: string;
-	/** When the switch began */
-	marked_at: string;
-	/** The planned moves, local id to Linear issue */
+	/** When the switch was planned */
+	planned_at: string;
+	/** The moves, local id to Linear issue */
 	tickets: MigrationMove[];
+	/** Board status name to Linear state name, for the cached tickets */
+	statuses: { local: string; linear: string }[];
+	/** cycle.toon's cycle name after the switch */
+	cycle_name: string;
+	/** Who the work orders' notes of the switch name */
+	by: string;
+	/** config.toon after the switch */
+	config: Config;
+	/** local.toon after the switch, current_user mapped already */
+	local: LocalConfig;
+	/** No Linear user matched current_user: local.toon tracks all users */
+	no_current_user?: boolean;
 }
 
-export function markerPath(): string {
-	return path.join(getPaths().baseDir, "migration.toon");
+export interface MigrationMarker {
+	to: "linear";
+	/** When the run began */
+	marked_at: string;
+	/** Absent until the run has planned its switch */
+	switch?: SwitchPlan;
+}
+
+/** The marker of the `.ttt` at `baseDir` (default: the one commands use). */
+export function markerPath(baseDir = getPaths().baseDir): string {
+	return path.join(baseDir, "migration.toon");
 }
 
 /** A write refused while a migration's switch is unfinished. */
@@ -77,7 +104,7 @@ export async function readMarker(): Promise<MigrationMarker | undefined> {
 }
 
 export async function writeMarker(marker: MigrationMarker): Promise<void> {
-	await writeFileAtomic(markerPath(), encode(marker));
+	await writeFileAtomic(markerPath(), encode(marker), { newFileMode: 0o600 });
 }
 
 export async function removeMarker(): Promise<void> {
@@ -85,17 +112,23 @@ export async function removeMarker(): Promise<void> {
 }
 
 /**
- * Throws, before anything is written, while a migration's switch is
- * unfinished, unless this process runs that migration.
+ * Throws, before anything is written, while a migration of the `.ttt` at
+ * `baseDir` runs or is unfinished, unless this process runs that migration.
  */
-export async function refuseDuringMigration(): Promise<void> {
+export async function refuseDuringMigration(
+	baseDir = getPaths().baseDir,
+): Promise<void> {
 	if (migrating) return;
+	const marker = markerPath(baseDir);
 	try {
-		await fs.access(markerPath());
+		await fs.access(marker);
 	} catch {
 		return;
 	}
-	throw new MigrationInProgressError(
-		`A migration to Linear has not finished switching (${markerPath()}): until it does, work orders, cycle.toon, and the local board may name one ticket by two ids, so nothing is written. Run 'ttt migrate --to linear' to finish it.`,
-	);
+	throw new MigrationInProgressError(migrationInProgressMessage(marker));
+}
+
+/** Why a write refuses while `marker` exists, and what to do. */
+export function migrationInProgressMessage(marker: string): string {
+	return `A migration to Linear is running or did not finish (${marker}): until it finishes, work orders, cycle.toon, and the local board may name one ticket by two ids, so nothing is written. If no 'ttt migrate' runs, run 'ttt migrate --to linear' to finish it.`;
 }

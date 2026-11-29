@@ -8,6 +8,11 @@
  * looks the id up instead of creating a duplicate. The config switches to
  * Linear only after every step succeeded.
  *
+ * A run writes its marker (lib/migration-marker.ts) before it reads
+ * anything, then refuses while a command that writes holds a lease
+ * (lib/command-lease.ts): from then on no such command starts, so none
+ * reads the board's ids before the switch and writes after it.
+ *
  *   .ttt/local/migration-linear.toon   mapping and progress
  *
  * The steps live beside this file: mapping.ts (the mapping file and
@@ -17,17 +22,21 @@
 import fs from "node:fs/promises";
 import type { LinearClient } from "@linear/sdk";
 import type { Config, LocalConfig } from "../../utils.js";
+import { getSourceType } from "../../utils.js";
 import { sourceCapabilities } from "../adapters/registry.js";
+import { describeLease, leasesDir, liveLeases } from "../command-lease.js";
 import { withProcessLock } from "../file-lock.js";
 import { listIssues, localBoardDir, readBoard } from "../local/store.js";
 import type { LocalBoard, LocalIssue } from "../local/types.js";
 import {
 	asMigration,
-	type MigrationMarker,
 	markerPath,
 	readMarker,
 	removeMarker,
+	type SwitchPlan,
+	writeMarker,
 } from "../migration-marker.js";
+import { getPaths } from "../paths.js";
 import {
 	type IssueEntry,
 	lockPath,
@@ -46,7 +55,7 @@ import {
 	type MigrationRun,
 } from "./phases.js";
 import { extendMapping, printPlan } from "./plan.js";
-import { switchToLinear } from "./switch.js";
+import { applySwitch, planSwitch, SwitchRefusedError } from "./switch.js";
 import { allowedEstimates, loadTarget, mapStates, mapUsers } from "./target.js";
 
 export {
@@ -57,10 +66,14 @@ export {
 	mappingPath,
 };
 
-export interface MigrateOptions {
+/** What a run reads once it may: the config, and a Linear connection. */
+export interface MigrateSources {
 	client: LinearClient;
 	config: Config;
 	localConfig: LocalConfig;
+}
+
+export interface MigrateRequest {
 	/** Linear team key, name, or id */
 	team?: string;
 	dryRun: boolean;
@@ -68,24 +81,34 @@ export interface MigrateOptions {
 	configPath: string;
 	localPath: string;
 	cyclePath: string;
+	/**
+	 * Read config.toon and local.toon and connect to Linear. Called only
+	 * once the run's marker keeps writing commands out; a resume of a
+	 * planned switch needs neither.
+	 */
+	open: () => Promise<MigrateSources>;
 }
+
+export type MigrateOptions = Omit<MigrateRequest, "open"> & MigrateSources;
 
 /**
  * A real run holds `.ttt/local/migration.lock` throughout: two runs that
  * both found no mapping would each create the whole board under their own
- * ids. It runs as the migration, whose writes the switch's marker lets
- * pass, and resumes the switch an earlier run left unfinished. A dry run
- * only reads.
+ * ids. Before it reads anything it writes its marker, then refuses while a
+ * writing command runs; it removes the marker when it fails before its
+ * switch is planned, or once the switch checks out. It runs as the
+ * migration, whose writes the marker lets pass, and finishes the switch an
+ * earlier run planned. A dry run only reads.
  */
-export async function migrateToLinear(options: MigrateOptions): Promise<void> {
-	if (options.dryRun) {
+export async function migrateToLinear(request: MigrateRequest): Promise<void> {
+	if (request.dryRun) {
 		if (await readMarker()) {
-			options.log(
-				`An earlier run stopped while switching to Linear (${markerPath()}); 'ttt migrate --to linear' finishes it.`,
+			request.log(
+				`A migration to Linear is running or did not finish (${markerPath()}); if none runs, 'ttt migrate --to linear' finishes it.`,
 			);
 			return;
 		}
-		return runMigration(options);
+		return runMigration(await openBoard(request));
 	}
 	await fs.mkdir(localBoardDir(), { recursive: true });
 	return withProcessLock(
@@ -94,22 +117,62 @@ export async function migrateToLinear(options: MigrateOptions): Promise<void> {
 			new MigrateBusyError(
 				`Another ttt migrate is running (${lockPath()}: ${holder}). Wait for it to finish; if no migrate runs on this machine, remove the file.`,
 			),
-		() =>
-			asMigration(async () => {
-				const marker = await readMarker();
-				return marker ? resumeSwitch(options, marker) : runMigration(options);
-			}),
+		() => asMigration(() => runMarked(request)),
 	);
 }
 
+async function runMarked(request: MigrateRequest): Promise<void> {
+	// The marker before anything is read: a writing command that starts
+	// from here refuses, and one already running holds a lease, seen below
+	const earlier = await readMarker();
+	if (!earlier) {
+		await writeMarker({ to: "linear", marked_at: new Date().toISOString() });
+	}
+	const plan = earlier?.switch;
+	const running = liveLeases(getPaths().baseDir);
+	if (running.length > 0) {
+		if (!plan) await removeMarker();
+		throw new MigrateBusyError(
+			`Commands that write are running: ${running.map(describeLease).join("; ")}. Rerun 'ttt migrate --to linear' once they finish (a lease whose command is gone is ignored; one from another machine stays in ${leasesDir(getPaths().baseDir)} until removed). ${
+				plan
+					? "The switch an earlier run began stays unfinished, so commands still refuse to write."
+					: "Nothing was written."
+			}`,
+		);
+	}
+	if (plan) return resumeSwitch(request, plan);
+	try {
+		await runMigration(await openBoard(request));
+	} catch (error) {
+		// Its switch unplanned, or refused before its first write: nothing
+		// of the switch was written, so writing commands may run again
+		if (!(await readMarker())?.switch || error instanceof SwitchRefusedError) {
+			await removeMarker();
+		}
+		throw error;
+	}
+}
+
+/** The run's sources; the workspace must still be on the local board. */
+async function openBoard(request: MigrateRequest): Promise<MigrateOptions> {
+	const { open, ...rest } = request;
+	const sources = await open();
+	if (!sourceCapabilities(sources.config).localBoard) {
+		throw new MigrateError(
+			`This workspace's source is ${getSourceType(sources.config)}; migrate moves a local board. (A finished migration leaves ${mappingPath()}.)`,
+		);
+	}
+	return { ...rest, ...sources };
+}
+
 /**
- * Finish the switch an earlier run began: from its marker, with no plan and
- * no create (every issue it moves exists in Linear). When config.toon
- * already names Linear, only the marker is left to remove.
+ * Finish the switch an earlier run planned, from the plan its marker holds:
+ * no create, no Linear request, and nothing read from config.toon, which
+ * the crash may have left either way.
  */
 async function resumeSwitch(
-	options: MigrateOptions,
-	marker: MigrationMarker,
+	request: MigrateRequest,
+	plan: SwitchPlan,
 ): Promise<void> {
 	const mapping = await readMapping();
 	if (!mapping) {
@@ -117,28 +180,10 @@ async function resumeSwitch(
 			`${markerPath()} records a switch to Linear, but ${mappingPath()} is gone. Restore it from a backup to finish the migration.`,
 		);
 	}
-	options.log(
-		`Finishing the switch to Linear team ${marker.team} that an earlier run began at ${marker.marked_at}.`,
+	request.log(
+		`Finishing the switch to Linear team ${plan.team} that an earlier run planned at ${plan.planned_at}.`,
 	);
-	if (sourceCapabilities(options.config).localBoard) {
-		const board = await readBoard();
-		const target = await loadTarget(
-			options.client,
-			options.team,
-			mapping.target.team_id,
-		);
-		const states = mapStates(board.statuses, target);
-		const users = mapUsers(options.config, target);
-		await switchToLinear(
-			options,
-			target,
-			states,
-			users.map,
-			mapping,
-			board,
-			marker,
-		);
-	}
+	await applySwitch(plan, request, false);
 	await finishSwitch(mapping);
 }
 
@@ -233,6 +278,25 @@ async function runMigration(options: MigrateOptions): Promise<void> {
 		);
 	}
 
-	await switchToLinear(options, target, states, users.map, mapping, board);
+	// The plan into the marker before the switch's first write; the switch
+	// then runs from the marker as it holds it, as a rerun would
+	const plan = await planSwitch(
+		options,
+		target,
+		states,
+		users.map,
+		mapping,
+		board,
+	);
+	const marker = await readMarker();
+	if (!marker) {
+		throw new MigrateError(`${markerPath()} is gone; rerun to migrate.`);
+	}
+	await writeMarker({ ...marker, switch: plan });
+	const stored = (await readMarker())?.switch;
+	if (!stored) {
+		throw new MigrateError(`${markerPath()} lost its plan; rerun to migrate.`);
+	}
+	await applySwitch(stored, options, true);
 	await finishSwitch(mapping);
 }
