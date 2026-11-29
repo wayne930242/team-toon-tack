@@ -21,6 +21,8 @@ export interface GitHubWorkspaceOptions {
 	labels?: { in_progress?: string; in_review?: string };
 	/** Ids (SKALD-n) that also sit in cycle.toon; default none */
 	localIds?: string[];
+	/** cycle.toon's status and localStatus of some of `localIds` */
+	cached?: Record<string, { status?: string; localStatus?: string }>;
 	/** The logged-in login; default wayne930242 */
 	login?: string;
 	/** Extra state: assignable users, repo labels */
@@ -62,6 +64,12 @@ export function makeGitHubWorkspace(
 					},
 				},
 				teams: { skald: { id: GITHUB_REPO, name: "skald" } },
+				labels: Object.fromEntries(
+					(state.labels ?? []).map((name, i) => [
+						name.toLowerCase().replace(/[^a-z0-9]/g, "_"),
+						{ id: String(500 + i), name, color: "#ededed" },
+					]),
+				),
 				users: {
 					[login]: { id: "1", login, email: "", displayName: login },
 				},
@@ -89,8 +97,8 @@ export function makeGitHubWorkspace(
 					sourceId: id.split("-")[1],
 					sourceType: "github",
 					title: `Cached ${id}`,
-					status: "Open",
-					localStatus: "pending",
+					status: options.cached?.[id]?.status ?? "Open",
+					localStatus: options.cached?.[id]?.localStatus ?? "pending",
 					priority: 0,
 					labels: [],
 				})),
@@ -118,6 +126,11 @@ export function editForge(
 	const state = JSON.parse(readFileSync(workspace.statePath, "utf8"));
 	edit(state);
 	writeFileSync(workspace.statePath, JSON.stringify(state));
+}
+
+/** The forge mock's state, as GitHub has it now. */
+export function readForge(workspace: LinearWorkspace): ForgeState {
+	return JSON.parse(readFileSync(workspace.statePath, "utf8")) as ForgeState;
 }
 
 /** The raw cycle.toon text. */

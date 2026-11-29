@@ -5,7 +5,7 @@
  */
 
 import { OrderError } from "./lib/order/types.js";
-import { refuseReadOnlySource } from "./lib/source-writes.js";
+import { refuseWithout } from "./lib/source-writes.js";
 import {
 	cmdList,
 	cmdOpen,
@@ -39,8 +39,11 @@ const COMMANDS: Record<string, (args: string[]) => Promise<void>> = {
 	close: cmdClose,
 };
 
-/** Order steps that move tickets at the source. */
-const WRITES_SOURCE = new Set(["review", "rework", "return", "close"]);
+/** Order steps that need a status the source may lack. */
+const NEEDS: Record<string, "reviews" | "claims"> = {
+	review: "reviews",
+	rework: "claims",
+};
 
 async function order() {
 	const [command, ...args] = process.argv.slice(2);
@@ -65,9 +68,8 @@ async function order() {
 			`Unknown order command: ${command}. Run 'ttt order --help' for usage.`,
 		);
 	}
-	if (WRITES_SOURCE.has(command)) {
-		refuseReadOnlySource(await loadConfig(), `ttt order ${command}`);
-	}
+	const need = NEEDS[command];
+	if (need) refuseWithout(await loadConfig(), need, `ttt order ${command}`);
 	await run(args);
 }
 

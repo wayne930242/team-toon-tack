@@ -7,7 +7,7 @@ import type {
 	UpdateIssueFields,
 } from "./lib/adapters/types.js";
 import { recordSourceRead } from "./lib/cycle-cache.js";
-import { refuseReadOnlySource } from "./lib/source-writes.js";
+import { refuseWithout } from "./lib/source-writes.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
 	findTaskByIssueId,
@@ -179,7 +179,9 @@ Examples:
 
 	const parsed = parseArgs(args);
 	const config = await loadConfig();
-	refuseReadOnlySource(config, "ttt edit");
+	if (parsed.priority !== undefined) {
+		refuseWithout(config, "priorities", "ttt edit --priority");
+	}
 	if (parsed.issueId !== undefined) {
 		parsed.issueId = resolveTicketInput(config, parsed.issueId);
 	}
@@ -339,6 +341,13 @@ Examples:
 	const adapter = createAdapter(config);
 	if (fields.estimate !== undefined && !adapter.supportsEstimate) {
 		console.error(`${getSourceName(config)} has no estimate field.`);
+		process.exit(1);
+	}
+	// Refused before the fields are written, so no edit half-lands
+	if (parsed.relations.length > 0 && !adapter.addRelation) {
+		console.error(
+			`Relations are not supported by this source (${adapter.type}). Nothing changed.`,
+		);
 		process.exit(1);
 	}
 	if (hasChanges) {

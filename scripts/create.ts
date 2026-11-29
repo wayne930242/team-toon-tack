@@ -9,7 +9,7 @@ import type {
 	TaskSourceAdapter,
 } from "./lib/adapters/types.js";
 import { recordSourceRead } from "./lib/cycle-cache.js";
-import { refuseReadOnlySource } from "./lib/source-writes.js";
+import { refuseWithout } from "./lib/source-writes.js";
 import {
 	type Config,
 	getSourceName,
@@ -231,13 +231,13 @@ export async function create(args = process.argv.slice(2)) {
 	if (args.includes("--help") || args.includes("-h")) {
 		console.log(`Usage: ttt create [options]
 
-Create a new issue in Linear/Trello/the local board and add it to local
-cycle data.
+Create a new issue in Linear, Trello, GitHub, or the local board and add it
+to local cycle data.
 
 Options:
   -t, --title <text>       Issue title (required)
   -d, --description <text> Description
-  -a, --assignee <key>     Assignee user key from config
+  -a, --assignee <key>     Assignee user key from config (GitHub: the login)
   -p, --priority <0-4>     Priority (0=none, 1=urgent, 2=high, 3=medium, 4=low)
   -l, --label <names>      Label names (comma-separated)
   -s, --status <name>      Initial status name
@@ -254,7 +254,9 @@ Examples:
 
 	const parsed = parseArgs(args);
 	const config = await loadConfig();
-	refuseReadOnlySource(config, "ttt create");
+	if (parsed.priority !== undefined) {
+		refuseWithout(config, "priorities", "ttt create --priority");
+	}
 	const localConfig = await loadLocalConfig();
 	const teamId = getTeamId(config, localConfig.team);
 	const sourceType = getSourceType(config);
@@ -310,7 +312,7 @@ Examples:
 			assigneeKey = picked || undefined;
 		}
 
-		if (priority === undefined) {
+		if (priority === undefined && capabilities.priorities) {
 			priority = await select({
 				message: "Priority:",
 				choices: [

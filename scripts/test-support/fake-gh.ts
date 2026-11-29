@@ -8,10 +8,14 @@ import { answerFromFile } from "./forge-mock.js";
 
 const STATUS_TEXT: Record<number, string> = {
 	200: "OK",
+	201: "Created",
+	204: "No Content",
 	401: "Unauthorized",
 	403: "Forbidden",
 	404: "Not Found",
+	405: "Method Not Allowed",
 	410: "Gone",
+	422: "Unprocessable Entity",
 	429: "Too Many Requests",
 	500: "Internal Server Error",
 	502: "Bad Gateway",

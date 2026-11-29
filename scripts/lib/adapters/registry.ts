@@ -15,7 +15,7 @@ import {
 	parseForgeTicket,
 } from "./forge/ticket-ref.js";
 import { GhCliTransport } from "./forge/transport.js";
-import { GITHUB_READ_ONLY, GitHubAdapter } from "./github-adapter.js";
+import { GitHubAdapter } from "./github-adapter.js";
 import { LinearAdapter } from "./linear-adapter.js";
 import { LocalAdapter } from "./local-adapter.js";
 import { TrelloAdapter } from "./trello-adapter.js";
@@ -106,7 +106,22 @@ export interface SourceEntry {
 	 * refuses, before it reads or writes anything
 	 */
 	readOnly?: string;
+	/**
+	 * Why a capability the config can switch on is off, naming the config
+	 * key that turns it on. Commands that need it refuse with this before
+	 * they read or write the source
+	 */
+	missingCapability?: (
+		capability: CapabilityNeed,
+		config: Config,
+	) => string | undefined;
 }
+
+/** The capabilities a command may need and refuse without. */
+export type CapabilityNeed = "claims" | "reviews" | "cancels" | "priorities";
+
+/** GitHub claims wait for the claim protocol (forge/claim.ts). */
+const GITHUB_CLAIMS_PENDING = "GitHub claims arrive with the claim protocol";
 
 /** Every source today matches owners by email. */
 const byEmail = (user: UserConfig): string | undefined =>
@@ -263,9 +278,9 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 		type: "github",
 		name: "GitHub",
 		menu: {
-			label: "GitHub (read-only preview)",
+			label: "GitHub",
 			description:
-				"Issues of one repository; writes arrive in the next release",
+				"Issues of one repository; statuses from existing labels you map",
 		},
 		singleIssueId: FORGE_TICKET_INPUT,
 		parseTicketInput: (input, config) =>
@@ -274,7 +289,7 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 			const labels = config.source?.github?.labels ?? {};
 			return {
 				cycles: false,
-				parents: false,
+				parents: true,
 				creatorFilter: false,
 				completionModes: false,
 				fullReadBack: false,
@@ -296,12 +311,29 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 				repo,
 				config.source?.github?.labels ?? {},
 				new GhCliTransport(repo.host),
+				config.users,
 			);
+		},
+		missingCapability: (capability, config) => {
+			const labels = Object.values(config.labels ?? {})
+				.map((label) => `"${label.name}"`)
+				.join(", ");
+			const among = labels ? ` (the repo's labels: ${labels})` : "";
+			switch (capability) {
+				case "claims":
+					return `no label stands for In Progress on GitHub. Set source.github.labels.in_progress and status_transitions.in_progress in config.toon to an existing label${among}, or rerun 'ttt init --source github --in-progress-label <name>'. ttt never creates labels`;
+				case "reviews":
+					return `no label stands for In Review on GitHub. Set source.github.labels.in_review and status_transitions.testing in config.toon to an existing label${among}, or rerun 'ttt init --source github --in-review-label <name>'. ttt never creates labels`;
+				case "priorities":
+					return "GitHub issues have no priority field";
+				default:
+					return undefined;
+			}
 		},
 		loadInit: async () => (await import("../init/github-init.js")).initGitHub,
 		loadSync: async () => (await import("../sync/github.js")).syncGitHub,
 		ownerIdentity: byLogin,
-		readOnly: GITHUB_READ_ONLY,
+		readOnly: GITHUB_CLAIMS_PENDING,
 	},
 };
 

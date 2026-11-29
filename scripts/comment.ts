@@ -2,7 +2,6 @@
 
 import { createAdapter } from "./lib/adapters/index.js";
 import { assigneeFields } from "./lib/remote-task.js";
-import { refuseReadOnlySource } from "./lib/source-writes.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
 	type Config,
@@ -62,7 +61,7 @@ async function comment() {
 	if (args.includes("--help") || args.includes("-h")) {
 		console.log(`Usage: ttt comment [issue-id] -m <message>
 
-Add a comment to a Linear/Trello issue.
+Add a comment to a Linear, Trello, or GitHub issue.
 
 Arguments:
   issue-id              Issue ID (e.g., MP-624). If omitted, uses current in-progress task.
@@ -84,7 +83,6 @@ Examples:
 	}
 
 	const config = await loadConfig();
-	refuseReadOnlySource(config, "ttt comment");
 	const argTicket =
 		argIssueId === undefined
 			? undefined

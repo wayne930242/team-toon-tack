@@ -10,7 +10,7 @@ import {
 } from "./lib/local-status.js";
 import { assigneeFields } from "./lib/remote-task.js";
 import { resolveSourceTarget, writeSourceStatus } from "./lib/source-status.js";
-import { refuseReadOnlySource } from "./lib/source-writes.js";
+import { refuseWithout } from "./lib/source-writes.js";
 import {
 	getFirstTodoStatus,
 	getStatusTransitions,
@@ -102,6 +102,7 @@ Options:
                         -2       Skip two statuses backward
                         pending  Set to pending
                         in-progress  Set to in-progress
+                        in-review    Set to in-review (the testing status)
                         completed    Set to completed
                         blocked      Set to blocked (syncs to Linear if configured)
                         todo     Set Linear to Todo status
@@ -117,7 +118,19 @@ Examples:
 
 	const { issueId: argIssueId, setStatus } = parseArgs(args);
 	const config = await loadConfig();
-	if (setStatus) refuseReadOnlySource(config, "ttt status --set");
+	// A status the source has no label or state for is refused before the
+	// source is read; a step (+1, -1) is checked once its target is known
+	const needs = (target: string | undefined) =>
+		target === "in-progress" || target === "in_progress"
+			? "claims"
+			: target === "in-review" || target === "testing"
+				? "reviews"
+				: undefined;
+	const refuseUnreachable = (target: string | undefined) => {
+		const need = needs(target);
+		if (need) refuseWithout(config, need, `ttt status --set ${setStatus}`);
+	};
+	refuseUnreachable(setStatus);
 	const localConfig = await loadLocalConfig();
 	const data = await loadCycleData();
 
@@ -178,8 +191,11 @@ Examples:
 		// Parse status change
 		if (steps !== 0) {
 			newLocalStatus = stepLocalStatus(task.localStatus, steps);
+			refuseUnreachable(newLocalStatus);
 		} else if (
-			["pending", "in-progress", "completed", "blocked"].includes(setStatus)
+			["pending", "in-progress", "in-review", "completed", "blocked"].includes(
+				setStatus,
+			)
 		) {
 			newLocalStatus = setStatus as Task["localStatus"];
 		} else if (["todo", "in_progress", "done", "testing"].includes(setStatus)) {

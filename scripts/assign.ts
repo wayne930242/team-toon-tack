@@ -4,7 +4,6 @@ import { select } from "@inquirer/prompts";
 import { createAdapter } from "./lib/adapters/index.js";
 import { writeTickets } from "./lib/cycle-cache.js";
 import { assigneeFields } from "./lib/remote-task.js";
-import { refuseReadOnlySource } from "./lib/source-writes.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
 	type Config,
@@ -103,7 +102,6 @@ Examples:
 
 	const parsed = parseArgs(args);
 	const config = await loadConfig();
-	refuseReadOnlySource(config, "ttt assign");
 	const task = await findTask(
 		parsed.issueId === undefined
 			? undefined

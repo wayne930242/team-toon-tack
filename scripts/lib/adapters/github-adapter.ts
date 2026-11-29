@@ -1,11 +1,11 @@
 /**
  * GitHub issues of one repository, through the REST API (lib/adapters/forge).
- * Reads only in this release: every write answers that GitHub writes arrive
- * in the next one, and the commands refuse before they reach it. Pull
- * requests share the issue numbers: they are filtered out of lists and
- * refused as tickets. Absent is not failed: a 404 on an issue is null,
- * every other failure throws.
+ * Reads are here; writes are in github-writes.ts and the claim in
+ * forge/claim.ts. Pull requests share the issue numbers: they are filtered
+ * out of lists and refused as tickets. Absent is not failed: a 404 on an
+ * issue is null, every other failure throws.
  */
+import type { UserConfig } from "../../utils.js";
 import {
 	type ForgeLabels,
 	forgeStatuses,
@@ -29,6 +29,7 @@ import {
 	type GhUser,
 	labelName,
 } from "./github-types.js";
+import * as writes from "./github-writes.js";
 import type {
 	CreateIssueOptions,
 	GetIssuesOptions,
@@ -44,18 +45,34 @@ import type {
 	UpdateIssueFields,
 } from "./types.js";
 
-/** Why every write is refused in this release. */
-export const GITHUB_READ_ONLY = "GitHub writes arrive in the next release";
-
 export class GitHubAdapter implements TaskSourceAdapter {
 	readonly type = "github" as const;
 	readonly supportsEstimate = false;
+
+	private labelList: Promise<SourceLabel[]> | undefined;
 
 	constructor(
 		private readonly repo: ForgeRepo,
 		private readonly labels: ForgeLabels,
 		private readonly transport: ForgeTransport,
+		private readonly users: Record<string, UserConfig> = {},
 	) {}
+
+	/** What the writes (github-writes.ts) work through. */
+	private get writeContext(): writes.GitHubWriteContext {
+		return {
+			repo: this.repo,
+			labels: this.labels,
+			transport: this.transport,
+			users: this.users,
+			readRaw: (number) => this.readRaw(number),
+			toIssue: (raw) => this.toIssue(raw),
+			repoLabels: () => {
+				this.labelList ??= this.getLabels(this.repo.project);
+				return this.labelList;
+			},
+		};
+	}
 
 	private get base(): string {
 		return `repos/${this.repo.project}`;
@@ -232,37 +249,35 @@ export class GitHubAdapter implements TaskSourceAdapter {
 		return { teams, users, labels, statuses: forgeStatuses(this.labels) };
 	}
 
-	async updateIssueStatus(
-		_sourceId: string,
-		_statusId: string,
+	updateIssueStatus(
+		sourceId: string,
+		statusId: string,
 	): Promise<{ success: boolean; error?: string }> {
-		return { success: false, error: GITHUB_READ_ONLY };
+		return writes.updateIssueStatus(this.writeContext, sourceId, statusId);
 	}
 
-	async addComment(
-		_sourceId: string,
-		_body: string,
+	addComment(
+		sourceId: string,
+		body: string,
 	): Promise<{ success: boolean; error?: string }> {
-		return { success: false, error: GITHUB_READ_ONLY };
+		return writes.addComment(this.writeContext, sourceId, body);
 	}
 
-	async createIssue(
-		_options: CreateIssueOptions,
+	createIssue(
+		options: CreateIssueOptions,
 	): Promise<{ success: boolean; issue?: SourceIssue; error?: string }> {
-		return { success: false, error: GITHUB_READ_ONLY };
+		return writes.createIssue(this.writeContext, options);
 	}
 
-	async updateIssue(
-		_sourceId: string,
-		_fields: UpdateIssueFields,
+	updateIssue(
+		sourceId: string,
+		fields: UpdateIssueFields,
 	): Promise<{ success: boolean; error?: string }> {
-		return { success: false, error: GITHUB_READ_ONLY };
+		return writes.updateIssue(this.writeContext, sourceId, fields);
 	}
 
-	async cancelIssue(
-		_sourceId: string,
-	): Promise<{ success: boolean; error?: string }> {
-		return { success: false, error: GITHUB_READ_ONLY };
+	cancelIssue(sourceId: string): Promise<{ success: boolean; error?: string }> {
+		return writes.cancelIssue(this.writeContext, sourceId);
 	}
 
 	/** The issue number an id names; another repo's id throws. */
@@ -282,6 +297,7 @@ export class GitHubAdapter implements TaskSourceAdapter {
 			this.labels,
 		);
 		const assignees = raw.assignees ?? (raw.assignee ? [raw.assignee] : []);
+		const logins = assigneeLogins(raw);
 		return {
 			id: `${this.repo.key}-${raw.number}`,
 			sourceId: String(raw.number),
@@ -290,7 +306,7 @@ export class GitHubAdapter implements TaskSourceAdapter {
 			status: status.name,
 			statusId: status.id,
 			assigneeId: assignees[0] ? String(assignees[0].id) : undefined,
-			assignees: assigneeLogins(raw),
+			assignees: logins,
 			ref: {
 				provider: "github",
 				host: this.repo.host,

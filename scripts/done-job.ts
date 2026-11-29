@@ -21,7 +21,6 @@ import {
 import { type CommitInfo, getLatestCommit } from "./lib/git.js";
 import { applyLocalStatus } from "./lib/local-status.js";
 import { sourceIssueToTask } from "./lib/remote-task.js";
-import { refuseReadOnlySource } from "./lib/source-writes.js";
 import { getStatusTransitions } from "./lib/status-helpers.js";
 import { fetchIssueDetail, syncSingleIssue } from "./lib/sync/single.js";
 import { resolveTicketInputs } from "./lib/ticket-input.js";
@@ -363,7 +362,6 @@ async function doneJob() {
 	} = parseArgs(args);
 
 	const config = await loadConfig();
-	refuseReadOnlySource(config, "ttt done");
 	const localConfig = await loadLocalConfig();
 	const data = await loadCycleData();
 

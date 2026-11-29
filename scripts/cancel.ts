@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { confirm } from "@inquirer/prompts";
 import { createAdapter } from "./lib/adapters/index.js";
-import { refuseReadOnlySource } from "./lib/source-writes.js";
+import { refuseWithout } from "./lib/source-writes.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
 	findTaskByIssueId,
@@ -17,7 +17,7 @@ async function cancel() {
 	if (args.includes("--help") || args.includes("-h")) {
 		console.log(`Usage: ttt cancel <issue-id> [--yes]
 
-Cancel an issue (moves to Cancelled status in Linear).
+Cancel an issue (Linear: the Cancelled status; GitHub: closed as not planned).
 
 Arguments:
   issue-id    Issue ID (e.g., MP-123)
@@ -40,7 +40,7 @@ Examples:
 	}
 
 	const config = await loadConfig();
-	refuseReadOnlySource(config, "ttt cancel");
+	refuseWithout(config, "cancels", "ttt cancel");
 	const issueId = resolveTicketInput(config, issueArg);
 	const cycleData = await loadCycleData();
 

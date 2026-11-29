@@ -1,6 +1,6 @@
 /**
  * GitHub through the fake `gh` (test-support/bin/gh): init, sync, show,
- * show --remote, single-ticket sync, the read-only refusals, and what each
+ * show --remote, single-ticket sync, the refusals, and what each
  * failure says. Nothing here reaches a real GitHub.
  */
 import { expect, test } from "bun:test";
@@ -166,22 +166,14 @@ test("ttt sync <pr number> is refused and changes nothing", async () => {
 	expect(readCycleText(ws)).toBe(before);
 });
 
-test("every write command refuses on GitHub before any request", async () => {
+test("claim and sync --update refuse on GitHub until the claim protocol, before any request", async () => {
 	const ws = makeGitHubWorkspace(ISSUES, {
 		labels: MAPPED,
 		localIds: ["SKALD-1"],
 	});
 	const runs: [string, string[]][] = [
 		["claim.ts", ["SKALD-1"]],
-		["done-job.ts", ["SKALD-1", "-m", "x"]],
-		["comment.ts", ["SKALD-1", "-m", "x"]],
-		["create.ts", ["-t", "New"]],
-		["assign.ts", ["SKALD-1", "wayne930242"]],
-		["edit.ts", ["SKALD-1", "--title", "x"]],
-		["cancel.ts", ["SKALD-1", "--yes"]],
-		["status.ts", ["SKALD-1", "--set", "in-progress"]],
 		["sync.ts", ["--update"]],
-		["order.ts", ["review", "skald/2026-11-30-a", "SKALD-1"]],
 	];
 	const before = readCycleText(ws);
 	for (const [script, args] of runs) {
@@ -190,7 +182,7 @@ test("every write command refuses on GitHub before any request", async () => {
 		expect({ script, stderr: run.stderr }).toEqual({
 			script,
 			stderr: expect.stringContaining(
-				"GitHub writes arrive in the next release",
+				"GitHub claims arrive with the claim protocol",
 			),
 		});
 		expect({ script, requests: run.requests }).toEqual({
