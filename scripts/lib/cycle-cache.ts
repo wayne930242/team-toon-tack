@@ -289,6 +289,14 @@ export async function writeTickets<W extends Writer>(
 	});
 }
 
+/** A write would leave two tickets in cycle.toon under one id. */
+export class TicketIdTakenError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = "TicketIdTakenError";
+	}
+}
+
 /**
  * Throws when a ticket this write renamed or added holds an id another
  * ticket in cycle.toon holds after it: two tickets under one id would mix
@@ -304,7 +312,7 @@ function checkRenames(
 		if (before[index]?.id === id) continue;
 		if (tasks.some((t, other) => other !== index && t.id === id)) {
 			const was = before[index]?.id;
-			throw new Error(
+			throw new TicketIdTakenError(
 				`${was ?? id} would take the id ${id}, which another ticket in cycle.toon holds. Nothing was written.`,
 			);
 		}

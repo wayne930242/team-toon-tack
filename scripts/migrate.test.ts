@@ -529,6 +529,81 @@ describe("ttt migrate --to linear", () => {
 		]);
 	}, 60_000);
 
+	test("a migration cycle.toon refuses leaves work orders, cycle.toon, and the config as they were; the rerun reuses the issues (A-F017)", async () => {
+		// Local ENG-1 and ENG-2 become Linear ENG-2 and ENG-3, but cycle.toon
+		// also holds an ENG-3 this migration does not move
+		const ws = await makeLocalWorkspace(["--team", "ENG"]);
+		writeFileSync(ws.statePath, JSON.stringify({ issues: {}, nextNumber: 2 }));
+		const order = "app/2026-11-12-a";
+		const steps: [string, string[]][] = [
+			["create.ts", ["-t", "One", "-a", "alice"]],
+			["create.ts", ["-t", "Two", "-a", "alice"]],
+			["order.ts", ["open", order]],
+			["claim.ts", ["ENG-1", "--order", order]],
+		];
+		for (const [script, args] of steps) {
+			const result = await runLocal(ws, script, args);
+			expect(result.exitCode, `${script}: ${result.stderr}`).toBe(0);
+		}
+		const cyclePath = path.join(ws.dir, "cycle.toon");
+		const cycle = readToonFile<{ tasks: Record<string, unknown>[] }>(cyclePath);
+		const stale = {
+			...cycle.tasks[0],
+			id: "ENG-3",
+			title: "Not on the board",
+			sourceType: "linear",
+			localStatus: "pending",
+		};
+		writeFileSync(
+			cyclePath,
+			encode({ ...cycle, tasks: [...cycle.tasks, stale] }),
+		);
+		const files = () => {
+			const ordersDir = path.join(ws.dir, "orders");
+			const list = (dir: string): string[] =>
+				readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+					e.isDirectory()
+						? list(path.join(dir, e.name))
+						: [path.join(dir, e.name)],
+				);
+			return Object.fromEntries(
+				[
+					...list(ordersDir),
+					cyclePath,
+					path.join(ws.dir, "config.toon"),
+					path.join(ws.dir, "local.toon"),
+				].map((f) => [path.relative(ws.dir, f), readFileSync(f, "utf8")]),
+			);
+		};
+		const before = files();
+
+		const refused = await migrate(ws, []);
+		expect(refused.exitCode).toBe(1);
+		expect(refused.stderr).toContain(
+			"ENG-2 would take the id ENG-3, which another ticket in cycle.toon holds",
+		);
+		expect(refused.stderr).toContain("rerun");
+		expect(files()).toEqual(before);
+
+		// With the stale ENG-3 gone, the rerun finishes on the issues it made
+		writeFileSync(cyclePath, encode(cycle));
+		const rerun = await migrate(ws, []);
+		expect(rerun.exitCode, rerun.stderr).toBe(0);
+		expect(rerun.requests.filter((r) => r.name === "createIssue")).toEqual([]);
+		const stored = readToonFile<{ tickets: { id: string }[] }>(
+			path.join(ws.dir, "orders", "app", "2026-11-12-a.toon"),
+		);
+		expect(stored.tickets.map((t) => t.id)).toEqual(["ENG-2"]);
+		expect(
+			readToonFile<{ tasks: { id: string; title: string }[] }>(cyclePath)
+				.tasks.map((t) => [t.id, t.title])
+				.sort(),
+		).toEqual([
+			["ENG-2", "One"],
+			["ENG-3", "Two"],
+		]);
+	}, 90_000);
+
 	test("an order still working a ticket that is not on the board refuses the migration", async () => {
 		const ws = await makeLocalWorkspace();
 		for (const [script, args] of [

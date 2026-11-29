@@ -6,7 +6,11 @@ import { encode } from "@toon-format/toon";
 import { type Config, type StatusTransitions, withRetry } from "../../utils.js";
 import { writeFileAtomic } from "../atomic-file.js";
 import { buildConfig, buildLocalConfig } from "../config-builder.js";
-import { type TicketWrite, writeTickets } from "../cycle-cache.js";
+import {
+	TicketIdTakenError,
+	type TicketWrite,
+	writeTickets,
+} from "../cycle-cache.js";
 import type { LocalBoard } from "../local/types.js";
 import { renameTickets, stampFor } from "../order/store.js";
 import type { MigrateOptions } from "./linear.js";
@@ -83,8 +87,51 @@ export async function switchToLinear(
 		localConfig.linear_api_key_env,
 	);
 
-	// Work orders: once config.toon names Linear, `ttt order` looks each
-	// ticket up there, where a local id may name another team's issue
+	// cycle.toon first: same tasks under their Linear ids; estimates and
+	// branches stay. A task already moved (a rerun after a crash) is left
+	// alone. It goes through the one cycle.toon write, under its lock, so a
+	// command running meanwhile keeps its change, and a ticket that would
+	// take an id another ticket there holds refuses the write. A refusal
+	// stops the switch before any work order or config file changes (A-F017).
+	// No cycle.toon: nothing to move.
+	await moveCycleTickets(() =>
+		writeTickets("migrate", (cycle) => {
+			if (!cycle) return null;
+			const tickets: TicketWrite<"migrate">[] = [];
+			for (const task of cycle.tasks) {
+				if (task.sourceType === "linear") continue;
+				const entry = mapping.issues.find((e) => e.local === task.id);
+				if (!entry?.identifier) continue;
+				tickets.push({
+					id: task.id,
+					fields: {
+						id: entry.identifier,
+						linearId: entry.id,
+						sourceId: entry.id,
+						sourceType: "linear",
+						status: states.get(task.status)?.name ?? task.status,
+						parentIssueId: task.parentIssueId
+							? (mapping.issues.find((e) => e.local === task.parentIssueId)
+									?.identifier ?? task.parentIssueId)
+							: undefined,
+						relations: undefined,
+						url: undefined,
+					},
+				});
+			}
+			return {
+				cycle: {
+					cycleId: cycle.cycleId,
+					cycleName: `Migrated from local board ${board.team.key}`,
+				},
+				tickets,
+			};
+		}),
+	);
+
+	// Work orders next: once config.toon names Linear, `ttt order` looks
+	// each ticket up there, where a local id may name another team's issue.
+	// A rerun skips an order this migration already renamed
 	const ids = new Map(
 		mapping.issues
 			.filter((e) => e.identifier)
@@ -99,43 +146,6 @@ export async function switchToLinear(
 		options.log(`Work orders now naming the Linear ids: ${renamed.join(", ")}`);
 	}
 
-	// cycle.toon: same tasks under their Linear ids; estimates and branches
-	// stay. A task already moved (a rerun after a crash) is left alone. It
-	// goes through the one cycle.toon write, under its lock, so a command
-	// running meanwhile keeps its change. No cycle.toon: nothing to move.
-	await writeTickets("migrate", (cycle) => {
-		if (!cycle) return null;
-		const tickets: TicketWrite<"migrate">[] = [];
-		for (const task of cycle.tasks) {
-			if (task.sourceType === "linear") continue;
-			const entry = mapping.issues.find((e) => e.local === task.id);
-			if (!entry?.identifier) continue;
-			tickets.push({
-				id: task.id,
-				fields: {
-					id: entry.identifier,
-					linearId: entry.id,
-					sourceId: entry.id,
-					sourceType: "linear",
-					status: states.get(task.status)?.name ?? task.status,
-					parentIssueId: task.parentIssueId
-						? (mapping.issues.find((e) => e.local === task.parentIssueId)
-								?.identifier ?? task.parentIssueId)
-						: undefined,
-					relations: undefined,
-					url: undefined,
-				},
-			});
-		}
-		return {
-			cycle: {
-				cycleId: cycle.cycleId,
-				cycleName: `Migrated from local board ${board.team.key}`,
-			},
-			tickets,
-		};
-	});
-
 	// config.toon last: until it names Linear, a rerun can finish the switch
 	await writeFileAtomic(options.localPath, encode(stripUndefined(nextLocal)));
 	await writeFileAtomic(
@@ -145,6 +155,23 @@ export async function switchToLinear(
 	if (currentKeys.length === 0) {
 		options.log(
 			"No Linear user matched current_user: local.toon now tracks all users. Set it with 'ttt init' or by hand.",
+		);
+	}
+}
+
+/**
+ * Run the cycle.toon move; a ticket that would take a taken id names what
+ * to do. Nothing else of the switch has been written then, and the Linear
+ * issues created so far stay on record in the mapping, so a rerun creates
+ * none of them again.
+ */
+async function moveCycleTickets(move: () => Promise<unknown>): Promise<void> {
+	try {
+		await move();
+	} catch (error) {
+		if (!(error instanceof TicketIdTakenError)) throw error;
+		throw new Error(
+			`${error.message} The work orders, cycle.toon, and config.toon are unchanged, and the source is still the local board. Remove or rename that other ticket in cycle.toon, then rerun 'ttt migrate --to linear': the Linear issues created so far are reused.`,
 		);
 	}
 }
