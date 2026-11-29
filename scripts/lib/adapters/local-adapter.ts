@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import { decode } from "@toon-format/toon";
-import { type Config, getPaths, type LocalConfig } from "../../utils.js";
+import type { Config, LocalConfig } from "../../utils.js";
 import {
 	boardExists,
 	listIssues,
@@ -22,6 +22,7 @@ import type {
 	LocalRelationType,
 	LocalStatusDef,
 } from "../local/types.js";
+import { getPaths } from "../paths.js";
 import type {
 	CreateIssueOptions,
 	GetIssuesOptions,

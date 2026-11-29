@@ -9,8 +9,8 @@ import {
 	IssueRelationType,
 	type LinearClient,
 } from "@linear/sdk";
-import { fetchIssuesPaged, MAX_FETCHED_ISSUES } from "../linear.js";
 import { createLinearClient } from "../linear-auth.js";
+import { fetchIssuesPaged, MAX_FETCHED_ISSUES } from "../linear-paging.js";
 import type {
 	CreateIssueOptions,
 	GetIssuesOptions,

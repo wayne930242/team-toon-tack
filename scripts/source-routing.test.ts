@@ -71,6 +71,59 @@ test("the registry entry is each source's one wiring: adapter, init flow, sync, 
 	expect(wiredFrom).toEqual([]);
 });
 
+/** The modules `file` imports for their values; `import type` is erased. */
+function runtimeImports(file: string): string[] {
+	const text = readFileSync(file, "utf8");
+	const statement =
+		/^(?:import|export)\s+(?!type\s)([^;]*?)\s+from\s+"(\.[^"]+)";/gm;
+	return [...text.matchAll(statement)]
+		.filter(([, names]) => {
+			const list = names.trim();
+			if (!list.startsWith("{")) return true;
+			return list
+				.replace(/[{}]/g, "")
+				.split(",")
+				.map((n) => n.trim())
+				.filter(Boolean)
+				.some((n) => !n.startsWith("type "));
+		})
+		.map(([, , spec]) =>
+			path.resolve(path.dirname(file), spec.replace(/\.js$/, ".ts")),
+		);
+}
+
+test("the registry is not part of a runtime import cycle", () => {
+	const registry = path.join(scriptsDir, "lib/adapters/registry.ts");
+	const cycles: string[] = [];
+	const seen = new Set<string>();
+	const walk = (file: string, trail: string[]) => {
+		for (const next of runtimeImports(file)) {
+			const chain = [...trail, next];
+			if (next === registry) {
+				cycles.push(
+					chain.map((f) => path.relative(scriptsDir, f)).join(" -> "),
+				);
+			} else if (!seen.has(next)) {
+				seen.add(next);
+				walk(next, chain);
+			}
+		}
+	};
+	walk(registry, [registry]);
+	expect(cycles).toEqual([]);
+});
+
+test("init's source menu lists every registry entry, in its order", async () => {
+	const { TASK_SOURCE_CHOICES } = await import("./lib/init/prompts.js");
+	expect(TASK_SOURCE_CHOICES).toEqual(
+		Object.values(SOURCES).map((entry) => ({
+			name: entry.menu.label,
+			value: entry.type,
+			description: entry.menu.description,
+		})),
+	);
+});
+
 test("an unknown source.type fails every command before it reaches Linear", async () => {
 	const ws = makeLinearWorkspace({ "MP-1": { state: "s-todo" } });
 	const configPath = path.join(ws.dir, "config.toon");

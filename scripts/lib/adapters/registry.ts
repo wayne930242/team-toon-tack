@@ -1,8 +1,8 @@
 /**
  * The task sources ttt knows, by `source.type` in config.toon: each one's
- * name, the shape of its ticket ids, what it can do, and its wiring: the
- * adapter, the init flow, the sync, and the identity owners are matched
- * by. A command asks the registry instead of comparing the source's name,
+ * name, its line in init's source menu, the shape of its ticket ids, what
+ * it can do, and its wiring: the adapter, the init flow, the sync, and the
+ * identity owners are matched by. A command asks the registry instead of comparing the source's name,
  * so a new source is one entry here and one adapter.
  */
 import type {
@@ -56,6 +56,8 @@ export interface SourceEntry {
 	type: TaskSourceType;
 	/** The source's name in messages ("Linear: MP-1 → Done") */
 	name: string;
+	/** Its line in `ttt init`'s source menu, which lists the entries in order */
+	menu: { label: string; description: string };
 	/** A ticket id `ttt sync <id>` takes as a single ticket */
 	singleIssueId: RegExp;
 	capabilities: SourceCapabilities;
@@ -98,6 +100,10 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 	linear: {
 		type: "linear",
 		name: "Linear",
+		menu: {
+			label: "Linear (recommended)",
+			description: "Full feature support with cycles and workflows",
+		},
 		singleIssueId: TEAM_KEY_ID,
 		capabilities: {
 			cycles: true,
@@ -118,6 +124,10 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 	trello: {
 		type: "trello",
 		name: "Trello",
+		menu: {
+			label: "Trello",
+			description: "Board-based task management with lists as statuses",
+		},
 		singleIssueId: TRELLO_CARD_ID,
 		capabilities: {
 			cycles: false,
@@ -138,6 +148,11 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 	local: {
 		type: "local",
 		name: "Local board",
+		menu: {
+			label: "Local board (no account)",
+			description:
+				"Issues kept as TOON files in .ttt/local; move them to Linear later with 'ttt migrate'",
+		},
 		singleIssueId: TEAM_KEY_ID,
 		capabilities: {
 			cycles: true,

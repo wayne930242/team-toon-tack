@@ -1,7 +1,4 @@
-import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
 import type { LinearClient } from "@linear/sdk";
 // decode uses { strict: false } because encode() produces inline arrays
 // that strict mode rejects (RangeError: Expected 0 inline array items).
@@ -24,97 +21,14 @@ import {
 	LinearAuthError,
 	resolveAppActorUser,
 } from "./lib/linear-auth.js";
+import { type AncestorSearch, getPaths } from "./lib/paths.js";
 
-export interface AncestorSearch {
-	/** Directory the search started from (the process cwd). */
-	from: string;
-	/** Last directory checked before the search gave up ($HOME or the filesystem root). */
-	to: string;
-}
-
-/**
- * Walk up from `startDir` looking for a `.ttt` directory, stopping at $HOME
- * or the filesystem root, whichever comes first, so the search never escapes
- * the user's home tree. Returns the directory that holds `.ttt` (not the
- * `.ttt` path itself), or `null` with the searched range when none is found.
- */
-export function findAncestorWithTtt(
-	startDir: string,
-): { dir: string } | { dir: null; search: AncestorSearch } {
-	const home = process.env.HOME || os.homedir();
-	let dir = startDir;
-	for (;;) {
-		if (existsSync(path.join(dir, ".ttt"))) {
-			return { dir };
-		}
-		if (dir === home) break;
-		const parent = path.dirname(dir);
-		if (parent === dir) break; // filesystem root
-		dir = parent;
-	}
-	return { dir: null, search: { from: startDir, to: dir } };
-}
-
-// Resolve base directory - supports multiple configuration methods
-function resolveBaseDir(searchAncestors: boolean): {
-	baseDir: string;
-	search: AncestorSearch | null;
-} {
-	// 1. Check for TOON_DIR environment variable (set by CLI or user) - wins
-	// over the upward search, same as an explicit --dir.
-	if (process.env.TOON_DIR) {
-		return { baseDir: path.resolve(process.env.TOON_DIR), search: null };
-	}
-
-	// 2. Check for legacy LINEAR_TOON_DIR environment variable
-	if (process.env.LINEAR_TOON_DIR) {
-		return { baseDir: path.resolve(process.env.LINEAR_TOON_DIR), search: null };
-	}
-
-	const cwd = process.cwd();
-
-	// 3. `init` (and anything else that opts out) always targets cwd/.ttt:
-	// reusing a discovered ancestor would let it silently rewrite a shared
-	// monorepo-root config from inside a worktree.
-	if (!searchAncestors) {
-		return { baseDir: path.join(cwd, ".ttt"), search: null };
-	}
-
-	// 4. Walk up from cwd to the nearest ancestor holding `.ttt` (monorepo
-	// root, typically), so commands work from nested submodules/worktrees.
-	const found = findAncestorWithTtt(cwd);
-	if (found.dir !== null) {
-		return { baseDir: path.join(found.dir, ".ttt"), search: null };
-	}
-
-	// 5. Nothing found anywhere up the chain - fall back to cwd/.ttt so the
-	// caller's error message can report the exact directory it tried, plus
-	// the range it searched.
-	return { baseDir: path.join(cwd, ".ttt"), search: found.search };
-}
-
-/**
- * Resolved on every call, so a TOON_DIR set after this module loads still
- * applies. Caching it at module load made the base directory depend on import
- * order.
- *
- * Pass `{ search: false }` to opt out of the upward ancestor search (used by
- * `init`, which must always target cwd/.ttt regardless of what a parent
- * directory holds).
- */
-export function getPaths(opts: { search?: boolean } = {}) {
-	const { baseDir, search } = resolveBaseDir(opts.search ?? true);
-	return {
-		baseDir,
-		configPath: path.join(baseDir, "config.toon"),
-		cyclePath: path.join(baseDir, "cycle.toon"),
-		localPath: path.join(baseDir, "local.toon"),
-		outputPath: path.join(baseDir, "output"),
-		envPath: path.join(baseDir, ".env"),
-		/** Set only when no ancestor `.ttt` was found, for error messages. */
-		search,
-	};
-}
+export {
+	type AncestorSearch,
+	findAncestorWithTtt,
+	getPaths,
+} from "./lib/paths.js";
+export { isTransientError, withRetry } from "./lib/retry.js";
 
 export interface TeamConfig {
 	id: string;
@@ -431,62 +345,6 @@ export function getLinearClient(): LinearClient {
 		}
 		process.exit(1);
 	}
-}
-
-// Node and undici error codes, as whole upper-case words: Linear's errors
-// echo the query, and a type name such as "IssueConnection" holds "ECONN"
-// read case-insensitively
-const TRANSIENT_CODES =
-	/\b(ECONN[A-Z]+|ETIMEDOUT|ENETUNREACH|ENOTFOUND|EAI_AGAIN|UND_ERR\w*)\b/;
-const TRANSIENT_WORDS =
-	/\b(terminated|socket|fetch failed|other side closed|network|timeout|502|503|504)\b/i;
-
-export function isTransientError(err: unknown): boolean {
-	if (!err) return false;
-	const e = err as {
-		message?: unknown;
-		cause?: { message?: unknown };
-		raw?: { message?: unknown; cause?: { message?: unknown } };
-		type?: unknown;
-		status?: unknown;
-	};
-	const parts = [
-		typeof e.message === "string" ? e.message : "",
-		typeof e.cause?.message === "string" ? e.cause.message : "",
-		typeof e.raw?.message === "string" ? e.raw.message : "",
-		typeof e.raw?.cause?.message === "string" ? e.raw.cause.message : "",
-		typeof e.type === "string" ? e.type : "",
-	];
-	const status = typeof e.status === "number" ? e.status : 0;
-	if (status >= 500 && status < 600) return true;
-	if (status === 429) return true;
-	const text = parts.join(" ");
-	return TRANSIENT_CODES.test(text) || TRANSIENT_WORDS.test(text);
-}
-
-export async function withRetry<T>(
-	fn: () => Promise<T>,
-	opts: { retries?: number; label?: string } = {},
-): Promise<T> {
-	const retries = opts.retries ?? 4;
-	let lastErr: unknown;
-	for (let attempt = 0; attempt <= retries; attempt++) {
-		try {
-			return await fn();
-		} catch (err) {
-			lastErr = err;
-			if (!isTransientError(err) || attempt === retries) throw err;
-			const delay = Math.min(2 ** attempt * 500, 8000) + Math.random() * 250;
-			const msg = (err as { message?: string })?.message ?? String(err);
-			if (opts.label) {
-				process.stdout.write(
-					`\n  [retry ${attempt + 1}/${retries}] ${opts.label}: ${msg.slice(0, 120)}\n`,
-				);
-			}
-			await new Promise((r) => setTimeout(r, delay));
-		}
-	}
-	throw lastErr;
 }
 
 export async function loadCycleData(): Promise<CycleData | null> {

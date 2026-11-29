@@ -3,32 +3,21 @@
  */
 
 import { checkbox, confirm, select } from "@inquirer/prompts";
+import { SOURCES } from "../adapters/registry.js";
 import type { TaskSourceType } from "../adapters/types.js";
 import type { LinearLabel, LinearUser } from "../config-builder.js";
 import type { InitOptions } from "./types.js";
 
+/** The source menu: one line per registry entry, in the registry's order. */
 export const TASK_SOURCE_CHOICES: {
 	name: string;
 	value: TaskSourceType;
 	description: string;
-}[] = [
-	{
-		name: "Linear (recommended)",
-		value: "linear",
-		description: "Full feature support with cycles and workflows",
-	},
-	{
-		name: "Trello",
-		value: "trello",
-		description: "Board-based task management with lists as statuses",
-	},
-	{
-		name: "Local board (no account)",
-		value: "local",
-		description:
-			"Issues kept as TOON files in .ttt/local; move them to Linear later with 'ttt migrate'",
-	},
-];
+}[] = Object.values(SOURCES).map((entry) => ({
+	name: entry.menu.label,
+	value: entry.type,
+	description: entry.menu.description,
+}));
 
 export async function selectTaskSource(
 	options: InitOptions,

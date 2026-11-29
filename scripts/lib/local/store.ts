@@ -6,8 +6,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { decode, encode } from "@toon-format/toon";
-import { getPaths } from "../../utils.js";
 import { withFileLock } from "../file-lock.js";
+import { getPaths } from "../paths.js";
 import {
 	LOCAL_RELATION_TYPES,
 	LOCAL_STATUS_TYPES,
