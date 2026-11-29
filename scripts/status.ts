@@ -16,8 +16,9 @@ import {
 	loadConfig,
 	loadCycleData,
 	loadLocalConfig,
-	saveCycleData,
+	putTasks,
 	type Task,
+	updateCycleData,
 } from "./utils.js";
 
 function parseArgs(args: string[]): { issueId?: string; setStatus?: string } {
@@ -120,7 +121,6 @@ Examples:
 	// Find task
 	let task: Task | undefined;
 	let issueId = argIssueId;
-	let fromRemote = false;
 
 	if (!issueId) {
 		const inProgressTasks = data.tasks.filter(
@@ -152,7 +152,6 @@ Examples:
 				process.exit(1);
 			}
 			issueId = task.id;
-			fromRemote = true;
 		}
 	}
 
@@ -254,10 +253,10 @@ Examples:
 
 		// Save if anything changed
 		if (needsSave) {
-			if (fromRemote) {
-				data.tasks.push(task);
-			}
-			await saveCycleData(data);
+			const changed = task;
+			await updateCycleData(
+				(current) => current && putTasks(current, [changed]),
+			);
 			if (newLocalStatus && newLocalStatus !== oldLocalStatus) {
 				console.log(`Local: ${task.id} ${oldLocalStatus} → ${newLocalStatus}`);
 			}

@@ -469,6 +469,32 @@ export async function saveCycleData(data: CycleData): Promise<void> {
 	await fs.writeFile(getPaths().cyclePath, toonString, "utf-8");
 }
 
+/**
+ * Read cycle.toon, change it, write it back: the one way commands write it.
+ * `change` gets the current data (null when there is none) and returns
+ * what to write, or null to write nothing. Returns what was written, else
+ * the data `change` saw.
+ */
+export async function updateCycleData(
+	change: (current: CycleData | null) => CycleData | null | undefined,
+): Promise<CycleData | null> {
+	const current = await loadCycleData();
+	const next = change(current);
+	if (!next) return current;
+	await saveCycleData(next);
+	return next;
+}
+
+/** Put `tasks` into `data`: each replaces the task of its id, else is appended. */
+export function putTasks(data: CycleData, tasks: Task[]): CycleData {
+	for (const task of tasks) {
+		const index = data.tasks.findIndex((t) => t.id === task.id);
+		if (index >= 0) data.tasks[index] = task;
+		else data.tasks.push(task);
+	}
+	return data;
+}
+
 export async function saveConfig(config: Config): Promise<void> {
 	const toonString = encode(config);
 	await fs.writeFile(getPaths().configPath, toonString, "utf-8");
@@ -567,15 +593,19 @@ export async function upsertTaskInCycleData(
 		console.error("No cycle data found. Run ttt sync first.");
 		process.exit(1);
 	}
-	const idx = cycleData.tasks.findIndex((t) => t.id === task.id);
-	if (idx >= 0) {
-		cycleData.tasks[idx] = preserveLocalTaskFields(task, cycleData.tasks[idx]);
-	} else {
-		cycleData.tasks.push(task);
-	}
-	cycleData.updatedAt = new Date().toISOString();
-	await saveCycleData(cycleData);
-	return cycleData;
+	return (
+		(await updateCycleData((current) => {
+			const data = current ?? cycleData;
+			const idx = data.tasks.findIndex((t) => t.id === task.id);
+			if (idx >= 0) {
+				data.tasks[idx] = preserveLocalTaskFields(task, data.tasks[idx]);
+			} else {
+				data.tasks.push(task);
+			}
+			data.updatedAt = new Date().toISOString();
+			return data;
+		})) ?? cycleData
+	);
 }
 
 /**
@@ -589,10 +619,14 @@ export async function removeTaskFromCycleData(
 		console.error("No cycle data found. Run ttt sync first.");
 		process.exit(1);
 	}
-	cycleData.tasks = cycleData.tasks.filter((t) => t.id !== taskId);
-	cycleData.updatedAt = new Date().toISOString();
-	await saveCycleData(cycleData);
-	return cycleData;
+	return (
+		(await updateCycleData((current) => {
+			const data = current ?? cycleData;
+			data.tasks = data.tasks.filter((t) => t.id !== taskId);
+			data.updatedAt = new Date().toISOString();
+			return data;
+		})) ?? cycleData
+	);
 }
 
 /**

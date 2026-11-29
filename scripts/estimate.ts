@@ -3,8 +3,9 @@ import { input, select } from "@inquirer/prompts";
 import {
 	findTaskByIssueId,
 	loadCycleData,
-	saveCycleData,
+	putTasks,
 	type Task,
+	updateCycleData,
 } from "./utils.js";
 
 interface EstimateArgs {
@@ -160,7 +161,7 @@ Examples:
 
 	if (clear) {
 		delete task.estimate;
-		await saveCycleData(data);
+		await updateCycleData((current) => current && putTasks(current, [task]));
 		console.log(`Local: ${task.id} estimate cleared`);
 		process.exit(0);
 	}
@@ -181,7 +182,7 @@ Examples:
 		updatedAt: new Date().toISOString(),
 	};
 
-	await saveCycleData(data);
+	await updateCycleData((current) => current && putTasks(current, [task]));
 	const suffix = task.estimate.note ? ` (${task.estimate.note})` : "";
 	console.log(`Local: ${task.id} estimate → ${task.estimate.hours}h${suffix}`);
 }

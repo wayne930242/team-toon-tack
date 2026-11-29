@@ -7,8 +7,8 @@ import {
 	getTaskSourceId,
 	loadConfig,
 	loadCycleData,
-	saveCycleData,
 	type Task,
+	updateCycleData,
 } from "./utils.js";
 
 function parseArgs(args: string[]): { issueId?: string; assignee?: string } {
@@ -136,16 +136,16 @@ Examples:
 
 	console.log(`\n✅ ${task.id} assigned to ${user.displayName}`);
 
-	const cycleData = await loadCycleData();
-	if (cycleData) {
-		const localTask = cycleData.tasks.find((t) => t.id === task.id);
-		if (localTask) {
-			localTask.assignee = user.email ?? user.displayName;
-			cycleData.updatedAt = new Date().toISOString();
-			await saveCycleData(cycleData);
-			console.log(`   Local cache updated.`);
-		}
-	}
+	let cached = false;
+	await updateCycleData((cycleData) => {
+		const localTask = cycleData?.tasks.find((t) => t.id === task.id);
+		if (!cycleData || !localTask) return null;
+		localTask.assignee = user.email ?? user.displayName;
+		cycleData.updatedAt = new Date().toISOString();
+		cached = true;
+		return cycleData;
+	});
+	if (cached) console.log(`   Local cache updated.`);
 }
 
 assign().catch(console.error);

@@ -4,16 +4,16 @@ import {
 	type Comment,
 	type Config,
 	getLinearClient,
-	getPrioritySortIndex,
 	type LocalConfig,
 	loadCycleData,
 	preserveLocalTaskFields,
-	saveCycleData,
 	type Task,
+	updateCycleData,
 } from "../../utils.js";
 import { getStatusTransitions } from "../linear.js";
 import { applyLocalStatus, carryLocalStatus } from "../local-status.js";
 import { mapRemoteToLocalStatus } from "../status-helpers.js";
+import { sortByPriority } from "./merge.js";
 
 export interface FetchIssueOptions {
 	client?: LinearClient;
@@ -154,19 +154,14 @@ export async function syncSingleIssue(
 
 	// Update cycle data
 	if (existingData) {
-		const existingTasks = existingData.tasks.filter((t) => t.id !== issueId);
-		const finalTasks = [...existingTasks, task];
-
-		// Sort by priority
-		finalTasks.sort((a, b) => {
-			const pa = getPrioritySortIndex(a.priority, config.priority_order);
-			const pb = getPrioritySortIndex(b.priority, config.priority_order);
-			return pa - pb;
+		const synced = task;
+		await updateCycleData((current) => {
+			const data = current ?? existingData;
+			data.tasks = [...data.tasks.filter((t) => t.id !== issueId), synced];
+			sortByPriority(data.tasks, config.priority_order);
+			data.updatedAt = new Date().toISOString();
+			return data;
 		});
-
-		existingData.tasks = finalTasks;
-		existingData.updatedAt = new Date().toISOString();
-		await saveCycleData(existingData);
 	}
 
 	return task;

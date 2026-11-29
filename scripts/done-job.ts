@@ -30,8 +30,8 @@ import {
 	loadConfig,
 	loadCycleData,
 	loadLocalConfig,
-	saveCycleData,
 	type Task,
+	updateCycleData,
 } from "./utils.js";
 
 /** What `ttt done` did with one requested ticket. */
@@ -249,14 +249,14 @@ async function completeTask(task: Task, run: DoneRun): Promise<DoneOutcome> {
 		// For Trello, skip full sync (would require adapter-based syncSingleIssue)
 		// Just update local status
 		applyLocalStatus(task, "complete");
-		const existingData = await loadCycleData();
-		if (existingData) {
+		const saved = await updateCycleData((existingData) => {
+			if (!existingData) return null;
 			const existingTasks = existingData.tasks.filter((t) => t.id !== task.id);
 			existingData.tasks = [...existingTasks, task];
 			existingData.updatedAt = new Date().toISOString();
-			await saveCycleData(existingData);
-			console.log(`Local: ${task.id} → completed`);
-		}
+			return existingData;
+		});
+		if (saved) console.log(`Local: ${task.id} → completed`);
 	}
 
 	return { id: task.id, kind: "done", task, status: completionResult?.status };

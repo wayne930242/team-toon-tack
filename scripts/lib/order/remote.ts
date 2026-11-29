@@ -5,12 +5,12 @@
 
 import {
 	type Config,
+	type CycleData,
 	findTaskByIssueId,
 	getSourceName,
 	type LocalConfig,
-	loadCycleData,
-	saveCycleData,
 	type Task,
+	updateCycleData,
 } from "../../utils.js";
 import {
 	createAdapter,
@@ -163,9 +163,21 @@ export async function recordLocalStatuses(
 	localConfig: LocalConfig,
 ): Promise<void> {
 	if (updates.size === 0) return;
-	const data = await loadCycleData();
-	if (!data) return;
+	await updateCycleData((data) => {
+		if (!data) return null;
+		return applyStatusUpdates(data, updates, localStatus, config, localConfig)
+			? data
+			: null;
+	});
+}
 
+function applyStatusUpdates(
+	data: CycleData,
+	updates: Map<string, string | null>,
+	localStatus: Task["localStatus"],
+	config: Config,
+	localConfig: LocalConfig,
+): boolean {
 	let changed = false;
 	for (const [id, statusName] of updates) {
 		const task = findTaskByIssueId(data.tasks, id);
@@ -186,8 +198,6 @@ export async function recordLocalStatuses(
 		}
 		changed = true;
 	}
-	if (changed) {
-		data.updatedAt = new Date().toISOString();
-		await saveCycleData(data);
-	}
+	if (changed) data.updatedAt = new Date().toISOString();
+	return changed;
 }

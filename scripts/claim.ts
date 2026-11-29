@@ -24,8 +24,9 @@ import {
 	loadConfig,
 	loadCycleData,
 	loadLocalConfig,
-	saveCycleData,
+	putTasks,
 	type Task,
+	updateCycleData,
 } from "./utils.js";
 
 const NEXT_ALIASES = ["next", "下一個", "下一個工作"];
@@ -315,7 +316,6 @@ async function pushRemoteStatus(
 
 async function applyClaims(
 	toClaim: Task[],
-	data: CycleData,
 	config: Config,
 	localConfig: LocalConfig,
 ): Promise<void> {
@@ -339,7 +339,7 @@ async function applyClaims(
 		console.log(`Local: ${task.id} → in-progress`);
 	}
 
-	await saveCycleData(data);
+	await updateCycleData((current) => current && putTasks(current, toClaim));
 
 	if (statusSource === "local") {
 		console.log(
@@ -445,12 +445,11 @@ async function claim() {
 		const toStore = outcomes
 			.filter((o) => resolved.fetched.has(o.task) && o.action !== "skip")
 			.map((o) => o.task);
-		data.tasks.push(...toStore);
-
+		if (toStore.length > 0) {
+			await updateCycleData((current) => current && putTasks(current, toStore));
+		}
 		if (toClaim.length > 0) {
-			await applyClaims(toClaim, data, config, localConfig);
-		} else if (toStore.length > 0) {
-			await saveCycleData(data);
+			await applyClaims(toClaim, config, localConfig);
 		}
 
 		if (target) {

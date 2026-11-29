@@ -5,8 +5,8 @@
 import {
 	type CycleData,
 	getPrioritySortIndex,
-	saveCycleData,
 	type Task,
+	updateCycleData,
 } from "../../utils.js";
 
 /** Sort tasks in place by the configured priority order. */
@@ -42,10 +42,10 @@ export async function saveSynced(
 	cycle: { cycleId: string; cycleName: string },
 	tasks: Task[],
 ): Promise<void> {
-	await saveCycleData({
+	await updateCycleData(() => ({
 		cycleId: cycle.cycleId,
 		cycleName: cycle.cycleName,
 		updatedAt: new Date().toISOString(),
 		tasks,
-	});
+	}));
 }
