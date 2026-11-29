@@ -2,14 +2,17 @@
 import { createAdapter } from "./lib/adapters/index.js";
 import { type TicketWrite, writeTickets } from "./lib/cycle-cache.js";
 import { displayTaskWithStatus, getStatusIcon } from "./lib/display.js";
-import { getStatusTransitions, mapLocalStatusToLinear } from "./lib/linear.js";
 import {
 	applyLocalStatus,
 	applySteps,
 	stepLocalStatus,
 } from "./lib/local-status.js";
 import { resolveSourceTarget, writeSourceStatus } from "./lib/source-status.js";
-import { getFirstTodoStatus } from "./lib/status-helpers.js";
+import {
+	getFirstTodoStatus,
+	getStatusTransitions,
+	targetStatusOf,
+} from "./lib/status-helpers.js";
 import {
 	type Config,
 	findTaskByIssueId,
@@ -213,7 +216,7 @@ Examples:
 		) {
 			let targetStateName = newLinearStatus;
 			if (!targetStateName && newLocalStatus) {
-				targetStateName = mapLocalStatusToLinear(newLocalStatus, config);
+				targetStateName = targetStatusOf(newLocalStatus, config);
 			}
 
 			if (targetStateName) {

@@ -17,9 +17,11 @@ import {
 	type TaskSourceAdapter,
 } from "../adapters/index.js";
 import { type TicketWrite, writeTickets } from "../cycle-cache.js";
-import { getStatusTransitions } from "../linear.js";
 import { applyLocalStatus, type LocalStatusEvent } from "../local-status.js";
-import { mapRemoteToLocalStatus } from "../status-helpers.js";
+import {
+	getStatusTransitions,
+	mapRemoteToLocalStatus,
+} from "../status-helpers.js";
 import { OrderError } from "./types.js";
 
 export interface OrderRemote {

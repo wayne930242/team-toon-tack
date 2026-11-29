@@ -1,16 +1,15 @@
-import {
-	type Config,
-	getLinearClient,
-	getTeamId,
-	type StatusTransitions,
-} from "../utils.js";
-import { getFirstTodoStatus } from "./status-helpers.js";
+import { type Config, getLinearClient, getTeamId } from "../utils.js";
 
 export {
 	fetchIssuesPaged,
 	ISSUE_PAGE_SIZE,
 	MAX_FETCHED_ISSUES,
 } from "./linear-paging.js";
+export {
+	getStatusTransitions,
+	/** @deprecated Use targetStatusOf from status-helpers */
+	targetStatusOf as mapLocalStatusToLinear,
+} from "./status-helpers.js";
 
 export interface WorkflowStateInfo {
 	id: string;
@@ -32,17 +31,6 @@ export async function getWorkflowStates(
 		name: s.name,
 		type: s.type,
 	}));
-}
-
-export function getStatusTransitions(config: Config): StatusTransitions {
-	return (
-		config.status_transitions || {
-			todo: "Todo",
-			in_progress: "In Progress",
-			done: "Done",
-			testing: "Testing",
-		}
-	);
 }
 
 export async function updateIssueStatus(
@@ -72,31 +60,5 @@ export async function updateIssueStatus(
 	} catch (e) {
 		console.error("Failed to update Linear:", e);
 		return false;
-	}
-}
-
-export function mapLocalStatusToLinear(
-	localStatus:
-		| "pending"
-		| "in-progress"
-		| "in-review"
-		| "completed"
-		| "blocked",
-	config: Config,
-): string | undefined {
-	const transitions = getStatusTransitions(config);
-	switch (localStatus) {
-		case "pending":
-			return getFirstTodoStatus(transitions.todo);
-		case "in-progress":
-			return transitions.in_progress;
-		case "in-review":
-			return transitions.testing;
-		case "completed":
-			return transitions.done;
-		case "blocked":
-			return transitions.blocked;
-		default:
-			return undefined;
 	}
 }

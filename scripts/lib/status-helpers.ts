@@ -3,7 +3,7 @@
  * Handles the case where `todo` can be string | string[]
  */
 
-import type { LocalConfig, StatusTransitions } from "../utils.js";
+import type { Config, LocalConfig, StatusTransitions } from "../utils.js";
 
 /**
  * Normalize todo status value to array
@@ -89,4 +89,46 @@ export function getFirstTodoStatus(
 ): string | undefined {
 	if (!todo) return undefined;
 	return Array.isArray(todo) ? todo[0] : todo;
+}
+
+/**
+ * The configured status transitions; a config without them takes the
+ * names ttt used before they were configurable.
+ */
+export function getStatusTransitions(config: Config): StatusTransitions {
+	return (
+		config.status_transitions || {
+			todo: "Todo",
+			in_progress: "In Progress",
+			done: "Done",
+			testing: "Testing",
+		}
+	);
+}
+
+/** The source status a local status moves a ticket to, by the transitions. */
+export function targetStatusOf(
+	localStatus:
+		| "pending"
+		| "in-progress"
+		| "in-review"
+		| "completed"
+		| "blocked",
+	config: Config,
+): string | undefined {
+	const transitions = getStatusTransitions(config);
+	switch (localStatus) {
+		case "pending":
+			return getFirstTodoStatus(transitions.todo);
+		case "in-progress":
+			return transitions.in_progress;
+		case "in-review":
+			return transitions.testing;
+		case "completed":
+			return transitions.done;
+		case "blocked":
+			return transitions.blocked;
+		default:
+			return undefined;
+	}
 }

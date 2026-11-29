@@ -8,9 +8,11 @@ import {
 	type Task,
 } from "../../utils.js";
 import { fieldsOf, type TicketWrite, writeTickets } from "../cycle-cache.js";
-import { getStatusTransitions } from "../linear.js";
 import { applyLocalStatus } from "../local-status.js";
-import { mapRemoteToLocalStatus } from "../status-helpers.js";
+import {
+	getStatusTransitions,
+	mapRemoteToLocalStatus,
+} from "../status-helpers.js";
 import { sortByPriority } from "./merge.js";
 
 export interface FetchIssueOptions {

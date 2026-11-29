@@ -2,7 +2,7 @@
  * `ttt order` commands that build the batch: open, list, show, set, review,
  * train, seal.
  */
-import { getStatusTransitions } from "../lib/linear.js";
+
 import {
 	assertReviewable,
 	assertSegment,
@@ -35,6 +35,7 @@ import {
 } from "../lib/order/store.js";
 import { renderOrderBlock } from "../lib/order/transfer.js";
 import { OrderError } from "../lib/order/types.js";
+import { getStatusTransitions } from "../lib/status-helpers.js";
 import { loadConfig, loadCycleData, loadLocalConfig } from "../utils.js";
 import { parseFlags, requireId } from "./args.js";
 import {

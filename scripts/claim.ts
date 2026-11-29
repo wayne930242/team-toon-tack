@@ -6,7 +6,6 @@ import {
 } from "./lib/adapters/index.js";
 import { type TicketWrite, writeTickets } from "./lib/cycle-cache.js";
 import { displayTaskFull, PRIORITY_LABELS } from "./lib/display.js";
-import { getStatusTransitions } from "./lib/linear.js";
 import { applyLocalStatus } from "./lib/local-status.js";
 import {
 	addClaimedTickets,
@@ -22,7 +21,10 @@ import {
 	type SourceTarget,
 	writeSourceStatus,
 } from "./lib/source-status.js";
-import { mapRemoteToLocalStatus } from "./lib/status-helpers.js";
+import {
+	getStatusTransitions,
+	mapRemoteToLocalStatus,
+} from "./lib/status-helpers.js";
 import {
 	appActorUserEmails,
 	type Config,

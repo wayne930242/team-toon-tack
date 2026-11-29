@@ -18,9 +18,9 @@ import {
 	syncUntilStatus,
 } from "./lib/done/status-check.js";
 import { type CommitInfo, getLatestCommit } from "./lib/git.js";
-import { getStatusTransitions } from "./lib/linear.js";
 import { applyLocalStatus } from "./lib/local-status.js";
 import { sourceIssueToTask } from "./lib/remote-task.js";
+import { getStatusTransitions } from "./lib/status-helpers.js";
 import { fetchIssueDetail, syncSingleIssue } from "./lib/sync/single.js";
 import {
 	type Config,

@@ -9,10 +9,9 @@ import {
 	getStatusIcon,
 	PRIORITY_LABELS,
 } from "./lib/display.js";
-import { getStatusTransitions } from "./lib/linear.js";
 import { carryLocalStatus } from "./lib/local-status.js";
 import { sourceIssueToTask } from "./lib/remote-task.js";
-import { getSyncStatuses } from "./lib/status-helpers.js";
+import { getStatusTransitions, getSyncStatuses } from "./lib/status-helpers.js";
 import {
 	getSourceName,
 	getSourceType,

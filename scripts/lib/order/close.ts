@@ -11,9 +11,9 @@
 import { type Config, getSourceType, type LocalConfig } from "../../utils.js";
 import { hasMarker } from "../done/comment.js";
 import { handleCompletion } from "../done/index.js";
-import { getStatusTransitions } from "../linear.js";
 import { applyLocalStatus } from "../local-status.js";
 import { sourceIssueToTask } from "../remote-task.js";
+import { getStatusTransitions } from "../status-helpers.js";
 import type { OrderRemote, TicketResult } from "./remote.js";
 import type { OrderTicket, WorkOrder } from "./types.js";
 

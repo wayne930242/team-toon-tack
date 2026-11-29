@@ -4,7 +4,8 @@
 
 import type { CompletionMode } from "../../utils.js";
 import { createAdapter } from "../adapters/index.js";
-import { getStatusTransitions, updateIssueStatus } from "../linear.js";
+import { updateIssueStatus } from "../linear.js";
+import { getStatusTransitions } from "../status-helpers.js";
 import { commentMissing, postCompletionComment } from "./comment.js";
 import { updateParentStatus, updateParentToTesting } from "./parent-issue.js";
 import type { CompletionContext, CompletionResult } from "./types.js";

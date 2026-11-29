@@ -2,7 +2,7 @@
  * `ttt order` commands for tickets that leave the batch or go back to work:
  * drop, rework, return, carry.
  */
-import { getStatusTransitions } from "../lib/linear.js";
+
 import {
 	applyReturnNotice,
 	assertNoticeable,
@@ -40,6 +40,7 @@ import {
 } from "../lib/order/store.js";
 import { readBlocks, renderReturnBlock } from "../lib/order/transfer.js";
 import { OrderError, type ReturnNotice } from "../lib/order/types.js";
+import { getStatusTransitions } from "../lib/status-helpers.js";
 import {
 	type Config,
 	type LocalConfig,
