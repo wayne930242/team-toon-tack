@@ -1,0 +1,214 @@
+/**
+ * `ttt handoff` through the fake gh, in a checkout with a bare origin:
+ * preview, then post with the preview's digest; the marker dedupe; the
+ * release; and `show --remote --toon` listing the handoffs.
+ */
+import { expect, test } from "bun:test";
+import { decode } from "@toon-format/toon";
+import { makeGitRemote } from "./test-support/git-remote.js";
+import {
+	editForge,
+	makeGitHubWorkspace,
+	readForge,
+} from "./test-support/github-workspace.js";
+import { runCli } from "./test-support/linear-workspace.js";
+
+const repo = makeGitRemote();
+const LABEL = "status: in progress";
+
+function workspace() {
+	return makeGitHubWorkspace(
+		{
+			"3": { labels: [LABEL], assignees: ["wayne930242"] },
+			"7": { pull: true, head: repo.branch },
+			"8": { pull: true, head: repo.branch, state: "closed" },
+		},
+		{ labels: { in_progress: LABEL } },
+	);
+}
+
+type Ws = ReturnType<typeof workspace>;
+
+const base = (extra: string[] = []) => [
+	"SKALD-3",
+	"--branch",
+	repo.branch,
+	"--head",
+	repo.pushed,
+	"--next",
+	"Merge after the review",
+	...extra,
+];
+
+function run(ws: Ws, args: string[]) {
+	return runCli(ws, "handoff.ts", args, {}, undefined, repo.checkout);
+}
+
+async function preview(ws: Ws, extra: string[] = []) {
+	const shown = await run(ws, [...base(extra), "--dry-run", "--toon"]);
+	expect(shown.exitCode, shown.stderr).toBe(0);
+	const doc = decode(shown.stdout) as {
+		digest: string;
+		at: string;
+		comment: { body: string }[];
+	};
+	return { digest: doc.digest, at: doc.at, body: doc.comment[0].body };
+}
+
+const comments = (ws: Ws) => {
+	const list = readForge(ws).issues["3"].comments;
+	return Array.isArray(list) ? list : [];
+};
+
+test("a preview posts nothing; the post with its digest posts that body once", async () => {
+	const ws = workspace();
+	const extra = [
+		"--tests",
+		`bun test @ ${repo.first} = pass`,
+		"--reviewed-head",
+		repo.pushed,
+		"--review",
+		"P0/P1=0",
+		"--pr",
+		"7",
+		"--blocker",
+		"CI is slow",
+	];
+	const shown = await preview(ws, extra);
+	expect(comments(ws)).toEqual([]);
+	expect(shown.body).toContain(`head: ${repo.pushed}`);
+	expect(shown.body).toContain("pr: 7");
+
+	const post = [...base(extra), "--digest", shown.digest, "--at", shown.at];
+	const posted = await run(ws, post);
+	expect(posted.exitCode, posted.stderr).toBe(0);
+	expect(comments(ws)).toEqual([shown.body]);
+
+	const again = await run(ws, post);
+	expect(again.exitCode, again.stderr).toBe(0);
+	expect(again.stderr).toContain("posted already");
+	expect(comments(ws)).toEqual([shown.body]);
+});
+
+test("a post without the preview's digest, or with a changed value, is refused", async () => {
+	const ws = workspace();
+	const none = await run(ws, base());
+	expect(none.exitCode).toBe(1);
+	expect(none.stderr).toContain("--dry-run first");
+	const shown = await preview(ws);
+	const changed = await run(ws, [
+		...base(["--blocker", "new"]),
+		"--digest",
+		shown.digest,
+		"--at",
+		shown.at,
+	]);
+	expect(changed.exitCode).toBe(1);
+	expect(changed.stderr).toContain("not the one previewed");
+	expect(comments(ws)).toEqual([]);
+});
+
+test("each value that fails verification is refused before the preview", async () => {
+	const ws = workspace();
+	const cases: [string[], RegExp][] = [
+		[["--head", repo.local], /is not origin\/feat\/x/],
+		[["--tests", `bun test @ ${repo.other} = pass`], /is not on the branch/],
+		[
+			["--reviewed-head", repo.other, "--review", "P0/P1=0"],
+			/is not on the branch/,
+		],
+		[["--pr", "8"], /--pr 8 is not open/],
+		[["--pr", "3"], /--pr 3 is not a pull request/],
+		[["--order", "skald/2026-11-30-a"], /not a work order/],
+	];
+	for (const [extra, refusal] of cases) {
+		const args = base();
+		if (extra[0] === "--head") args[4] = extra[1];
+		const shown = await run(ws, [
+			...args,
+			...(extra[0] === "--head" ? [] : extra),
+			"--dry-run",
+		]);
+		expect(shown.exitCode, extra.join(" ")).toBe(1);
+		expect(shown.stderr).toMatch(refusal);
+		expect(shown.stdout).toBe("");
+	}
+	expect(comments(ws)).toEqual([]);
+});
+
+test("--release posts, then takes back the label and the assignment, re-read", async () => {
+	const ws = workspace();
+	const shown = await preview(ws, ["--release"]);
+	expect(shown.body).toContain("released: true");
+	const posted = await run(ws, [
+		...base(["--release"]),
+		"--digest",
+		shown.digest,
+		"--at",
+		shown.at,
+	]);
+	expect(posted.exitCode, posted.stderr).toBe(0);
+	const issue = readForge(ws).issues["3"];
+	expect(issue.assignees).toEqual([]);
+	expect(issue.labels).toEqual([]);
+	expect(comments(ws)).toEqual([shown.body]);
+
+	const shownToon = await runCli(ws, "show.ts", [
+		"SKALD-3",
+		"--remote",
+		"--toon",
+	]);
+	expect(shownToon.exitCode, shownToon.stderr).toBe(0);
+	const doc = decode(shownToon.stdout) as {
+		ticket: { assignees: string[] };
+		handoffs: { head: string; released?: boolean }[];
+	};
+	expect(doc.ticket.assignees).toEqual([]);
+	expect(doc.handoffs[0]).toMatchObject({ head: repo.pushed, released: true });
+});
+
+test("--release refuses a ticket the user is not assigned to, posting nothing", async () => {
+	const ws = workspace();
+	editForge(ws, (state) => {
+		state.issues["3"].assignees = ["octocat"];
+	});
+	const shown = await preview(ws, ["--release"]);
+	const posted = await run(ws, [
+		...base(["--release"]),
+		"--digest",
+		shown.digest,
+		"--at",
+		shown.at,
+	]);
+	expect(posted.exitCode).toBe(1);
+	expect(posted.stderr).toContain("not assigned to wayne930242");
+	expect(comments(ws)).toEqual([]);
+});
+
+test("--release on a source without a mapped in-progress label is refused", async () => {
+	const ws = makeGitHubWorkspace({ "3": { assignees: ["wayne930242"] } });
+	const shown = await run(ws, [...base(["--release"]), "--dry-run"]);
+	expect(shown.exitCode).toBe(1);
+	expect(shown.stderr).toContain("no claim to release");
+});
+
+test("show --remote --toon lists handoffs newest first", async () => {
+	const ws = workspace();
+	for (const next of ["First step", "Second step"]) {
+		const args = base();
+		args[6] = next;
+		const shown = await run(ws, [...args, "--dry-run", "--toon"]);
+		const { digest, at } = decode(shown.stdout) as {
+			digest: string;
+			at: string;
+		};
+		const posted = await run(ws, [...args, "--digest", digest, "--at", at]);
+		expect(posted.exitCode, posted.stderr).toBe(0);
+	}
+	const shown = await runCli(ws, "show.ts", ["SKALD-3", "--remote", "--toon"]);
+	const doc = decode(shown.stdout) as { handoffs: { next: string }[] };
+	expect(doc.handoffs.map((h) => h.next)).toEqual([
+		"Second step",
+		"First step",
+	]);
+});

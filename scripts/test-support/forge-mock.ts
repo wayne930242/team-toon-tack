@@ -283,6 +283,19 @@ export function answer(
 			.map(([number, seed]) => issueNode(state, number, seed));
 		return { status: 200, body: page(all, query) };
 	}
+	const pullPath = /^\/pulls\/(\d+)$/.exec(rest);
+	if (pullPath) {
+		const seed = state.issues[pullPath[1]];
+		if (!seed?.pull) return { status: 404, body: notFound };
+		return {
+			status: 200,
+			body: {
+				number: Number(pullPath[1]),
+				state: seed.state ?? "open",
+				head: { ref: seed.head ?? "" },
+			},
+		};
+	}
 	const issuePath = /^\/issues\/(\d+)(\/comments|\/sub_issues)?$/.exec(rest);
 	if (issuePath) {
 		const [, number, sub] = issuePath;

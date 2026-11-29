@@ -17,6 +17,8 @@ export interface ForgeIssueSeed {
 	comments?: string[] | number;
 	/** The number is a pull request */
 	pull?: boolean;
+	/** A pull request's head branch */
+	head?: string;
 	/** GitLab: the issue type (default issue) */
 	kind?: "issue" | "incident" | "task";
 	/** The parent issue's number (sub-issues) */
