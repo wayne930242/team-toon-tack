@@ -12,6 +12,8 @@
  * Failure switches, each a comma-separated list of shortLinks:
  * MOCK_TRELLO_FAIL_UPDATE refuses a card move, MOCK_TRELLO_FAIL_COMMENT a
  * comment, MOCK_TRELLO_FAIL_GET answers a card read with a 500.
+ * MOCK_TRELLO_GATEWAY_ECHO=1 answers every request with a 502 whose body
+ * echoes the request URL, key and token included, as some gateways do.
  */
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 
@@ -179,6 +181,9 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 			process.env.MOCK_TRELLO_LOG,
 			`${JSON.stringify({ method, path: url.pathname, body })}\n`,
 		);
+	}
+	if (process.env.MOCK_TRELLO_GATEWAY_ECHO) {
+		return new Response(`Bad gateway for ${url.href}`, { status: 502 });
 	}
 	return respond(method, url.pathname, url.searchParams, body);
 }) as typeof fetch;

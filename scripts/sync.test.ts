@@ -395,3 +395,17 @@ test("sync (Trello): sync <full card id> replaces the cached card, not adds a se
 	const ids = readCycle(ws).tasks.map((t) => t.id);
 	assert.deepEqual(ids.sort(), ["TodoCard", "WorkCard"]);
 });
+
+test("sync (Trello): an error that echoes the request URL does not print the key or token (A-F010)", async () => {
+	const ws = makeTrelloWorkspace(CARDS);
+	const run = await runCli(ws, "sync.ts", [], {
+		TRELLO_API_KEY: "key-sekrit-1234",
+		TRELLO_TOKEN: "token-sekrit-5678",
+		MOCK_TRELLO_GATEWAY_ECHO: "1",
+	});
+	assert.equal(run.exitCode, 1);
+	assert.match(run.stderr, /Trello API error \(502\)/);
+	const output = run.stdout + run.stderr;
+	assert.doesNotMatch(output, /key-sekrit-1234/);
+	assert.doesNotMatch(output, /token-sekrit-5678/);
+});

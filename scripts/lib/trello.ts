@@ -162,14 +162,34 @@ export class TrelloClient {
 			options.body = JSON.stringify(body);
 		}
 
-		const response = await fetch(url.toString(), options);
+		let response: Response;
+		try {
+			response = await fetch(url.toString(), options);
+		} catch (error) {
+			// A network error may name the URL, key and token in it
+			const message = error instanceof Error ? error.message : String(error);
+			throw new Error(this.redact(message));
+		}
 
 		if (!response.ok) {
-			const errorText = await response.text();
+			// A gateway's error page may echo the request URL
+			const errorText = this.redact(await response.text());
 			throw new TrelloApiError(response.status, errorText);
 		}
 
 		return response.json() as Promise<T>;
+	}
+
+	/** `text` with the key and token taken out, before it reaches any output. */
+	private redact(text: string): string {
+		let clean = text;
+		for (const secret of [this.apiKey, this.token]) {
+			if (!secret) continue;
+			for (const form of new Set([secret, encodeURIComponent(secret)])) {
+				clean = clean.split(form).join("[redacted]");
+			}
+		}
+		return clean;
 	}
 
 	/**
