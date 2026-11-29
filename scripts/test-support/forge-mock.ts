@@ -22,57 +22,24 @@
  * It has no side effects; forge-preload.ts is what a CLI run preloads.
  */
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import {
+	assignableOf,
+	commentsOf,
+	contest,
+	type ForgeAnswer,
+	type ForgeIssueSeed,
+	type ForgeState,
+	failures,
+	nextId,
+	notFound,
+	page,
+	same,
+	userOf,
+} from "./forge-mock-common.js";
 
-export interface ForgeIssueSeed {
-	title?: string;
-	body?: string;
-	/** Default open */
-	state?: "open" | "closed";
-	state_reason?: "completed" | "not_planned" | "duplicate" | "reopened";
-	labels?: string[];
-	assignees?: string[];
-	/** Comment bodies, or a count of generated ones */
-	comments?: string[] | number;
-	/** The number is a pull request */
-	pull?: boolean;
-	/** The parent issue's number (sub-issues) */
-	parent?: number;
-	/** MOCK_FORGE_CONTEST already fired on this issue */
-	contested?: boolean;
-}
-
-export interface ForgeState {
-	/** owner/name */
-	repo: string;
-	/** The logged-in user */
-	login: string;
-	/** Assignable users' logins (default: the login) */
-	assignable?: string[];
-	/** Label names of the repo */
-	labels?: string[];
-	/** Issues and pull requests by number */
-	issues: Record<string, ForgeIssueSeed>;
-}
-
-export interface ForgeAnswer {
-	status: number;
-	body: unknown;
-}
+export type { ForgeAnswer, ForgeIssueSeed, ForgeState };
 
 const HOST = "github.com";
-let ids = 0;
-const userOf = (login: string) => ({
-	login,
-	id: [...login].reduce((sum, c) => sum * 31 + c.charCodeAt(0), 7) % 1e7,
-});
-
-function commentsOf(seed: ForgeIssueSeed): string[] {
-	if (typeof seed.comments === "number") {
-		return Array.from({ length: seed.comments }, (_, i) => `comment ${i + 1}`);
-	}
-	return seed.comments ?? [];
-}
-
 function labelNode(state: ForgeState, name: string) {
 	const index = (state.labels ?? []).findIndex(
 		(l) => l.toLowerCase() === name.toLowerCase(),
@@ -97,40 +64,6 @@ function issueNode(state: ForgeState, number: string, seed: ForgeIssueSeed) {
 	};
 }
 
-function page<T>(items: T[], query: URLSearchParams): T[] {
-	const size = Number(query.get("per_page") ?? 30);
-	const n = Number(query.get("page") ?? 1);
-	return items.slice((n - 1) * size, n * size);
-}
-
-function failures(name: string): Map<string, number> {
-	return new Map(
-		(process.env[name] ?? "")
-			.split(",")
-			.filter(Boolean)
-			.map((entry) => {
-				const at = entry.lastIndexOf(":");
-				return [entry.slice(0, at), Number(entry.slice(at + 1))] as [
-					string,
-					number,
-				];
-			}),
-	);
-}
-
-const notFound = { message: "Not Found" };
-const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-
-/** The second claimer of MOCK_FORGE_CONTEST, once per issue. */
-function contest(number: string, seed: ForgeIssueSeed): void {
-	const [target, login] = (process.env.MOCK_FORGE_CONTEST ?? "").split(":");
-	if (target !== number || !login || seed.contested) return;
-	seed.contested = true;
-	const assignees = seed.assignees ?? [];
-	if (!assignees.some((a) => same(a, login)))
-		seed.assignees = [...assignees, login];
-}
-
 interface WriteBody {
 	title?: string;
 	body?: string;
@@ -150,12 +83,6 @@ function addLabels(state: ForgeState, seed: ForgeIssueSeed, names: string[]) {
 		const labels = seed.labels ?? [];
 		if (!labels.some((l) => same(l, name))) seed.labels = [...labels, name];
 	}
-}
-
-/** Only the repo's assignable users are kept; others are dropped silently. */
-function assignableOf(state: ForgeState, logins: string[]): string[] {
-	const assignable = state.assignable ?? [state.login];
-	return logins.filter((login) => assignable.some((a) => same(a, login)));
 }
 
 function issueWrite(
@@ -225,7 +152,7 @@ function issueWrite(
 		seed.comments = [...commentsOf(seed), body.body ?? ""];
 		return {
 			status: 201,
-			body: { id: ++ids, body: body.body, user: userOf(state.login) },
+			body: { id: nextId(), body: body.body, user: userOf(state.login) },
 		};
 	}
 	if (route === "/sub_issues" && method === "POST") {
@@ -368,7 +295,7 @@ export function answer(
 			return { status: 200, body: page(children, query) };
 		}
 		const list = commentsOf(seed).map((text) => ({
-			id: ++ids,
+			id: nextId(),
 			body: text,
 			created_at: "2026-11-30T00:00:00Z",
 			user: userOf(state.login),

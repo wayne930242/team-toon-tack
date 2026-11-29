@@ -10,27 +10,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { decode } from "@toon-format/toon";
 import type { ForgeIssueSeed, ForgeState } from "./test-support/forge-mock.js";
-import { readCycleText } from "./test-support/github-workspace.js";
+import {
+	type ForgeWorkspaceOptions,
+	readCycleText,
+} from "./test-support/forge-workspace.js";
 import {
 	type LinearWorkspace,
 	runCli,
 } from "./test-support/linear-workspace.js";
-
-/** What a workspace for one provider's suite is made with. */
-export interface ForgeWorkspaceOptions {
-	/** Mapped labels; default none */
-	labels?: { in_progress?: string; in_review?: string; canceled?: string };
-	/** Ids (SKALD-n) that also sit in cycle.toon; default none */
-	localIds?: string[];
-	/** cycle.toon's status and localStatus of some of `localIds` */
-	cached?: Record<string, { status?: string; localStatus?: string }>;
-	/** The logged-in login; default wayne930242 */
-	login?: string;
-	/** Extra state: assignable users, repo labels */
-	state?: Partial<ForgeState>;
-	/** Skip config.toon and local.toon (for init) */
-	bare?: boolean;
-}
 
 /** A write request, as the mock logged it. */
 export type ForgeRequest = { method: string; path: string; body?: unknown };

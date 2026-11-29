@@ -11,7 +11,7 @@ import path from "node:path";
 import { decode } from "@toon-format/toon";
 import type { ForgeFixture, ForgeRequest } from "./forge-source.cases.js";
 import type { ForgeIssueSeed } from "./test-support/forge-mock.js";
-import { readCycleText } from "./test-support/github-workspace.js";
+import { readCycleText } from "./test-support/forge-workspace.js";
 import {
 	type LinearWorkspace,
 	runCli,
