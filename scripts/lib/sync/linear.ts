@@ -29,7 +29,7 @@ import {
 } from "../files.js";
 import { fetchIssuesPaged, MAX_FETCHED_ISSUES } from "../linear.js";
 import { resolvePull } from "../local-status.js";
-import { getReviewStatuses, getSyncStatuses } from "../status-helpers.js";
+import { getSyncStatuses } from "../status-helpers.js";
 import { downloadEmbeddedImages } from "./images.js";
 import { mergeSynced, saveSynced, sortByPriority } from "./merge.js";
 import { pushLocalStatuses } from "./push.js";
@@ -323,9 +323,6 @@ export async function syncLinear(
 	);
 	const stateMap = new Map(workflowStates.nodes.map((s) => [s.name, s.id]));
 	const statusTransitions = config.status_transitions || DEFAULT_TRANSITIONS;
-	const testingStateId = statusTransitions.testing
-		? stateMap.get(statusTransitions.testing)
-		: undefined;
 
 	// Phase 2.5: push local status changes (--update)
 	if (shouldUpdate && existingData) {
@@ -401,7 +398,6 @@ export async function syncLinear(
 	}
 
 	const tasks: Task[] = [];
-	let updatedCount = 0;
 	let processedCount = 0;
 
 	for (const issueNode of nodes) {
@@ -426,7 +422,8 @@ export async function syncLinear(
 
 		let pulled: Task["localStatus"] = "pending";
 
-		// Preserve local status & sync completed tasks to Linear
+		// Preserve local status; a plain sync never writes to the source
+		// (local changes go up with --update)
 		const existing = existingTasksMap.get(issue.identifier);
 		if (existing) {
 			pulled = resolvePull(
@@ -435,33 +432,6 @@ export async function syncLinear(
 				statusTransitions,
 				localConfig,
 			);
-
-			if (pulled === "completed" && state && testingStateId) {
-				// Skip if already in terminal states (done, testing, or cancelled type)
-				const terminalStates = [
-					statusTransitions.done,
-					...getReviewStatuses(statusTransitions, localConfig),
-				];
-				const isTerminal =
-					terminalStates.includes(state.name) || state.type === "cancelled";
-
-				if (!isTerminal) {
-					console.log(
-						`Updating ${issue.identifier} to ${statusTransitions.testing} in Linear...`,
-					);
-					const payload = await withRetry(
-						() =>
-							client.updateIssue(issue.id, {
-								stateId: testingStateId,
-							}),
-						{ label: `update ${issue.identifier}` },
-					);
-					if (!payload.success) {
-						throw new Error("Linear mutation returned success=false");
-					}
-					updatedCount++;
-				}
-			}
 		} else if (state) {
 			pulled = resolvePull(
 				undefined,
@@ -506,10 +476,5 @@ export async function syncLinear(
 		console.log(`\n✅ Synced issue ${singleIssueId}.`);
 	} else {
 		console.log(`\n✅ Synced ${tasks.length} tasks for ${cycleName}.`);
-	}
-	if (updatedCount > 0) {
-		console.log(
-			`   Updated ${updatedCount} issues to ${statusTransitions.testing} in Linear.`,
-		);
 	}
 }

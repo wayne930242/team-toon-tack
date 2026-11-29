@@ -596,6 +596,10 @@ globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
 	}
 	let payload: unknown;
 	try {
+		// MOCK_LINEAR_FAIL_QUERY names operations answered with an error
+		if (envList("MOCK_LINEAR_FAIL_QUERY").includes(name ?? "")) {
+			throw new InputError(`Refused by the fake: ${name}`);
+		}
 		payload = { data: respond(String(body.query), body.variables) };
 	} catch (error) {
 		if (!(error instanceof InputError)) throw error;

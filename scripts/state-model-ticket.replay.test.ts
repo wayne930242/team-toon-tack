@@ -90,8 +90,7 @@ test("TicketStatus#3 DoneExitMeansRecorded: done in local mode on Linear records
 
 // --- TicketStatus: LocalModeSyncReadOnly -------------------------------------
 
-// Red until B4.
-test.skip("TicketStatus#5 LocalModeSyncReadOnly: plain sync in local mode writes nothing to the source", async () => {
+test("TicketStatus#5 LocalModeSyncReadOnly: plain sync in local mode writes nothing to the source", async () => {
 	const ws = makeLinearWorkspace(
 		{ "MP-1": { state: "s-progress" } },
 		{ localConfig: { status_source: "local" } },
@@ -153,12 +152,12 @@ test.skip("TicketStatus#7b LocalModeKeepsUnpushed: sync --update pushes a local 
 
 test("TicketStatus#9 SyncFailureExits: a sync that throws exits non-zero", async () => {
 	const ws = makeLinearWorkspace({ "MP-1": { state: "s-progress" } });
-	// A completed cache entry makes plain sync push it to testing; the fake refuses
-	setLocalStatus(ws.dir, "MP-1", "completed");
+	// The issue fetch fails. (Until B4 a plain sync pushed a local completion
+	// to testing; this replay made the fake refuse that push.)
 	const run = await runCli(ws, "sync.ts", [], {
-		MOCK_LINEAR_FAIL_UPDATE: "MP-1",
+		MOCK_LINEAR_FAIL_QUERY: "issues",
 	});
-	assert.match(run.stderr + run.stdout, /success=false/);
+	assert.match(run.stderr + run.stdout, /Refused by the fake: issues/);
 	// Rule: a command that failed does not report success
 	assert.notEqual(run.exitCode, 0);
 });
