@@ -295,3 +295,26 @@ test("ttt init never echoes a token passed by mistake to --token-env or --auth",
 		expect(run.requests).toEqual([]);
 	}
 });
+
+test("ttt init --source github --user skips the logged-in user read, which an installation token cannot do", async () => {
+	const ws = makeGitHubWorkspace({}, { bare: true });
+	const run = await runCli(
+		ws,
+		"init.ts",
+		[
+			"--source",
+			"github",
+			"--repo",
+			"wayne930242/skald",
+			"--user",
+			"wayne930242",
+			"-y",
+		],
+		{},
+		undefined,
+		ws.dir,
+	);
+	expect(run.exitCode, run.stdout + run.stderr).toBe(0);
+	expect(run.requests.map((r) => r.path)).not.toContain("user");
+	expect(readAll(ws.dir)).toContain("login: wayne930242");
+});
