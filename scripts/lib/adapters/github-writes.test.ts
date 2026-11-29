@@ -24,6 +24,7 @@ function github(seed: ForgeIssueSeed, labels = {}) {
 	};
 	const writes: string[] = [];
 	const transport: ForgeTransport = {
+		forge: "GitHub",
 		host: "github.com",
 		request: async (method, path, body) => {
 			if (method !== "GET") writes.push(`${method} ${path}`);

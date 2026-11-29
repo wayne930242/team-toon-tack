@@ -8,6 +8,7 @@
 import type { Config, LocalConfig, UserConfig } from "../../utils.js";
 import type { InitOptions, InitPaths } from "../init/types.js";
 import type { SyncOptions } from "../sync/linear.js";
+import { forgeCapabilities, forgeMissingCapability } from "./forge/entry.js";
 import {
 	defaultForgeKey,
 	FORGE_TICKET_INPUT,
@@ -277,26 +278,12 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 		singleIssueId: FORGE_TICKET_INPUT,
 		parseTicketInput: (input, config) =>
 			parseForgeTicket(input, githubRepoOf(config)),
-		capabilitiesOf: (config) => {
-			const labels = config.source?.github?.labels ?? {};
-			return {
-				cycles: false,
+		capabilitiesOf: (config) =>
+			forgeCapabilities(config.source?.github?.labels ?? {}, {
 				parents: true,
-				creatorFilter: false,
-				completionModes: false,
-				fullReadBack: false,
-				createNeedsCycleData: false,
-				appActor: false,
-				localBoard: false,
-				handsOutUnassigned: false,
-				claims: !!labels.in_progress,
-				reviews: !!labels.in_review,
-				cancels: true,
-				priorities: false,
+				cancels: () => true,
 				multiAssignee: true,
-				linearConfig: false,
-			};
-		},
+			}),
 		createAdapter: (config) => {
 			const repo = githubRepoOf(config);
 			return new GitHubAdapter(
@@ -306,22 +293,7 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 				config.users,
 			);
 		},
-		missingCapability: (capability, config) => {
-			const labels = Object.values(config.labels ?? {})
-				.map((label) => `"${label.name}"`)
-				.join(", ");
-			const among = labels ? ` (the repo's labels: ${labels})` : "";
-			switch (capability) {
-				case "claims":
-					return `no label stands for In Progress on GitHub. Set source.github.labels.in_progress and status_transitions.in_progress in config.toon to an existing label${among}, or rerun 'ttt init --source github --in-progress-label <name>'. ttt never creates labels`;
-				case "reviews":
-					return `no label stands for In Review on GitHub. Set source.github.labels.in_review and status_transitions.testing in config.toon to an existing label${among}, or rerun 'ttt init --source github --in-review-label <name>'. ttt never creates labels`;
-				case "priorities":
-					return "GitHub issues have no priority field";
-				default:
-					return undefined;
-			}
-		},
+		missingCapability: forgeMissingCapability("github", "GitHub"),
 		loadInit: async () => (await import("../init/github-init.js")).initGitHub,
 		loadSync: async () => (await import("../sync/github.js")).syncGitHub,
 		ownerIdentity: byLogin,

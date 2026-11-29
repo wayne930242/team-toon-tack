@@ -44,6 +44,7 @@ function github(
 	};
 	const requests: string[] = [];
 	const transport: ForgeTransport = {
+		forge: "GitHub",
 		host: "github.com",
 		request: async (method, path) => {
 			requests.push(`${method} ${path}`);

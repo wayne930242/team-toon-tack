@@ -18,6 +18,7 @@ import {
 } from "./forge/ticket-ref.js";
 import {
 	expectOk,
+	type ForgeResponse,
 	type ForgeTransport,
 	fetchAllPages,
 } from "./forge/transport.js";
@@ -45,6 +46,9 @@ import type {
 	TaskSourceAdapter,
 	UpdateIssueFields,
 } from "./types.js";
+
+const ok = (response: ForgeResponse, what: string) =>
+	expectOk(response, what, "GitHub");
 
 export class GitHubAdapter implements TaskSourceAdapter {
 	readonly type = "github" as const;
@@ -85,7 +89,7 @@ export class GitHubAdapter implements TaskSourceAdapter {
 	 */
 	async validateConnection(): Promise<boolean> {
 		const response = await this.transport.request("GET", this.base);
-		expectOk(
+		ok(
 			response,
 			`reading ${this.repo.project} on ${this.repo.host} (does this login have access?)`,
 		);
@@ -94,7 +98,7 @@ export class GitHubAdapter implements TaskSourceAdapter {
 
 	/** The login the transport is authenticated as. */
 	async currentLogin(): Promise<GhUser> {
-		const body = expectOk(
+		const body = ok(
 			await this.transport.request("GET", "user"),
 			"reading the logged-in user",
 		);
@@ -230,7 +234,7 @@ export class GitHubAdapter implements TaskSourceAdapter {
 			`${this.base}/issues/${number}`,
 		);
 		if (response.status === 404 || response.status === 410) return null;
-		const raw = expectOk(response, `reading issue #${number}`) as GhIssue;
+		const raw = ok(response, `reading issue #${number}`) as GhIssue;
 		if (raw.pull_request) {
 			throw new Error(
 				`${this.repo.key}-${number} is a pull request; ttt tickets are issues.`,

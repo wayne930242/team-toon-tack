@@ -12,6 +12,8 @@ export interface ForgeResponse {
 }
 
 export interface ForgeTransport {
+	/** The forge's name in messages (GitHub, GitLab) */
+	readonly forge: string;
 	/** The host the transport talks to (github.com, a GitHub Enterprise host) */
 	readonly host: string;
 	/** One request; `path` is relative to the API root, query included */
@@ -38,13 +40,17 @@ export function forgeMessage(body: unknown): string | undefined {
 	return undefined;
 }
 
-/** Throws a ForgeHttpError for any answer outside 2xx. */
-export function expectOk(response: ForgeResponse, what: string): unknown {
+/** Throws a ForgeHttpError for any answer outside 2xx, naming `forge`. */
+export function expectOk(
+	response: ForgeResponse,
+	what: string,
+	forge: string,
+): unknown {
 	if (response.status >= 200 && response.status < 300) return response.body;
 	const message = forgeMessage(response.body);
 	throw new ForgeHttpError(
 		response.status,
-		`GitHub API error (${response.status}) ${what}${message ? `: ${message}` : ""}`,
+		`${forge} API error (${response.status}) ${what}${message ? `: ${message}` : ""}`,
 	);
 }
 
@@ -63,9 +69,11 @@ export async function fetchAllPages<T>(
 			"GET",
 			`${path}${separator}per_page=${pageSize}&page=${page}`,
 		);
-		const body = expectOk(response, what);
+		const body = expectOk(response, what, transport.forge);
 		if (!Array.isArray(body)) {
-			throw new Error(`GitHub API answered ${what} with a non-list body.`);
+			throw new Error(
+				`${transport.forge} API answered ${what} with a non-list body.`,
+			);
 		}
 		items.push(...(body as T[]));
 		if (body.length < pageSize || options.until?.(items)) return items;
@@ -135,6 +143,8 @@ function parseIncluded(stdout: string): ForgeResponse | null {
  * the body on stdin. gh keeps the token; ttt never sees it.
  */
 export class GhCliTransport implements ForgeTransport {
+	readonly forge = "GitHub";
+
 	constructor(readonly host: string) {}
 
 	async request(

@@ -7,101 +7,49 @@
  * where sub-issues are unavailable. An issue closed as not planned is
  * never reopened.
  */
-import type { UserConfig } from "../../utils.js";
 import { claimOnForge, type ForgeClaimIssue } from "./forge/claim.js";
-import type { ForgeLabels } from "./forge/status-map.js";
-import type { ForgeRepo } from "./forge/ticket-ref.js";
-import { expectOk, type ForgeTransport } from "./forge/transport.js";
+import {
+	expectOk,
+	type ForgeResponse,
+	type ForgeTransport,
+} from "./forge/transport.js";
+import {
+	existingLabels,
+	type ForgeWriteBase,
+	guarded,
+	labelNamesOf,
+	loginOf,
+	noEstimate,
+	noPriority,
+	reasonOf,
+	same,
+	statusLabel,
+	ticketOf as ticketIn,
+	type WriteResult,
+} from "./forge/writes.js";
 import { assigneeLogins, type GhIssue, labelName } from "./github-types.js";
 import type {
 	ClaimOutcome,
 	CreateIssueOptions,
 	SourceIssue,
-	SourceLabel,
 	UpdateIssueFields,
 } from "./types.js";
 
-export type WriteResult = { success: boolean; error?: string };
+export type { WriteResult };
 
 /** What the writes need from the adapter. */
-export interface GitHubWriteContext {
-	repo: ForgeRepo;
-	labels: ForgeLabels;
+export interface GitHubWriteContext extends ForgeWriteBase {
 	transport: ForgeTransport;
-	/** config.toon's users, to name an assignee id by its login */
-	users: Record<string, UserConfig>;
 	/** The issue as GitHub has it now; null when the repo has no such issue */
 	readRaw(number: number): Promise<GhIssue | null>;
 	toIssue(raw: GhIssue): SourceIssue;
-	/** The repo's labels, read once per run */
-	repoLabels(): Promise<SourceLabel[]>;
 }
 
-const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-const reasonOf = (error: unknown) =>
-	error instanceof Error ? error.message : String(error);
-
-/** Any throw becomes the result's error. */
-async function guarded<T extends WriteResult>(
-	run: () => Promise<T>,
-): Promise<T | WriteResult> {
-	try {
-		return await run();
-	} catch (error) {
-		return { success: false, error: reasonOf(error) };
-	}
-}
-
+const ok = (response: ForgeResponse, what: string) =>
+	expectOk(response, what, "GitHub");
 const base = (ctx: GitHubWriteContext) => `repos/${ctx.repo.project}`;
 const ticketOf = (ctx: GitHubWriteContext, number: number) =>
-	`${ctx.repo.key}-${number}`;
-
-export const NO_PRIORITY =
-	"GitHub issues have no priority field; leave out --priority";
-export const NO_ESTIMATE = "GitHub has no estimate field";
-
-/**
- * The repo's spelling of each label `names` names. A name the repo lacks
- * throws, listing the repo's labels: ttt never creates one.
- */
-export async function existingLabels(
-	ctx: GitHubWriteContext,
-	names: string[],
-	what = "label",
-): Promise<string[]> {
-	const repoLabels = await ctx.repoLabels();
-	return names.map((name) => {
-		const found = repoLabels.find((label) => same(label.name, name));
-		if (!found) {
-			const list = repoLabels.map((l) => `"${l.name}"`).join(", ") || "none";
-			throw new Error(
-				`${what} "${name}" is not a label of ${ctx.repo.project}, and ttt never creates labels. Its labels: ${list}.`,
-			);
-		}
-		return found.name;
-	});
-}
-
-/** Label names for ids from config.toon or the repo (a name passes too). */
-async function labelNamesOf(
-	ctx: GitHubWriteContext,
-	labelIds: string[],
-): Promise<string[]> {
-	const repoLabels = await ctx.repoLabels();
-	const names = labelIds.map(
-		(id) => repoLabels.find((label) => label.id === id)?.name ?? id,
-	);
-	return existingLabels(ctx, names);
-}
-
-/** The login an assignee id stands for: a config user's id or login. */
-function loginOf(ctx: GitHubWriteContext, assigneeId: string): string {
-	const users = Object.values(ctx.users);
-	const user =
-		users.find((u) => u.id === assigneeId) ??
-		users.find((u) => u.login && same(u.login, assigneeId));
-	return user?.login || assigneeId;
-}
+	ticketIn(ctx.repo, number);
 
 /** Throws unless GitHub would keep `login` as an assignee of the repo's issues. */
 async function requireAssignable(
@@ -117,7 +65,7 @@ async function requireAssignable(
 			`${login} cannot be assigned in ${ctx.repo.project}: GitHub assigns only users with access to the repo, and drops anyone else silently.`,
 		);
 	}
-	expectOk(response, `checking whether ${login} can be assigned`);
+	ok(response, `checking whether ${login} can be assigned`);
 }
 
 /** True when the repo answers the sub-issue endpoints. */
@@ -130,23 +78,8 @@ async function subIssuesAvailable(
 		`${base(ctx)}/issues/${parent}/sub_issues?per_page=1`,
 	);
 	if (response.status === 404 || response.status === 410) return false;
-	expectOk(response, `reading the sub-issues of #${parent}`);
+	ok(response, `reading the sub-issues of #${parent}`);
 	return true;
-}
-
-/** The mapped label of an open status id; the other ids have none. */
-function statusLabel(
-	ctx: GitHubWriteContext,
-	statusId: string,
-): string | undefined {
-	if (statusId !== "in_progress" && statusId !== "in_review") return undefined;
-	const label = ctx.labels[statusId];
-	if (!label) {
-		throw new Error(
-			`no label stands for ${statusId === "in_progress" ? "In Progress" : "In Review"}: set source.github.labels.${statusId} in config.toon to one of the repo's labels`,
-		);
-	}
-	return label;
 }
 
 export function createIssue(
@@ -154,9 +87,10 @@ export function createIssue(
 	options: CreateIssueOptions,
 ): Promise<{ success: boolean; issue?: SourceIssue; error?: string }> {
 	return guarded(async () => {
-		if (options.priority) return { success: false, error: NO_PRIORITY };
+		if (options.priority)
+			return { success: false, error: noPriority(ctx.repo) };
 		if (options.estimate !== undefined) {
-			return { success: false, error: NO_ESTIMATE };
+			return { success: false, error: noEstimate(ctx.repo) };
 		}
 		const labels = options.labelIds
 			? await labelNamesOf(ctx, options.labelIds)
@@ -189,7 +123,7 @@ export function createIssue(
 				error: `GitHub sub-issues are not available in ${ctx.repo.project}, so --parent is refused`,
 			};
 		}
-		const raw = expectOk(
+		const raw = ok(
 			await ctx.transport.request("POST", `${base(ctx)}/issues`, {
 				title: options.title,
 				...(options.description !== undefined
@@ -225,7 +159,7 @@ export function addComment(
 	body: string,
 ): Promise<WriteResult> {
 	return guarded(async () => {
-		expectOk(
+		ok(
 			await ctx.transport.request(
 				"POST",
 				`${base(ctx)}/issues/${Number(sourceId)}/comments`,
@@ -298,7 +232,7 @@ export function updateIssueStatus(
 		const has = (name: string) => current.some((c) => same(c, name));
 		const path = `${base(ctx)}/issues/${number}`;
 		if (label && !has(label)) {
-			expectOk(
+			ok(
 				await ctx.transport.request("POST", `${path}/labels`, {
 					labels: [label],
 				}),
@@ -313,7 +247,7 @@ export function updateIssueStatus(
 				`${path}/labels/${encodeURIComponent(name)}`,
 			);
 			if (removed.status !== 404) {
-				expectOk(removed, `removing "${name}" from #${number}`);
+				ok(removed, `removing "${name}" from #${number}`);
 			}
 		}
 		const state =
@@ -327,7 +261,7 @@ export function updateIssueStatus(
 			(state.state === "open" ||
 				(statusId === "not_planned" ? canceled : !canceled));
 		if (!done) {
-			expectOk(
+			ok(
 				await ctx.transport.request("PATCH", path, state),
 				`setting #${number} ${state.state}`,
 			);
@@ -343,10 +277,10 @@ export function updateIssue(
 ): Promise<WriteResult> {
 	return guarded(async () => {
 		if (fields.priority !== undefined) {
-			return { success: false, error: NO_PRIORITY };
+			return { success: false, error: noPriority(ctx.repo) };
 		}
 		if (fields.estimate !== undefined) {
-			return { success: false, error: NO_ESTIMATE };
+			return { success: false, error: noEstimate(ctx.repo) };
 		}
 		if (fields.parentIssueId !== undefined) {
 			return {
@@ -387,7 +321,7 @@ export function updateIssue(
 			];
 		}
 		if (Object.keys(patch).length > 0) {
-			expectOk(
+			ok(
 				await ctx.transport.request(
 					"PATCH",
 					`${base(ctx)}/issues/${number}`,
@@ -415,7 +349,7 @@ export function cancelIssue(
 function claimTarget(ctx: GitHubWriteContext, number: number): ForgeClaimIssue {
 	const path = `${base(ctx)}/issues/${number}`;
 	const send = async (method: string, sub: string, body?: unknown) => {
-		expectOk(
+		ok(
 			await ctx.transport.request(method, `${path}${sub}`, body),
 			`${method} ${sub || "issue"} of #${number}`,
 		);
@@ -438,7 +372,7 @@ function claimTarget(ctx: GitHubWriteContext, number: number): ForgeClaimIssue {
 				`${path}/labels/${encodeURIComponent(name)}`,
 			);
 			if (response.status !== 404) {
-				expectOk(response, `removing "${name}" from #${number}`);
+				ok(response, `removing "${name}" from #${number}`);
 			}
 		},
 		// POST keeps the other assignees; DELETE removes only these
