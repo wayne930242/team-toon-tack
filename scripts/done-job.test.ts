@@ -1,7 +1,7 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 import { execSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { encode } from "@toon-format/toon";
@@ -256,5 +256,28 @@ test("ttt done under strict_review skips a ticket already at the testing status"
 	assert.deepEqual(
 		requests.filter((r) => r.name === "updateIssue").map((r) => r.variables.id),
 		["uuid-MP-2"],
+	);
+});
+
+test("local-mode ttt done --from-remote without cycle.toon records nothing and exits 1 (A-F001)", async () => {
+	const workspace = makeLinearWorkspace(
+		{ "MP-1": { state: "s-progress" } },
+		{ localConfig: { status_source: "local" } },
+	);
+	rmSync(path.join(workspace.dir, "cycle.toon"));
+
+	const { stdout, stderr, exitCode, requests } = await runCli(
+		workspace,
+		"done-job.ts",
+		["MP-1", "--from-remote", "-m", "merged"],
+	);
+
+	assert.equal(exitCode, 1, stdout);
+	assert.doesNotMatch(stdout, /任務完成/);
+	assert.match(stderr, /MP-1/);
+	assert.equal(readRemote(workspace)["MP-1"].status, "In Progress");
+	assert.equal(
+		requests.some((r) => /update|create/i.test(r.name)),
+		false,
 	);
 });

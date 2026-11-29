@@ -256,7 +256,15 @@ async function completeTask(task: Task, run: DoneRun): Promise<DoneOutcome> {
 			existingData.updatedAt = new Date().toISOString();
 			return existingData;
 		});
-		if (saved) console.log(`Local: ${task.id} → completed`);
+		if (saved) {
+			console.log(`Local: ${task.id} → completed`);
+		} else if (!completionResult) {
+			// Neither the source nor cycle.toon holds the completion
+			return failed(
+				task.id,
+				`Cannot record the completion of ${task.id}: there is no cycle.toon, and status_source is local, so the source was not changed. Run 'ttt sync' first, then 'ttt done ${task.id}'.`,
+			);
+		}
 	}
 
 	return { id: task.id, kind: "done", task, status: completionResult?.status };
