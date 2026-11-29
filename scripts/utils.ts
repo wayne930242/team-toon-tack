@@ -379,6 +379,20 @@ export async function getUserEmails(): Promise<string[]> {
 }
 
 /**
+ * @deprecated Use getUserEmails() instead. Returns the first user's email;
+ * kept because the package's public entry exported it in v3.17.0.
+ */
+export async function getUserEmail(): Promise<string> {
+	const emails = await getUserEmails();
+	if (emails.length === 0) {
+		console.error("Error: No current user configured.");
+		console.error("Run `ttt init` to configure users.");
+		process.exit(1);
+	}
+	return emails[0];
+}
+
+/**
  * Who "me" is when no current_user is configured. A personal API key can be
  * left unscoped (all users), but an OAuth app is not a person: it must be
  * told whose tickets to track, via LINEAR_TTT_USER, or the command fails.
