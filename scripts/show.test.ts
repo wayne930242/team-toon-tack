@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { encode } from "@toon-format/toon";
+import { decode, encode } from "@toon-format/toon";
+import { makeGitHubWorkspace } from "./test-support/github-workspace.js";
+import { runCli } from "./test-support/linear-workspace.js";
 
 test("ttt show <id> prints the Status line", async () => {
 	const dir = mkdtempSync(path.join(tmpdir(), "ttt-show-test-"));
@@ -248,4 +250,51 @@ test("ttt show --any-cycle without --remote fails instead of being ignored", asy
 
 	assert.notEqual(exitCode, 0);
 	assert.match(stderr, /--any-cycle needs --remote/);
+});
+
+test("ttt show <id> --remote --toon prints the ticket and its comments as one TOON document", async () => {
+	const ws = makeGitHubWorkspace(
+		{
+			"3": {
+				title: "Fix the dice roller",
+				body: "Rolls skip 6.",
+				labels: ["bug", "status: in progress"],
+				assignees: ["wayne930242", "octocat"],
+				comments: ["First note", "Second, with a newline\nand: a colon"],
+			},
+			"4": { state: "closed", state_reason: "completed" },
+		},
+		{ labels: { in_progress: "status: in progress" } },
+	);
+	const run = await runCli(ws, "show.ts", ["SKALD-3", "--remote", "--toon"]);
+	assert.equal(run.exitCode, 0, run.stderr);
+	const out = decode(run.stdout) as {
+		ticket: Record<string, unknown>;
+		comments: { body: string; user?: string }[];
+	};
+	assert.equal(out.ticket.id, "SKALD-3");
+	assert.equal(out.ticket.title, "Fix the dice roller");
+	assert.equal(out.ticket.status, "status: in progress");
+	assert.equal(out.ticket.state, "open");
+	assert.deepEqual(out.ticket.labels, ["bug", "status: in progress"]);
+	assert.deepEqual(out.ticket.assignees, ["wayne930242", "octocat"]);
+	assert.equal(out.ticket.url, "https://github.com/wayne930242/skald/issues/3");
+	assert.deepEqual(
+		out.comments.map((c) => c.body),
+		["First note", "Second, with a newline\nand: a colon"],
+	);
+
+	const closed = await runCli(ws, "show.ts", ["4", "--remote", "--toon"]);
+	assert.equal(closed.exitCode, 0, closed.stderr);
+	const done = decode(closed.stdout) as { ticket: Record<string, unknown> };
+	assert.equal(done.ticket.state, "closed");
+	assert.equal(done.ticket.status, "Closed");
+});
+
+test("ttt show --toon needs --remote and one ticket", async () => {
+	const ws = makeGitHubWorkspace({ "3": {} });
+	const run = await runCli(ws, "show.ts", ["SKALD-3", "--toon"]);
+	assert.equal(run.exitCode, 1);
+	assert.match(run.stderr, /--toon needs --remote and one ticket/);
+	assert.equal(run.stdout, "");
 });
