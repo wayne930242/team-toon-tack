@@ -218,17 +218,24 @@ export async function cmdTrain(args: string[]): Promise<void> {
 }
 
 export async function cmdSeal(args: string[]): Promise<void> {
-	const parsed = parseFlags(args, { "--gated-head": "value" });
-	const id = requireId(parsed, "seal <id> --gated-head <sha>");
+	const parsed = parseFlags(args, {
+		"--gated-head": "value",
+		"--force": "switch",
+	});
+	const id = requireId(parsed, "seal <id> --gated-head <sha> [--force]");
 	const gatedHead = parsed.values["--gated-head"];
 	if (!gatedHead) throw new OrderError("seal needs --gated-head <sha>.");
 	const stamp = stampFor(await loadLocalConfig());
-	const order = await updateOrder(id, (o) => sealOrder(o, gatedHead, stamp));
+	const force = parsed.switches.has("--force");
+	const order = await updateOrder(id, (o) =>
+		sealOrder(o, gatedHead, stamp, force),
+	);
 	for (const ticket of order.tickets) {
-		const stale = ticket.state === "in-review" && reviewStaleness(ticket);
-		if (stale) {
+		if (ticket.state !== "in-review") continue;
+		const stale = reviewStaleness(ticket);
+		if (stale || !ticket.review) {
 			console.error(
-				`⚠️ ${ticket.id}: its review is stale (reviewed ${stale.reviewed}, head now ${stale.head}); record the new verdict with 'ttt order set ${id} ${ticket.id} --review ...'.`,
+				`⚠️ ${ticket.id}: sealed with --force over ${stale ? `a stale review (reviewed ${stale.reviewed}, head now ${stale.head})` : "no review"}.`,
 			);
 		}
 	}

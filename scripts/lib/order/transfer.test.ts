@@ -21,6 +21,16 @@ import {
 } from "./transfer.js";
 import { OrderError, type WorkOrder } from "./types.js";
 
+/** Record a passing review on every in-review ticket without one: seal needs it. */
+function approved<T extends { tickets: { state: string; review?: string }[] }>(
+	order: T,
+): T {
+	for (const ticket of order.tickets) {
+		if (ticket.state === "in-review") ticket.review ??= "P0/P1=0";
+	}
+	return order;
+}
+
 const box = { by: "coord@box", at: "2026-11-11T01:00:00.000Z" };
 
 function order(id = "app/2026-11-11-a"): WorkOrder {
@@ -39,7 +49,7 @@ function order(id = "app/2026-11-11-a"): WorkOrder {
 		box,
 	);
 	markInReview(o, ["MP-1", "MP-2"], box);
-	sealOrder(o, "5d6e7f8", box);
+	sealOrder(approved(o), "5d6e7f8", box);
 	handOff(o, box);
 	return o;
 }

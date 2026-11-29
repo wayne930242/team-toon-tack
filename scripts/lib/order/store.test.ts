@@ -33,6 +33,16 @@ import {
 } from "./store.js";
 import { OrderError } from "./types.js";
 
+/** Record a passing review on every in-review ticket without one: seal needs it. */
+function approved<T extends { tickets: { state: string; review?: string }[] }>(
+	order: T,
+): T {
+	for (const ticket of order.tickets) {
+		if (ticket.state === "in-review") ticket.review ??= "P0/P1=0";
+	}
+	return order;
+}
+
 const stamp = { by: "coord@box", at: "2026-11-11T01:00:00.000Z" };
 let dir: string;
 let previousDir: string | undefined;
@@ -74,7 +84,7 @@ test("--order auto fills the open order, and opens the next letter once it is se
 
 	await updateOrder(again.order.id, (o) => {
 		markInReview(o, ["MP-1", "MP-2"], stamp);
-		sealOrder(o, "5d6e7f8", stamp);
+		sealOrder(approved(o), "5d6e7f8", stamp);
 	});
 	await assert.rejects(
 		checkClaimTarget({ order: "app/2026-11-11-a" }, ["MP-3"]),
@@ -94,7 +104,7 @@ test("a ticket riding one order cannot be claimed into another", async () => {
 	const { order } = await addClaimedTickets(target, ["MP-1"], stamp);
 	await updateOrder(order.id, (o) => {
 		markInReview(o, ["MP-1"], stamp);
-		sealOrder(o, "5d6e7f8", stamp);
+		sealOrder(approved(o), "5d6e7f8", stamp);
 	});
 
 	await assert.rejects(
@@ -154,7 +164,7 @@ test("a refused change writes nothing", async () => {
 	await assert.rejects(
 		updateOrder(order.id, (o) => {
 			o.tickets[0].mr = "!half-done";
-			sealOrder(o, "5d6e7f8", stamp);
+			sealOrder(approved(o), "5d6e7f8", stamp);
 		}),
 		/Cannot seal/,
 	);
@@ -237,7 +247,7 @@ test("carry refuses a ticket another order of the project holds, and a returned 
 	const a = await updateOrder(first.order.id, (o) => {
 		markInReview(o, ["MP-1", "MP-2"], stamp);
 		returnTickets(o, ["MP-1"], "pulled", stamp);
-		sealOrder(o, "5d6e7f8", stamp);
+		sealOrder(approved(o), "5d6e7f8", stamp);
 	});
 	const [returned, held] = a.tickets;
 	// Order b took MP-1 again, without its history, and was sealed too
@@ -245,7 +255,7 @@ test("carry refuses a ticket another order of the project holds, and a returned 
 	assert.equal(second.order.id, "app/2026-11-11-b", "returned: free to claim");
 	await updateOrder(second.order.id, (o) => {
 		markInReview(o, ["MP-1"], stamp);
-		sealOrder(o, "6e7f8a9", stamp);
+		sealOrder(approved(o), "6e7f8a9", stamp);
 	});
 	assert.equal(
 		(await findTicketSource("app", "MP-1", null))?.id,

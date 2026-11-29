@@ -512,6 +512,17 @@ describe("commands on the local source", () => {
 		);
 		expect(issue(ws, "MP-2").state).toBe("In Progress");
 
+		for (const id of ["MP-1", "MP-3"]) {
+			ok(
+				await runLocal(ws, "order.ts", [
+					"set",
+					order,
+					id,
+					"--review",
+					"P0/P1=0",
+				]),
+			);
+		}
 		ok(
 			await runLocal(ws, "order.ts", [
 				"seal",

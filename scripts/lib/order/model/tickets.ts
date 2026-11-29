@@ -229,11 +229,16 @@ export function setTrain(
 	);
 }
 
-/** Fix the batch on a gated head. Sealing again records a new gated head. */
+/**
+ * Fix the batch on a gated head. Sealing again records a new gated head.
+ * Every ticket in review needs a review verdict for its recorded head;
+ * `force` seals over a missing or stale one and logs that it did.
+ */
 export function sealOrder(
 	order: WorkOrder,
 	gatedHead: string,
 	stamp: Stamp,
+	force = false,
 ): void {
 	assertWritable(order);
 	assertSha(gatedHead, "--gated-head");
@@ -255,10 +260,28 @@ export function sealOrder(
 			`Cannot seal ${order.id}: it has no ticket in review.`,
 		);
 	}
+	const unreviewed = order.tickets
+		.filter((t) => t.state === "in-review")
+		.flatMap((t) => {
+			if (!t.review) return [`${t.id} (no review)`];
+			const stale = reviewStaleness(t);
+			return stale
+				? [`${t.id} (reviewed ${stale.reviewed}, head now ${stale.head})`]
+				: [];
+		});
+	if (unreviewed.length > 0 && !force) {
+		throw new OrderError(
+			`Cannot seal ${order.id}: ${unreviewed.join(", ")}. Record the verdict for the current head with 'ttt order set ${order.id} <ticket> --review ...', or pass --force to seal anyway.`,
+		);
+	}
 	const resealed = order.stage === "sealed";
 	order.stage = "sealed";
 	order.train.gated_head = gatedHead;
-	log(order, stamp, `${resealed ? "resealed" : "sealed"} at ${gatedHead}`);
+	log(
+		order,
+		stamp,
+		`${resealed ? "resealed" : "sealed"} at ${gatedHead}${unreviewed.length > 0 ? ` (forced over ${unreviewed.join(", ")})` : ""}`,
+	);
 }
 
 export function dropTicket(

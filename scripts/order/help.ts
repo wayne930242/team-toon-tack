@@ -33,9 +33,12 @@ Commands:
         tickets are left where they are.
   train <id> [--branch <b>] [--mr <mr>]
         Record the train branch and its merge request.
-  seal <id> --gated-head <sha>
+  seal <id> --gated-head <sha> [--force]
         Fix the batch: no more tickets. Every ticket must be in review,
-        dropped, or returned. Sealing again records a new gated head.
+        dropped, or returned, and each one in review needs a review
+        verdict recorded on its current head ('set --review'); --force
+        seals over a missing or stale one. Sealing again records a new
+        gated head.
         A later set --head/--review, drop, rework, or return opens the
         order again and clears the gated head: gate and seal it anew.
   drop <id> <ticket> --reason <text> [--notice]

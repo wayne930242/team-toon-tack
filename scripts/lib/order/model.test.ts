@@ -29,6 +29,16 @@ import {
 } from "./model.js";
 import { OrderError, type WorkOrder } from "./types.js";
 
+/** Record a passing review on every in-review ticket without one: seal needs it. */
+function approved<T extends { tickets: { state: string; review?: string }[] }>(
+	order: T,
+): T {
+	for (const ticket of order.tickets) {
+		if (ticket.state === "in-review") ticket.review ??= "P0/P1=0";
+	}
+	return order;
+}
+
 const box = { by: "coord@box", at: "2026-11-11T01:00:00.000Z" };
 const mac = { by: "integ@mac", at: "2026-11-11T05:00:00.000Z" };
 
@@ -37,7 +47,7 @@ function sealedOrder(): WorkOrder {
 	const order = newOrder("app/2026-11-11-a", box);
 	addTickets(order, ["MP-1", "MP-2"], box);
 	markInReview(order, ["MP-1", "MP-2"], box);
-	sealOrder(order, "5d6e7f8", box);
+	sealOrder(approved(order), "5d6e7f8", box);
 	return order;
 }
 
@@ -134,11 +144,11 @@ test("seal needs every ticket in review or dropped, then takes no more tickets",
 	markInReview(order, ["MP-1"], box);
 
 	assert.throws(
-		() => sealOrder(order, "5d6e7f8", box),
+		() => sealOrder(approved(order), "5d6e7f8", box),
 		/MP-2 still in progress.*ttt order review.*ttt order drop/,
 	);
 	dropTicket(order, "MP-2", "not ready", box);
-	sealOrder(order, "5d6e7f8", box);
+	sealOrder(approved(order), "5d6e7f8", box);
 
 	assert.equal(order.stage, "sealed");
 	assert.equal(order.train.gated_head, "5d6e7f8");
@@ -153,7 +163,7 @@ test("seal needs every ticket in review or dropped, then takes no more tickets",
 
 	// A reworked ticket stays in its order: new head, new gate
 	setTicket(order, "MP-1", { head: "2b3c4d5" }, box);
-	sealOrder(order, "6e7f8a9", box);
+	sealOrder(approved(order), "6e7f8a9", box);
 	assert.equal(order.train.gated_head, "6e7f8a9");
 });
 
@@ -176,7 +186,7 @@ test("a handed-off copy refuses every write and says how to get it back", () => 
 		() => setTicket(order, "MP-1", { mr: "!1" }, box),
 		() => markInReview(order, ["MP-1"], box),
 		() => setTrain(order, { mr: "!900" }, box),
-		() => sealOrder(order, "5d6e7f8", box),
+		() => sealOrder(approved(order), "5d6e7f8", box),
 		() => dropTicket(order, "MP-1", "x", box),
 		() => handOff(order, box),
 		() => recordMerge(order, "9a8b7c6", undefined, box),
@@ -252,7 +262,7 @@ test("the order closes when its last in-review ticket is done; dropped ones do n
 	dropTicket(order, "MP-2", "returned", box);
 	// The drop reopened the order: it is gated and sealed again without MP-2
 	assert.equal(order.stage, "open");
-	sealOrder(order, "6e7f8a9", box);
+	sealOrder(approved(order), "6e7f8a9", box);
 	recordMerge(order, "9a8b7c6", undefined, mac);
 
 	assert.equal(closeIfComplete(order, mac), false);
@@ -293,7 +303,7 @@ test("a returned ticket keeps its record, never blocks seal or close, and return
 	addTickets(order, ["MP-1", "MP-2"], box);
 	setTicket(order, "MP-2", { mr: "!813", head: "1a2b3c4" }, box);
 	markInReview(order, ["MP-1", "MP-2"], box);
-	sealOrder(order, "5d6e7f8", box);
+	sealOrder(approved(order), "5d6e7f8", box);
 
 	assert.deepEqual(returnTickets(order, ["MP-2"], "pair not ready", mac), [
 		"MP-2",
@@ -316,7 +326,7 @@ test("a returned ticket keeps its record, never blocks seal or close, and return
 	);
 
 	// Sealing again accepts it like a dropped ticket
-	sealOrder(order, "6e7f8a9", mac);
+	sealOrder(approved(order), "6e7f8a9", mac);
 	recordMerge(order, "9a8b7c6", undefined, mac);
 	markTicketDone(order, "MP-1", "Done", mac);
 	assert.equal(closeIfComplete(order, mac), true);
@@ -345,7 +355,10 @@ test("rework reopens a sealed order and clears its gated head; a merged order re
 	assert.match(order.log.at(-1)?.event ?? "", /gated head 5d6e7f8 cleared/);
 	// Asking again changes nothing
 	assert.equal(reworkTicket(order, "MP-1", "gate red", mac), false);
-	assert.throws(() => sealOrder(order, "6e7f8a9", mac), /still in progress/);
+	assert.throws(
+		() => sealOrder(approved(order), "6e7f8a9", mac),
+		/still in progress/,
+	);
 
 	// In an open order only the ticket moves
 	assert.equal(reworkTicket(order, "MP-2", "review fix", mac), true);
@@ -444,7 +457,9 @@ test("carry fills in a ticket claimed without its history, revives one that left
 	assert.deepEqual(markCarriedAway(source, ["MP-1"], dest.id, mac), []);
 
 	markInReview(dest, ["MP-1", "MP-2", "MP-3"], mac);
-	sealOrder(dest, "5d6e7f8", mac);
+	// MP-1's carried review is stale: only a forced seal takes it
+	assert.throws(() => sealOrder(approved(dest), "5d6e7f8", mac), /--force/);
+	sealOrder(approved(dest), "5d6e7f8", mac, true);
 	assert.throws(
 		() => adoptCarried(dest, source.id, source.tickets, mac),
 		/takes no more tickets/,
@@ -576,4 +591,20 @@ test("a merged order refuses set and drop, and still takes a return", () => {
 	assert.throws(() => dropTicket(order, "MP-2", "late", mac), /already merged/);
 	assert.deepEqual(returnTickets(order, ["MP-2"], "reverted", mac), ["MP-2"]);
 	assert.equal(order.stage, "merged");
+});
+
+test("seal refuses a ticket in review with no review or a stale one, unless forced", () => {
+	const order = newOrder("app/2026-11-11-a", box);
+	addTickets(order, ["MP-1", "MP-2"], box);
+	setTicket(order, "MP-1", { head: "1a2b3c4", review: "P0/P1=0" }, box);
+	setTicket(order, "MP-1", { head: "2b3c4d5" }, box);
+	markInReview(order, ["MP-1", "MP-2"], box);
+	assert.throws(
+		() => sealOrder(order, "5d6e7f8", box),
+		/MP-1 \(reviewed 1a2b3c4, head now 2b3c4d5\), MP-2 \(no review\)/,
+	);
+	assert.equal(order.stage, "open");
+	sealOrder(order, "5d6e7f8", box, true);
+	assert.equal(order.stage, "sealed");
+	assert.match(order.log.at(-1)?.event ?? "", /forced over MP-1/);
 });
