@@ -149,55 +149,38 @@ export function applySteps(
 	return task.localStatus;
 }
 
+/** What a pull knows besides the two statuses. */
+export interface PullContext {
+	/** status_source: remote writes the source at once, local waits for --update */
+	mode: "remote" | "local";
+	/** The source status cycle.toon last saw for the ticket */
+	seenStatus?: string;
+}
+
 /**
- * The pull rule for a ticket the cache holds: keep optimistic local
- * progress for active tasks, but let explicit remote review, completed, or
- * blocked states override stale local state.
+ * The pull rule for a ticket the cache holds. In remote mode every command
+ * writes the source first, so the source status wins. In local mode a local
+ * change waits for `sync --update`: it wins until the source moves away
+ * from the status the cache last saw, and then the source wins.
  */
 export function resolvePull(
 	existingLocalStatus: LocalStatus | undefined,
 	remoteStatus: string,
 	transitions: StatusTransitions,
-	localConfig?: LocalConfig,
+	localConfig: LocalConfig | undefined,
+	context: PullContext,
 ): LocalStatus {
 	const remoteLocalStatus = mapRemoteToLocalStatus(
 		remoteStatus,
 		transitions,
 		localConfig,
 	);
-
-	if (!existingLocalStatus) {
+	if (!existingLocalStatus || context.mode === "remote") {
 		return remoteLocalStatus;
 	}
-
-	if (
-		remoteLocalStatus === "in-review" ||
-		remoteLocalStatus === "completed" ||
-		remoteLocalStatus === "blocked"
-	) {
-		return remoteLocalStatus;
-	}
-
-	// Remote already advanced past a stale local "pending" cache (e.g. another
-	// checkout/session started the task first) — adopt it, otherwise the task
-	// stays selectable by `work-on next` even though it's already claimed.
-	if (
-		remoteLocalStatus === "in-progress" &&
-		existingLocalStatus === "pending"
-	) {
-		return remoteLocalStatus;
-	}
-
-	// "in-review" is never set by a local command (only by a prior sync), so
-	// it can't be an unconfirmed optimistic write. If remote has since moved
-	// off it (e.g. sent back to in-progress after failing review), that's an
-	// explicit remote change — adopt it instead of leaving the task stuck
-	// showing "in-review" forever.
-	if (existingLocalStatus === "in-review") {
-		return remoteLocalStatus;
-	}
-
-	return existingLocalStatus;
+	const sourceMoved =
+		context.seenStatus !== undefined && context.seenStatus !== remoteStatus;
+	return sourceMoved ? remoteLocalStatus : existingLocalStatus;
 }
 
 /**

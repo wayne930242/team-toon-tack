@@ -32,7 +32,7 @@ import { resolvePull } from "../local-status.js";
 import { getSyncStatuses } from "../status-helpers.js";
 import { downloadEmbeddedImages } from "./images.js";
 import { saveSynced } from "./merge.js";
-import { pushLocalStatuses } from "./push.js";
+import { pushLocalStatuses, updateTarget } from "./push.js";
 
 export interface SyncOptions {
 	shouldUpdate: boolean;
@@ -323,25 +323,13 @@ export async function syncLinear(
 	);
 	const stateMap = new Map(workflowStates.nodes.map((s) => [s.name, s.id]));
 	const statusTransitions = config.status_transitions || DEFAULT_TRANSITIONS;
+	const pullMode = localConfig.status_source === "local" ? "local" : "remote";
 
 	// Phase 2.5: push local status changes (--update)
 	if (shouldUpdate && existingData) {
 		await pushLocalStatuses(existingData.tasks, {
 			sourceName: "Linear",
-			targetFor: (task) => {
-				if (task.localStatus === "in-progress") {
-					return task.status !== statusTransitions.in_progress
-						? statusTransitions.in_progress
-						: undefined;
-				}
-				if (task.localStatus === "completed" && statusTransitions.testing) {
-					const terminal = [statusTransitions.done, statusTransitions.testing];
-					return terminal.includes(task.status)
-						? undefined
-						: statusTransitions.testing;
-				}
-				return undefined;
-			},
+			targetFor: (task) => updateTarget(task, statusTransitions, localConfig),
 			statusId: (name) => stateMap.get(name),
 			write: async (task, stateId) => {
 				try {
@@ -431,6 +419,7 @@ export async function syncLinear(
 				state?.name ?? "",
 				statusTransitions,
 				localConfig,
+				{ mode: pullMode, seenStatus: existing.status },
 			);
 		} else if (state) {
 			pulled = resolvePull(
@@ -438,6 +427,7 @@ export async function syncLinear(
 				state.name,
 				statusTransitions,
 				localConfig,
+				{ mode: pullMode },
 			);
 			if (state.type === "completed") {
 				pulled = "completed";
@@ -475,6 +465,7 @@ export async function syncLinear(
 				task.status,
 				statusTransitions,
 				localConfig,
+				{ mode: pullMode, seenStatus: cached.status },
 			),
 	});
 

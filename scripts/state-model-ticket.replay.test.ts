@@ -108,8 +108,7 @@ test("TicketStatus#5 LocalModeSyncReadOnly: plain sync in local mode writes noth
 
 // --- TicketStatus: UpdateReachesDoneTarget -------------------------------------
 
-// Red until B10.
-test.skip("TicketStatus#4 UpdateReachesDoneTarget: sync --update moves a locally completed ticket where ttt done would (Done, simple mode)", async () => {
+test("TicketStatus#4 UpdateReachesDoneTarget: sync --update moves a locally completed ticket where ttt done would (Done, simple mode)", async () => {
 	const ws = makeLinearWorkspace(
 		{ "MP-1": { state: "s-progress" } },
 		{ localConfig: { status_source: "local" } },
@@ -123,8 +122,7 @@ test.skip("TicketStatus#4 UpdateReachesDoneTarget: sync --update moves a locally
 
 // --- TicketStatus: LocalModeKeepsUnpushed --------------------------------------
 
-// Red until B10.
-test.skip("TicketStatus#7 LocalModeKeepsUnpushed: a plain sync keeps a local in-review that was never pushed", async () => {
+test("TicketStatus#7 LocalModeKeepsUnpushed: a plain sync keeps a local in-review that was never pushed", async () => {
 	const ws = makeLinearWorkspace(
 		{ "MP-1": { state: "s-progress" } },
 		{ localConfig: { status_source: "local" } },
@@ -137,8 +135,7 @@ test.skip("TicketStatus#7 LocalModeKeepsUnpushed: a plain sync keeps a local in-
 	assert.equal(readLocalStatuses(ws)["MP-1"], "in-review");
 });
 
-// Red until B10.
-test.skip("TicketStatus#7b LocalModeKeepsUnpushed: sync --update pushes a local in-review", async () => {
+test("TicketStatus#7b LocalModeKeepsUnpushed: sync --update pushes a local in-review", async () => {
 	const ws = makeLinearWorkspace(
 		{ "MP-1": { state: "s-progress" } },
 		{ localConfig: { status_source: "local" } },

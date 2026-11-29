@@ -10,6 +10,7 @@ import {
 	type LocalStatus,
 	LocalStatusError,
 	renderLocalStatusChart,
+	resolvePull,
 	stepLocalStatus,
 	TRANSITIONS,
 } from "./local-status.js";
@@ -93,4 +94,42 @@ test("only lib/local-status.ts writes localStatus", () => {
 			);
 	});
 	expect(writes).toEqual([]);
+});
+
+const transitions = {
+	todo: "Todo",
+	in_progress: "In Progress",
+	done: "Done",
+	testing: "In Review",
+};
+
+test("pull in remote mode: the source status wins", () => {
+	expect(
+		resolvePull("in-progress", "Todo", transitions, undefined, {
+			mode: "remote",
+			seenStatus: "Todo",
+		}),
+	).toBe("pending");
+	expect(
+		resolvePull("pending", "In Review", transitions, undefined, {
+			mode: "remote",
+		}),
+	).toBe("in-review");
+});
+
+test("pull in local mode: an unpushed local status wins until the source moves", () => {
+	const local = { mode: "local" as const, seenStatus: "In Progress" };
+	expect(
+		resolvePull("in-review", "In Progress", transitions, undefined, local),
+	).toBe("in-review");
+	expect(
+		resolvePull("completed", "In Progress", transitions, undefined, local),
+	).toBe("completed");
+	// Someone moved it at the source since this cache saw it
+	expect(resolvePull("in-review", "Todo", transitions, undefined, local)).toBe(
+		"pending",
+	);
+	expect(resolvePull(undefined, "Done", transitions, undefined, local)).toBe(
+		"completed",
+	);
 });

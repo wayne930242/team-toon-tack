@@ -2,7 +2,39 @@
  * `ttt sync --update`: push local statuses to the source, one ticket at a
  * time. A ticket that fails is reported and the rest still go.
  */
-import type { Task } from "../../utils.js";
+import type { LocalConfig, StatusTransitions, Task } from "../../utils.js";
+import { getReviewStatuses } from "../status-helpers.js";
+
+/**
+ * Where `sync --update` moves a ticket, the same on every source: a local
+ * claim to the in-progress status, a local review to the testing status,
+ * a local completion to the done status (where remote-mode `ttt done`
+ * leaves it in simple mode). A ticket already there stays.
+ */
+export function updateTarget(
+	task: Task,
+	transitions: StatusTransitions,
+	localConfig: LocalConfig,
+): string | undefined {
+	switch (task.localStatus) {
+		case "in-progress":
+			return task.status !== transitions.in_progress
+				? transitions.in_progress
+				: undefined;
+		case "in-review": {
+			const testing = transitions.testing ?? localConfig.dev_testing_status;
+			const there = [
+				transitions.done,
+				...getReviewStatuses(transitions, localConfig),
+			];
+			return testing && !there.includes(task.status) ? testing : undefined;
+		}
+		case "completed":
+			return task.status !== transitions.done ? transitions.done : undefined;
+		default:
+			return undefined;
+	}
+}
 
 export interface PushPlan {
 	/** The source's name in messages ("Linear", "Trello") */

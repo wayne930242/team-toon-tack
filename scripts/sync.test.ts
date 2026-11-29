@@ -145,7 +145,7 @@ test("sync (Linear): an unknown single ticket exits 1 and leaves cycle.toon", as
 	assert.equal(readFileSync(path.join(ws.dir, "cycle.toon"), "utf8"), before);
 });
 
-test("sync (Linear): --update pushes a local claim to In Progress and a local completion to testing", async () => {
+test("sync (Linear): --update pushes a local claim to In Progress and a local completion to Done", async () => {
 	const ws = makeLinearWorkspace(
 		{ "MP-1": { state: "s-todo" }, "MP-2": { state: "s-progress" } },
 		{ localConfig: { status_source: "local" } },
@@ -159,7 +159,7 @@ test("sync (Linear): --update pushes a local claim to In Progress and a local co
 	assert.match(run.stdout, /Pushed 2 status updates to Linear\./);
 	assert.deepEqual(
 		[readRemote(ws)["MP-1"].status, readRemote(ws)["MP-2"].status],
-		["In Progress", "In Review"],
+		["In Progress", "Done"],
 	);
 	// MP-2 left the Todo/In Progress filter with the push
 	assert.deepEqual(readLocalStatuses(ws), { "MP-1": "in-progress" });
@@ -192,21 +192,27 @@ test("sync (Trello): a full sync keeps the cards in the Todo and In Progress lis
 	);
 });
 
-test("sync (Trello): --update moves local work to its list, completed to Done", async () => {
+test("sync (Trello): --update moves local work to its list, review to testing, completed to Done", async () => {
 	const ws = makeTrelloWorkspace(
-		{ TodoCard: { list: "list-todo" }, WorkCard: { list: "list-progress" } },
+		{
+			TodoCard: { list: "list-todo" },
+			WorkCard: { list: "list-progress" },
+			LookCard: { list: "list-progress" },
+		},
 		{ localConfig: { status_source: "local" } },
 	);
 	editCycle(ws, (d) => {
 		d.tasks[0].localStatus = "in-progress";
 		d.tasks[1].localStatus = "completed";
+		d.tasks[2].localStatus = "in-review";
 	});
 	const run = await runCli(ws, "sync.ts", ["--update"]);
 	assert.equal(run.exitCode, 0, run.stderr);
-	assert.match(run.stdout, /Pushed 2 status updates to Trello\./);
+	assert.match(run.stdout, /Pushed 3 status updates to Trello\./);
+	const board = readBoard(ws);
 	assert.deepEqual(
-		[readBoard(ws).TodoCard.status, readBoard(ws).WorkCard.status],
-		["In Progress", "Done"],
+		[board.TodoCard.status, board.WorkCard.status, board.LookCard.status],
+		["In Progress", "Done", "Review"],
 	);
 });
 

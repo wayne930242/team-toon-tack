@@ -25,7 +25,7 @@ import { getSyncStatuses } from "../status-helpers.js";
 import { downloadEmbeddedImages } from "./images.js";
 import type { SyncOptions } from "./linear.js";
 import { saveSynced } from "./merge.js";
-import { pushLocalStatuses } from "./push.js";
+import { pushLocalStatuses, updateTarget } from "./push.js";
 
 export async function syncTrello(
 	config: Config,
@@ -89,6 +89,7 @@ export async function syncTrello(
 		done: "Done",
 	};
 	const syncStatuses = getSyncStatuses(statusTransitions);
+	const pullMode = localConfig.status_source === "local" ? "local" : "remote";
 
 	// Load existing data
 	const existingData = await loadCycleData();
@@ -101,19 +102,7 @@ export async function syncTrello(
 		const statusIdMap = new Map(statuses.map((s) => [s.name, s.id]));
 		await pushLocalStatuses(existingData.tasks, {
 			sourceName: "Trello",
-			targetFor: (task) => {
-				if (task.localStatus === "in-progress") {
-					return task.status !== statusTransitions.in_progress
-						? statusTransitions.in_progress
-						: undefined;
-				}
-				if (task.localStatus === "completed") {
-					return task.status !== statusTransitions.done
-						? statusTransitions.done
-						: undefined;
-				}
-				return undefined;
-			},
+			targetFor: (task) => updateTarget(task, statusTransitions, localConfig),
 			statusId: (name) => statusIdMap.get(name),
 			write: (task, statusId) =>
 				adapter.updateIssueStatus(task.sourceId ?? task.linearId, statusId),
@@ -226,6 +215,7 @@ export async function syncTrello(
 				issue.status,
 				statusTransitions,
 				localConfig,
+				{ mode: pullMode, seenStatus: existing?.status },
 			);
 		} else {
 			pulled = resolvePull(
@@ -233,6 +223,7 @@ export async function syncTrello(
 				issue.status,
 				statusTransitions,
 				localConfig,
+				{ mode: pullMode },
 			);
 		}
 
@@ -272,6 +263,7 @@ export async function syncTrello(
 				task.status,
 				statusTransitions,
 				localConfig,
+				{ mode: pullMode, seenStatus: cached.status },
 			),
 	});
 

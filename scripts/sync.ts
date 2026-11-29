@@ -40,15 +40,18 @@ Arguments:
 
 Options:
   --all       Sync all issues regardless of status (default: only Todo/In Progress)
-  --update    Push local status changes to Linear (for local mode users)
-              This updates Linear with your local in-progress/completed statuses
+  --update    Push local status changes to the source first (for local mode
+              users): in-progress to the in-progress status, in-review to
+              the testing status, completed to the done status. Without it,
+              sync never writes to the source.
 
 What it does:
   - Fetches active cycle from Linear
   - Downloads issues with Todo/In Progress status (or all with --all)
   - Filters by current_user assignee (all users if none configured)
   - Filters by label if configured
-  - Preserves local status for existing tasks
+  - Remote mode: takes each ticket's status from the source
+  - Local mode: keeps a local status until the source moves the ticket
   - Updates config with new cycle info
 
 Examples:
