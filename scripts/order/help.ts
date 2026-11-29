@@ -23,7 +23,9 @@ Commands:
         Each --tests appends one run; the sha defaults to the ticket's
         head, the result to "pass". A review is bound to the head it was
         recorded on: when --head moves without a new --review, show marks
-        the review stale (reviewed <old>, head now <new>).
+        the review stale (reviewed <old>, head now <new>). On a sealed
+        order, --head or --review opens it again and clears its gated
+        head. A merged order refuses set.
   review <id> <ticket>... [--status <name>]
         Move tickets to the testing status (assignee unchanged) and mark
         them in-review. An open order adopts a ticket it does not hold yet,
@@ -34,8 +36,12 @@ Commands:
   seal <id> --gated-head <sha>
         Fix the batch: no more tickets. Every ticket must be in review,
         dropped, or returned. Sealing again records a new gated head.
+        A later set --head/--review, drop, rework, or return opens the
+        order again and clears the gated head: gate and seal it anew.
   drop <id> <ticket> --reason <text> [--notice]
         Leave a ticket out of the batch; its remote status is not touched.
+        A sealed order opens again; a merged order refuses drop (return
+        the ticket instead).
         --notice also prints a return notice block for the ticket on stdout
         (the message goes to stderr), for the side that will carry it on.
   rework <id> <ticket> --reason <text>
@@ -46,8 +52,10 @@ Commands:
         Writer (normally the integrator): hand tickets back to their
         coordinator. Each is marked returned with who/when/why and keeps its
         record; its remote status goes back to in-progress (assignee
-        unchanged). Prints a return notice block for the coordinator.
-        Close skips returned tickets. Safe to repeat.
+        unchanged); a ticket canceled at the source stays canceled. Prints
+        a return notice block for the coordinator. Close skips returned
+        tickets. A sealed order opens again; a merged one stays merged.
+        Safe to repeat.
         On a closed order nothing changes and --reason is optional: tickets
         that were dropped or returned (not ones carried on) are printed as a
         notice, so carry --text takes them with their history.

@@ -73,6 +73,17 @@ export function printOrder(order: WorkOrder): void {
 	}
 }
 
+/** Say so when the last change reopened a sealed order. */
+export function printReopened(
+	order: WorkOrder,
+	say: (line: string) => void = console.log,
+): void {
+	if (!order.log.at(-1)?.event.includes("(order reopened")) return;
+	say(
+		`Order ${order.id} is open again and its gated head is cleared: gate the batch again and seal it anew ('ttt order seal ${order.id} --gated-head <sha>').`,
+	);
+}
+
 export function printResults(results: TicketResult[]): void {
 	for (const result of results) {
 		console.log(`${result.ok ? "✅" : "❌"} ${result.id} ${result.detail}`);

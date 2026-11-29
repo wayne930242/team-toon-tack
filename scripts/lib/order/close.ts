@@ -68,7 +68,7 @@ export async function closeTicket(
 		const type = remote.statuses.find((s) => s.name === issue.status)?.type;
 		if (type === "canceled") {
 			return fail(
-				`is ${issue.status} at the source; leave it out with 'ttt order drop ${order.id} ${id} --reason canceled'`,
+				`is ${issue.status} at the source; leave it out with 'ttt order return ${order.id} ${id} --reason canceled'`,
 			);
 		}
 		const alreadyDone = issue.status === doneStatus || type === "completed";
@@ -86,7 +86,7 @@ export async function closeTicket(
 			backStatuses.includes(issue.status);
 		if (!alreadyDone && movedBack) {
 			return fail(
-				`is ${issue.status} at the source, no longer in review; send it back with 'ttt order review' if it is not merged yet, or leave it out with 'ttt order drop ${order.id} ${id} --reason ...'`,
+				`is ${issue.status} at the source, no longer in review; send it back with 'ttt order review' if it is not merged yet, or leave it out with 'ttt order return ${order.id} ${id} --reason ...'`,
 			);
 		}
 		const commented = hasMarker(issue.comments, orderCommentMarker(order.id));

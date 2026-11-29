@@ -48,7 +48,7 @@ import {
 	loadLocalConfig,
 } from "../utils.js";
 import { parseFlags, readText, requireId } from "./args.js";
-import { describeTicket } from "./print.js";
+import { describeTicket, printReopened } from "./print.js";
 
 export async function cmdDrop(args: string[]): Promise<void> {
 	const usage = "drop <id> <ticket> --reason <text> [--notice]";
@@ -62,16 +62,18 @@ export async function cmdDrop(args: string[]): Promise<void> {
 		throw new OrderError(`Usage: ttt order ${usage}`);
 	}
 	const stamp = stampFor(await loadLocalConfig());
-	await updateOrder(id, (o) =>
+	const dropped = await updateOrder(id, (o) =>
 		dropTicket(o, ticketId, parsed.values["--reason"] ?? "", stamp),
 	);
 	const message = `Order ${id}: dropped ${ticketId} (its status at the source is unchanged)`;
 	if (!parsed.switches.has("--notice")) {
 		console.log(message);
+		printReopened(dropped);
 		return;
 	}
 	// With the notice, stdout holds only the block, so it can be piped or pasted
 	console.error(message);
+	printReopened(dropped, (line) => console.error(line));
 	const notice = buildCarryNotice(await loadOrder(id), [ticketId], stamp);
 	console.error(
 		`Send the block below to the coordinator, who takes the ticket on with 'ttt order carry ${ticketId} --to auto --text <file|->'.`,
@@ -89,6 +91,7 @@ async function moveBackToWork(
 	config: Config,
 	localConfig: LocalConfig,
 	say: (line: string) => void,
+	options: { leaveCanceled?: boolean } = {},
 ): Promise<{ moved: string[]; updates: Map<string, string | null> }> {
 	const updates = new Map<string, string | null>();
 	if (ticketIds.length === 0) return { moved: [], updates };
@@ -108,9 +111,12 @@ async function moveBackToWork(
 		remote,
 		data?.tasks ?? [],
 		transitions.done,
+		options,
 	);
 	for (const result of results) {
-		if (result.ok) updates.set(result.id, transitions.in_progress);
+		if (result.ok && !result.unchanged) {
+			updates.set(result.id, transitions.in_progress);
+		}
 		say(
 			result.ok
 				? `${remote.sourceName}: ${result.id} ${result.detail}`
@@ -203,16 +209,20 @@ export async function cmdReturn(args: string[]): Promise<void> {
 		(t) => findTicket(current, t)?.state !== "returned",
 	);
 	// The notice is the only thing on stdout, so it can be piped or pasted
+	// A ticket canceled at the source leaves the batch as it is: a merged
+	// order cannot drop it
 	const { moved, updates } = await moveBackToWork(
 		pending,
 		config,
 		localConfig,
 		(line) => console.error(line),
+		{ leaveCanceled: true },
 	);
 	if (moved.length > 0) {
-		await updateOrder(id, (o) => {
+		const after = await updateOrder(id, (o) => {
 			returnTickets(o, moved, reason, stamp);
 		});
+		printReopened(after, (line) => console.error(line));
 		await recordLocalStatuses(updates, "in-progress", config, localConfig);
 	}
 

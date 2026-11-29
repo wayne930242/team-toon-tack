@@ -250,6 +250,9 @@ test("merge is recorded once: a rerun is a no-op, another commit is refused", ()
 test("the order closes when its last in-review ticket is done; dropped ones do not hold it", () => {
 	const order = sealedOrder();
 	dropTicket(order, "MP-2", "returned", box);
+	// The drop reopened the order: it is gated and sealed again without MP-2
+	assert.equal(order.stage, "open");
+	sealOrder(order, "6e7f8a9", box);
 	recordMerge(order, "9a8b7c6", undefined, mac);
 
 	assert.equal(closeIfComplete(order, mac), false);
@@ -531,4 +534,46 @@ test("return refuses a dropped ticket and names why it left", () => {
 		() => assertReturnable(order, ["MP-1"]),
 		/dropped .*carried to app\/2026-11-12-d/,
 	);
+});
+
+test("a new head or verdict, a drop, or a return reopens a sealed order; branch and tests do not", () => {
+	const reopenedBy = (change: (order: WorkOrder) => void) => {
+		const order = sealedOrder();
+		change(order);
+		return [order.stage, order.train.gated_head];
+	};
+	assert.deepEqual(
+		reopenedBy((o) => setTicket(o, "MP-1", { head: "1a2b3c4" }, box)),
+		["open", undefined],
+	);
+	assert.deepEqual(
+		reopenedBy((o) => setTicket(o, "MP-1", { review: "P0/P1=0" }, box)),
+		["open", undefined],
+	);
+	assert.deepEqual(
+		reopenedBy((o) => dropTicket(o, "MP-2", "gate red", box)),
+		["open", undefined],
+	);
+	assert.deepEqual(
+		reopenedBy((o) => returnTickets(o, ["MP-2"], "waits", box)),
+		["open", undefined],
+	);
+	assert.deepEqual(
+		reopenedBy((o) =>
+			setTicket(o, "MP-1", { branch: "b", tests: ["bun test @ 1a2b3c4"] }, box),
+		),
+		["sealed", "5d6e7f8"],
+	);
+});
+
+test("a merged order refuses set and drop, and still takes a return", () => {
+	const order = sealedOrder();
+	recordMerge(order, "9a8b7c6", undefined, mac);
+	assert.throws(
+		() => setTicket(order, "MP-1", { head: "1a2b3c4" }, mac),
+		/already merged/,
+	);
+	assert.throws(() => dropTicket(order, "MP-2", "late", mac), /already merged/);
+	assert.deepEqual(returnTickets(order, ["MP-2"], "reverted", mac), ["MP-2"]);
+	assert.equal(order.stage, "merged");
 });

@@ -33,6 +33,8 @@ export interface TicketResult {
 	id: string;
 	ok: boolean;
 	detail: string;
+	/** ok, but the source was left as it was */
+	unchanged?: boolean;
 }
 
 export function sourceNameOf(config: Config): string {
@@ -90,6 +92,8 @@ export async function moveToStatus(
 	remote: OrderRemote,
 	localTasks: Task[],
 	doneStatus?: string,
+	/** A ticket canceled at the source counts as moved and stays canceled */
+	options: { leaveCanceled?: boolean } = {},
 ): Promise<TicketResult[]> {
 	const status = remote.statuses.find((s) => s.name === statusName);
 	if (!status) {
@@ -110,6 +114,15 @@ export async function moveToStatus(
 				continue;
 			}
 			const type = remote.statuses.find((s) => s.name === issue.status)?.type;
+			if (type === "canceled" && options.leaveCanceled) {
+				results.push({
+					id,
+					ok: true,
+					unchanged: true,
+					detail: `is ${issue.status} at the source; left as it is`,
+				});
+				continue;
+			}
 			// Trello lists carry no type, so the done name is checked too
 			if (
 				type === "completed" ||

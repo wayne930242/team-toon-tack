@@ -95,6 +95,28 @@ export interface TicketFields {
 	tests?: string[];
 }
 
+/**
+ * A sealed order whose batch changes opens again and loses its gated head:
+ * the gate checked another batch, so it must be gated and sealed anew.
+ * Returns the note for the log, empty when the order was not sealed.
+ */
+export function reopenIfSealed(order: WorkOrder): string {
+	if (order.stage !== "sealed") return "";
+	const gated = order.train.gated_head;
+	order.stage = "open";
+	delete order.train.gated_head;
+	return ` (order reopened${gated ? `, gated head ${gated} cleared` : ""})`;
+}
+
+/** A merged order's batch is the merge: its tickets no longer change. */
+function assertNotMerged(order: WorkOrder, what: string): void {
+	if (order.stage === "merged") {
+		throw new OrderError(
+			`Order ${order.id} is already merged (${order.train.merged_commit}); ${what} would change a batch that is merged. Finish it with 'ttt order close ${order.id}', or hand a ticket back with 'ttt order return'.`,
+		);
+	}
+}
+
 export function setTicket(
 	order: WorkOrder,
 	ticketId: string,
@@ -102,6 +124,7 @@ export function setTicket(
 	stamp: Stamp,
 ): OrderTicket {
 	assertWritable(order);
+	assertNotMerged(order, "set");
 	const ticket = requireTicket(order, ticketId);
 	if (hasLeft(ticket)) {
 		throw new OrderError(
@@ -138,10 +161,15 @@ export function setTicket(
 		);
 	}
 	const stale = fields.head !== undefined ? reviewStaleness(ticket) : undefined;
+	// A new head or verdict is not what the gate checked
+	const reopened =
+		fields.head !== undefined || fields.review !== undefined
+			? reopenIfSealed(order)
+			: "";
 	log(
 		order,
 		stamp,
-		`set ${ticketId}: ${changed.join(", ")}${stale ? ` (review stale: reviewed ${stale.reviewed}, head now ${stale.head})` : ""}`,
+		`set ${ticketId}: ${changed.join(", ")}${stale ? ` (review stale: reviewed ${stale.reviewed}, head now ${stale.head})` : ""}${reopened}`,
 	);
 	return ticket;
 }
@@ -240,6 +268,7 @@ export function dropTicket(
 	stamp: Stamp,
 ): void {
 	assertWritable(order);
+	assertNotMerged(order, "drop");
 	const ticket = requireTicket(order, ticketId);
 	if (ticket.state === "done") {
 		throw new OrderError(
@@ -251,7 +280,7 @@ export function dropTicket(
 	}
 	ticket.state = "dropped";
 	ticket.reason = reason;
-	log(order, stamp, `dropped ${ticketId}: ${reason}`);
+	log(order, stamp, `dropped ${ticketId}: ${reason}${reopenIfSealed(order)}`);
 }
 
 export function requireHeld(order: WorkOrder, ticketId: string): OrderTicket {
@@ -305,7 +334,11 @@ export function returnTickets(
 		returned.push(id);
 	}
 	if (returned.length > 0) {
-		log(order, stamp, `returned ${returned.join(", ")}: ${reason}`);
+		log(
+			order,
+			stamp,
+			`returned ${returned.join(", ")}: ${reason}${reopenIfSealed(order)}`,
+		);
 	}
 	return returned;
 }
@@ -348,13 +381,6 @@ export function reworkTicket(
 	if (ticket.state === "in-progress") return false;
 	ticket.state = "in-progress";
 	ticket.reworked = { at: stamp.at, by: stamp.by, reason };
-	let reopened = "";
-	if (order.stage === "sealed") {
-		const gated = order.train.gated_head;
-		order.stage = "open";
-		delete order.train.gated_head;
-		reopened = ` (order reopened${gated ? `, gated head ${gated} cleared` : ""})`;
-	}
-	log(order, stamp, `rework ${ticketId}: ${reason}${reopened}`);
+	log(order, stamp, `rework ${ticketId}: ${reason}${reopenIfSealed(order)}`);
 	return true;
 }

@@ -236,8 +236,8 @@ test("carry refuses a ticket another order of the project holds, and a returned 
 	const first = await addClaimedTickets(target, ["MP-1", "MP-2"], stamp);
 	const a = await updateOrder(first.order.id, (o) => {
 		markInReview(o, ["MP-1", "MP-2"], stamp);
-		sealOrder(o, "5d6e7f8", stamp);
 		returnTickets(o, ["MP-1"], "pulled", stamp);
+		sealOrder(o, "5d6e7f8", stamp);
 	});
 	const [returned, held] = a.tickets;
 	// Order b took MP-1 again, without its history, and was sealed too

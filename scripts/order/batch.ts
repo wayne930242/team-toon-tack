@@ -36,7 +36,12 @@ import { renderOrderBlock } from "../lib/order/transfer.js";
 import { OrderError } from "../lib/order/types.js";
 import { loadConfig, loadCycleData, loadLocalConfig } from "../utils.js";
 import { parseFlags, requireId } from "./args.js";
-import { countByState, describeTicket, printOrder } from "./print.js";
+import {
+	countByState,
+	describeTicket,
+	printOrder,
+	printReopened,
+} from "./print.js";
 
 export async function cmdOpen(args: string[]): Promise<void> {
 	const parsed = parseFlags(args, {
@@ -128,6 +133,7 @@ export async function cmdSet(args: string[]): Promise<void> {
 	const ticket = order.tickets.find((t) => t.id === ticketId);
 	console.log(`Order ${id}:`);
 	if (ticket) for (const line of describeTicket(ticket)) console.log(line);
+	printReopened(order);
 }
 
 export async function cmdReview(args: string[]): Promise<void> {

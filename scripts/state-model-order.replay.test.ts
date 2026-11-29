@@ -163,8 +163,7 @@ test.skip("OrderTransfer#3 NoLostWrite: an old block from the MR description com
 
 // --- OrderSeal ------------------------------------------------------------------------
 
-// Red until B7.
-test.skip("OrderSeal#1 SealMatchesHeads: set --head on a sealed order leaves it sealed on the old gate", async () => {
+test("OrderSeal#1 SealMatchesHeads: set --head on a sealed order leaves it sealed on the old gate", async () => {
 	const ws = await sealedWithTwo();
 	const set = await order(ws, ["set", ORDER, "MP-1", "--head", "3333333"]);
 	assert.equal(set.exitCode, 0, set.stderr);
@@ -177,8 +176,7 @@ test.skip("OrderSeal#1 SealMatchesHeads: set --head on a sealed order leaves it 
 	);
 });
 
-// Red until B7.
-test.skip("OrderSeal#2 SealMatchesBatch: drop after the seal keeps the seal that gated the dropped ticket", async () => {
+test("OrderSeal#2 SealMatchesBatch: drop after the seal keeps the seal that gated the dropped ticket", async () => {
 	const ws = await sealedWithTwo();
 	const drop = await order(ws, ["drop", ORDER, "MP-2", "--reason", "gate red"]);
 	assert.equal(drop.exitCode, 0, drop.stderr);

@@ -324,7 +324,7 @@ test("close leaves a canceled ticket alone, skips a done one, and never comments
 	assert.equal(first.exitCode, 1);
 	assert.match(
 		first.stdout,
-		/❌ MP-1 is Canceled at the source.*ttt order drop/,
+		/❌ MP-1 is Canceled at the source.*ttt order return/,
 	);
 	assert.match(first.stdout, /✅ MP-2 already Done/);
 	assert.deepEqual(
@@ -335,7 +335,20 @@ test("close leaves a canceled ticket alone, skips a done one, and never comments
 	assert.equal(readRemote(box)["MP-1"].status, "Canceled");
 	assert.equal(readRemote(box)["MP-2"].comments.length, 1);
 
-	await order(box, ["drop", ORDER, "MP-1", "--reason", "canceled"]);
+	// A merged order takes no drop: the canceled ticket is returned, and
+	// stays canceled at the source
+	const merged = await order(box, ["drop", ORDER, "MP-1", "--reason", "x"]);
+	assert.equal(merged.exitCode, 1);
+	assert.match(merged.stderr, /already merged/);
+	const back = await order(box, [
+		"return",
+		ORDER,
+		"MP-1",
+		"--reason",
+		"canceled",
+	]);
+	assert.equal(back.exitCode, 0, back.stderr);
+	assert.equal(readRemote(box)["MP-1"].status, "Canceled");
 	const second = await order(box, ["close", ORDER]);
 	assert.equal(second.exitCode, 0, second.stderr);
 	assert.equal(readOrder(box).stage, "closed");
@@ -460,7 +473,7 @@ test("close refuses a ticket that left review after the seal", async () => {
 	assert.equal(close.exitCode, 1);
 	assert.match(
 		close.stdout,
-		/❌ MP-1 is Todo at the source, no longer in review.*ttt order drop/,
+		/❌ MP-1 is Todo at the source, no longer in review.*ttt order return/,
 	);
 	assert.equal(readRemote(box)["MP-1"].status, "Todo");
 	assert.equal(readOrder(box).stage, "merged");
@@ -639,6 +652,9 @@ async function handedToMac() {
 		"bun test scripts/y = pass",
 	]);
 	assert.equal(set.exitCode, 0, set.stderr);
+	// A new head and verdict reopen the sealed order: gate and seal again
+	const resealed = await order(box, ["seal", ORDER, "--gated-head", "5d6e7f8"]);
+	assert.equal(resealed.exitCode, 0, resealed.stderr);
 	const exported = await order(box, ["export", ORDER, "--handoff"]);
 	assert.equal(exported.exitCode, 0, exported.stderr);
 	const mac = makeLinearWorkspace({}, { sameRemoteAs: box });
@@ -734,6 +750,13 @@ test("return hands a ticket back with its history: close skips it and the coordi
 	assert.equal(picked.exitCode, 0, picked.stderr);
 	assert.ok(readOrder(box).handed_off);
 
+	// The return reopened the sealed order: the gate runs again without MP-2
+	const resealed = await order(
+		mac,
+		["seal", ORDER, "--gated-head", "6e7f8a9"],
+		asMac,
+	);
+	assert.equal(resealed.exitCode, 0, resealed.stderr);
 	// Close completes MP-1, leaves MP-2 alone, and does not wait for it
 	const close = await order(
 		mac,
@@ -1114,6 +1137,13 @@ async function withDroppedTicketOnClosedOrder() {
 		asMac,
 	);
 	assert.equal(dropped.exitCode, 0, dropped.stderr);
+	// The drop reopened the sealed order: the gate runs again without MP-2
+	const resealed = await order(
+		state.mac,
+		["seal", ORDER, "--gated-head", "6e7f8a9"],
+		asMac,
+	);
+	assert.equal(resealed.exitCode, 0, resealed.stderr);
 	const closed = await order(
 		state.mac,
 		["close", ORDER, "--merged", "9a8b7c6"],
