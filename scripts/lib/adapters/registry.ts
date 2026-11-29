@@ -15,8 +15,9 @@ import {
 	type ForgeRepo,
 	parseForgeTicket,
 } from "./forge/ticket-ref.js";
-import { GhCliTransport } from "./forge/transport.js";
+import { GhCliTransport, GlabCliTransport } from "./forge/transport.js";
 import { GitHubAdapter } from "./github-adapter.js";
+import { GitLabAdapter } from "./gitlab-adapter.js";
 import { LinearAdapter } from "./linear-adapter.js";
 import { LocalAdapter } from "./local-adapter.js";
 import { TrelloAdapter } from "./trello-adapter.js";
@@ -114,7 +115,12 @@ export interface SourceEntry {
 }
 
 /** The capabilities a command may need and refuse without. */
-export type CapabilityNeed = "claims" | "reviews" | "cancels" | "priorities";
+export type CapabilityNeed =
+	| "claims"
+	| "reviews"
+	| "cancels"
+	| "priorities"
+	| "parents";
 
 /** Every source today matches owners by email. */
 const byEmail = (user: UserConfig): string | undefined =>
@@ -151,6 +157,22 @@ export function githubRepoOf(config: Config): ForgeRepo {
 		host: github.host || "github.com",
 		project: github.repo,
 		key: github.key || defaultForgeKey(github.repo),
+	};
+}
+
+/** The project a GitLab workspace takes plain issues from (`source.gitlab`). */
+export function gitlabProjectOf(config: Config): ForgeRepo {
+	const gitlab = config.source?.gitlab;
+	if (!gitlab?.project) {
+		throw new Error(
+			"source.gitlab.project is not set in config.toon: run 'ttt init --source gitlab --project <group/name>'.",
+		);
+	}
+	return {
+		provider: "gitlab",
+		host: gitlab.host || "gitlab.com",
+		project: gitlab.project,
+		key: gitlab.key || defaultForgeKey(gitlab.project),
 	};
 }
 
@@ -296,6 +318,39 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 		missingCapability: forgeMissingCapability("github", "GitHub"),
 		loadInit: async () => (await import("../init/github-init.js")).initGitHub,
 		loadSync: async () => (await import("../sync/github.js")).syncGitHub,
+		ownerIdentity: byLogin,
+	},
+	gitlab: {
+		type: "gitlab",
+		name: "GitLab",
+		menu: {
+			label: "GitLab (preview)",
+			description:
+				"Plain issues of one project; statuses from existing labels you map",
+		},
+		singleIssueId: FORGE_TICKET_INPUT,
+		parseTicketInput: (input, config) =>
+			parseForgeTicket(input, gitlabProjectOf(config)),
+		// A closed GitLab issue has no close reason: cancel needs a label
+		capabilitiesOf: (config) =>
+			forgeCapabilities(config.source?.gitlab?.labels ?? {}, {
+				parents: false,
+				cancels: (labels) => !!labels.canceled,
+				multiAssignee: !!config.source?.gitlab?.multi_assignee,
+			}),
+		createAdapter: (config) => {
+			const repo = gitlabProjectOf(config);
+			return new GitLabAdapter(
+				repo,
+				config.source?.gitlab?.labels ?? {},
+				new GlabCliTransport(repo.host),
+				config.users,
+				!!config.source?.gitlab?.multi_assignee,
+			);
+		},
+		missingCapability: forgeMissingCapability("gitlab", "GitLab"),
+		loadInit: async () => (await import("../init/gitlab-init.js")).initGitLab,
+		loadSync: async () => (await import("../sync/gitlab.js")).syncGitLab,
 		ownerIdentity: byLogin,
 	},
 };

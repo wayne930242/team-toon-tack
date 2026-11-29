@@ -47,9 +47,11 @@ function setLocalOption(
 	}
 }
 
-/** Options only the forge sources (GitHub) read. */
+/** Options only the forge sources (GitHub, GitLab) read. */
 const FORGE_FLAGS: Record<string, keyof InitOptions> = {
 	"--repo": "repo",
+	"--project": "project",
+	"--canceled-label": "canceledLabel",
 	"--host": "host",
 	"--key": "key",
 	"--in-progress-label": "inProgressLabel",
@@ -151,6 +153,8 @@ export function parseArgs(args: string[]): InitOptions {
 				setLocalOption(options, arg, args[++i]);
 				break;
 			case "--repo":
+			case "--project":
+			case "--canceled-label":
 			case "--host":
 			case "--key":
 			case "--in-progress-label":
@@ -216,6 +220,21 @@ GITHUB SOURCE (statuses from labels the repo already has; ttt never creates one)
   -u, --user <login>    Your GitHub login (default: gh's logged-in user)
   Auth is the logged-in GitHub CLI ('gh auth login --hostname <host>');
   ttt never reads the token. Init never creates labels.
+
+GITLAB SOURCE (preview; plain issues of one project, statuses from its labels):
+  --project <path>      The project path, nested groups too (group/sub/name)
+  --host <host>         GitLab host (default: gitlab.com)
+  --key <KEY>           Ticket key (default: the project name upper-cased)
+  --in-progress-label <name>   Existing label standing for In Progress
+  --in-review-label <name>     Existing label standing for In Review
+  --canceled-label <name>      Existing label a canceled issue carries (a
+                        closed GitLab issue has no close reason; cancel
+                        needs this label)
+  -u, --user <login>    Your GitLab username (default: glab's logged-in user)
+  Auth is the logged-in GitLab CLI ('glab auth login --hostname <host>'),
+  whose token needs the api scope; ttt never reads it. Whether an issue keeps
+  several assignees is read from the plan; edit source.gitlab.multi_assignee
+  if it is wrong.
   -y, --yes             Non-interactive mode (use defaults/provided args)
   -h, --help            Show this help message
 
@@ -224,6 +243,7 @@ EXAMPLES:
   ttt init --source=trello           # Interactive Trello setup
   ttt init --source local --team MP -y   # Local board, issues MP-1, MP-2, ...
   ttt init --source github --repo wayne930242/skald -y   # GitHub issues, SKALD-<n>
+  ttt init --source gitlab --project group/sub/skald -y  # GitLab issues, SKALD-<n>
   ttt init --user alice@example.com --labels "Frontend,Backend"
   ttt init -k lin_api_xxx -y
 `);

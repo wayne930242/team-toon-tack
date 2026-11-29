@@ -15,8 +15,9 @@ Sync issues from Linear to local cycle.ttt file. With the local source
 Arguments:
   issue-id    Optional. Sync only this specific issue (e.g., MP-624; on
               Trello the card's shortLink, e.g., aB3dE5fG; on GitHub 42,
-              '#42', SKALD-42, owner/repo#42, or the issue URL; a pull
-              request is refused). A ticket the
+              '#42', SKALD-42, owner/repo#42, or the issue URL, and on
+              GitLab group/project#42; a pull or merge request is
+              refused). A ticket the
               source does not have, or a failed lookup, exits 1 and
               changes nothing. With --update, only this ticket is pushed.
 

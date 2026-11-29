@@ -4,6 +4,7 @@
  */
 import { expect, test } from "bun:test";
 import { makeGitHubWorkspace } from "../../test-support/github-workspace.js";
+import { makeGitLabWorkspace } from "../../test-support/gitlab-workspace.js";
 import {
 	makeLinearWorkspace,
 	runCli,
@@ -151,5 +152,108 @@ test("a number GitHub answers as a pull request is refused", async () => {
 		expect(run.stderr).toContain(
 			"SKALD-2 is a pull request; ttt tickets are issues.",
 		);
+	}
+});
+
+const GITLAB: Config = {
+	source: {
+		type: "gitlab",
+		gitlab: {
+			host: "gitlab.com",
+			project: "wayne930242/games/skald",
+			key: "SKALD",
+		},
+	},
+	teams: {},
+	users: {},
+};
+const parseGitLab = (input: string) =>
+	SOURCES.gitlab.parseTicketInput(input, GITLAB);
+const GITLAB_ONLY =
+	"SKALD workspaces take wayne930242/games/skald on gitlab.com only";
+
+test("GitLab: a number, #number, the key, group/sub/project#n, and the issue URL are one ticket", () => {
+	for (const input of [
+		"42",
+		"#42",
+		"skald-42",
+		"wayne930242/games/skald#42",
+		"https://gitlab.com/wayne930242/games/skald/-/issues/42",
+		"https://gitlab.com/wayne930242/games/skald/-/issues/42#note_1",
+	]) {
+		expect({ input, parsed: parseGitLab(input) }).toEqual({
+			input,
+			parsed: { ok: true, id: "SKALD-42" },
+		});
+	}
+});
+
+test("GitLab: merge requests, incidents, work items, and other projects or hosts are refused", () => {
+	const cases: [string, string][] = [
+		["!42", "is a merge request; ttt tickets are issues"],
+		[
+			"https://gitlab.com/wayne930242/games/skald/-/merge_requests/42",
+			"is a merge request; ttt tickets are issues",
+		],
+		[
+			"https://gitlab.com/wayne930242/games/skald/-/issues/incident/42",
+			"is an incident; ttt tickets are plain issues",
+		],
+		[
+			"https://gitlab.com/wayne930242/games/skald/-/work_items/42",
+			"is a work item; ttt tickets are plain issues",
+		],
+		["wayne930242/skald#42", GITLAB_ONLY],
+		["https://gitlab.com/wayne930242/skald/-/issues/42", GITLAB_ONLY],
+		["https://github.com/wayne930242/games/skald/issues/42", GITLAB_ONLY],
+		["MP-42", GITLAB_ONLY],
+	];
+	for (const [input, reason] of cases) {
+		const parsed = parseGitLab(input);
+		expect({ input, ok: parsed.ok }).toEqual({ input, ok: false });
+		if (!parsed.ok)
+			expect({ input, reason: parsed.reason }).toEqual({
+				input,
+				reason: expect.stringContaining(reason),
+			});
+	}
+});
+
+test("every command refuses a merge request id on GitLab before it reads or writes anything", async () => {
+	const ws = makeGitLabWorkspace(
+		{ "1": {} },
+		{
+			labels: {
+				in_progress: "status: in progress",
+				in_review: "status: in review",
+				canceled: "status: canceled",
+			},
+		},
+	);
+	const mr = "!2";
+	const runs: [string, string[]][] = [
+		["show.ts", [mr, "--remote"]],
+		["sync.ts", [mr]],
+		["status.ts", [mr]],
+		["estimate.ts", [mr, "2"]],
+		["order.ts", ["set", "skald/2026-11-30-a", mr]],
+		["claim.ts", [mr]],
+		["done-job.ts", [mr]],
+		["comment.ts", [mr, "-m", "x"]],
+		["assign.ts", [mr]],
+		["edit.ts", [mr, "--title", "x"]],
+		["cancel.ts", [mr, "--yes"]],
+	];
+	for (const [script, args] of runs) {
+		const run = await runCli(ws, script, args);
+		expect({ script, exitCode: run.exitCode }).toEqual({ script, exitCode: 1 });
+		expect({ script, stderr: run.stderr }).toEqual({
+			script,
+			stderr: expect.stringContaining("is a merge request"),
+		});
+		expect({ script, requests: run.requests }).toEqual({
+			script,
+			requests: [],
+		});
 	}
 });

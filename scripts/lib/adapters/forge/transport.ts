@@ -1,6 +1,6 @@
 /**
  * How a forge adapter reaches its host's REST API. The `cli` transport runs
- * the platform's own CLI (`gh api`), so ttt never reads the token: the CLI
+ * the platform's own CLI (`gh api`, `glab api`), so ttt never reads the token: the CLI
  * holds the login. Each request answers its HTTP status and decoded body;
  * a request that got no HTTP answer (CLI missing, not logged in) throws.
  */
@@ -31,11 +31,22 @@ export class ForgeHttpError extends Error {
 	}
 }
 
-/** The forge's message in an error body, if it has one. */
+/**
+ * The forge's message in an error body, if it has one: GitHub's and
+ * GitLab's `message`, or GitLab's `error` (and its description).
+ */
 export function forgeMessage(body: unknown): string | undefined {
-	if (body && typeof body === "object" && "message" in body) {
-		const message = (body as { message: unknown }).message;
-		if (typeof message === "string") return message;
+	if (!body || typeof body !== "object") return undefined;
+	const { message, error, error_description } = body as Record<
+		string,
+		unknown
+	>;
+	if (typeof message === "string") return message;
+	if (message && typeof message === "object") return JSON.stringify(message);
+	if (typeof error === "string") {
+		return typeof error_description === "string"
+			? `${error}: ${error_description}`
+			: error;
 	}
 	return undefined;
 }
@@ -217,6 +228,26 @@ export class GhCliTransport extends CliTransport {
 			loggedOut: (run, response) =>
 				!response &&
 				/gh auth login|not logged in|authentication/i.test(run.stderr),
+		});
+	}
+}
+
+/**
+ * The `glab` transport (GitLab, self-managed GitLab). glab sends a request
+ * without a valid token, so no login is a 401 from the host. The body is
+ * JSON, said in a header: GitLab reads a body by its content type.
+ */
+export class GlabCliTransport extends CliTransport {
+	constructor(host: string) {
+		super(host, {
+			forge: "GitLab",
+			command: "glab",
+			install: "https://gitlab.com/gitlab-org/cli",
+			extraArgs: ["-H", "Content-Type: application/json"],
+			loggedOut: (run, response) =>
+				response
+					? response.status === 401
+					: /glab auth login|not authenticated|no token/i.test(run.stderr),
 		});
 	}
 }

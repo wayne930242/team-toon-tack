@@ -2,7 +2,11 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { input, select } from "@inquirer/prompts";
-import { createAdapter, sourceCapabilities } from "./lib/adapters/index.js";
+import {
+	createAdapter,
+	sourceCapabilities,
+	sourceOf,
+} from "./lib/adapters/index.js";
 import type {
 	CreateIssueOptions,
 	SourceLabel,
@@ -231,13 +235,13 @@ export async function create(args = process.argv.slice(2)) {
 	if (args.includes("--help") || args.includes("-h")) {
 		console.log(`Usage: ttt create [options]
 
-Create a new issue in Linear, Trello, GitHub, or the local board and add it
+Create a new issue in Linear, Trello, GitHub, GitLab, or the local board and add it
 to local cycle data.
 
 Options:
   -t, --title <text>       Issue title (required)
   -d, --description <text> Description
-  -a, --assignee <key>     Assignee user key from config (GitHub: the login)
+  -a, --assignee <key>     Assignee user key from config (GitHub, GitLab: the login)
   -p, --priority <0-4>     Priority (0=none, 1=urgent, 2=high, 3=medium, 4=low)
   -l, --label <names>      Label names (comma-separated)
   -s, --status <name>      Initial status name
@@ -271,7 +275,8 @@ Examples:
 	const capabilities = sourceCapabilities(config);
 	if (!capabilities.parents && parentId) {
 		console.error(
-			`Parent issues are not supported for ${getSourceName(config)} cards.`,
+			sourceOf(config).missingCapability?.("parents", config) ??
+				`Parent issues are not supported for ${getSourceName(config)} cards.`,
 		);
 		process.exit(1);
 	}

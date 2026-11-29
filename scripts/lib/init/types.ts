@@ -22,14 +22,18 @@ export interface InitOptions {
 	statuses?: string;
 	/** GitHub: owner/name of the one repo */
 	repo?: string;
-	/** GitHub: the host (default github.com) */
+	/** GitLab: the path of the one project (group/sub/name) */
+	project?: string;
+	/** Forges: the host (default github.com, gitlab.com) */
 	host?: string;
-	/** GitHub: the ticket key (default the repo name upper-cased) */
+	/** Forges: the ticket key (default the repo name upper-cased) */
 	key?: string;
-	/** GitHub: the existing label that stands for In Progress */
+	/** Forges: the existing label that stands for In Progress */
 	inProgressLabel?: string;
-	/** GitHub: the existing label that stands for In Review */
+	/** Forges: the existing label that stands for In Review */
 	inReviewLabel?: string;
+	/** GitLab: the existing label a canceled (closed) issue carries */
+	canceledLabel?: string;
 	force?: boolean;
 	interactive?: boolean;
 }

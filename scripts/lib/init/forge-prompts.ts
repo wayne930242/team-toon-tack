@@ -32,6 +32,34 @@ export async function forgeRepoArg(options: InitOptions): Promise<string> {
 	return repo;
 }
 
+const PROJECT = /^[\w.-]+(?:\/[\w.-]+)+$/;
+
+/** The GitLab project path from --project, or asked for; a bad one stops init. */
+export async function forgeProjectArg(options: InitOptions): Promise<string> {
+	let project = options.project;
+	if (!project && options.interactive) {
+		project = await input({
+			message: "GitLab project (group/name, nested groups too):",
+			validate: (value) =>
+				PROJECT.test(value.trim()) || "Use group/name or group/sub/name",
+		});
+	}
+	project = project?.trim().replace(/^\/+|\/+$/g, "");
+	if (!project) {
+		console.error(
+			"Error: --source gitlab needs --project <group/name> (the one project whose issues this workspace takes).",
+		);
+		process.exit(1);
+	}
+	if (!PROJECT.test(project)) {
+		console.error(
+			`Error: --project takes the project path (group/name), not "${project}".`,
+		);
+		process.exit(1);
+	}
+	return project;
+}
+
 /** A ticket key: letters and digits, upper-cased. */
 export function forgeKeyArg(key: string): string {
 	const upper = key.trim().toUpperCase();

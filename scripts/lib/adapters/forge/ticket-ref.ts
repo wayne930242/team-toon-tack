@@ -3,7 +3,7 @@
  * (SKALD-42): `#42` starts a comment in bash and is a glob under zsh's
  * extended_glob, while KEY-n fits every place a ticket id goes. Every input
  * form resolves here, and every refusal is made here: another repo or host,
- * and pull or merge requests.
+ * pull or merge requests, and GitLab's incidents and work items.
  */
 import type { TicketInput } from "../types.js";
 
@@ -27,7 +27,19 @@ export function defaultForgeKey(project: string): string {
 export const FORGE_TICKET_INPUT =
 	/^(?:#?\d+|!\d+|[A-Za-z0-9]+-\d+|[\w.-]+(?:\/[\w.-]+)+#\d+|https?:\/\/\S+)$/;
 
-const PULL_REQUEST = "is a pull request; ttt tickets are issues";
+/** Why a pull or merge request is not a ticket. */
+function pullRequest(repo: ForgeRepo): string {
+	return repo.provider === "gitlab"
+		? "is a merge request; ttt tickets are issues"
+		: "is a pull request; ttt tickets are issues";
+}
+
+/** Why a GitLab item other than a plain issue is not a ticket. */
+export function notPlainIssue(kind: string): string {
+	const what =
+		kind === "work_items" || kind === "task" ? "a work item" : `an ${kind}`;
+	return `is ${what}; ttt tickets are plain issues`;
+}
 
 function only(repo: ForgeRepo): string {
 	return `${repo.key} workspaces take ${repo.project} on ${repo.host} only`;
@@ -49,7 +61,9 @@ function parseUrl(input: string, repo: ForgeRepo): TicketInput | null {
 	}
 	const path = url.pathname.replace(/\/+$/, "");
 	const match =
-		/^\/(.+?)(?:\/-)?\/(issues|pull|pulls|merge_requests)\/(\d+)$/.exec(path);
+		/^\/(.+?)(?:\/-)?\/(issues\/incident|issues|pull|pulls|merge_requests|work_items)\/(\d+)$/.exec(
+			path,
+		);
 	if (!match) {
 		return {
 			ok: false,
@@ -60,8 +74,15 @@ function parseUrl(input: string, repo: ForgeRepo): TicketInput | null {
 	if (!same(url.host, repo.host) || !same(project, repo.project)) {
 		return { ok: false, reason: `${input} is not here: ${only(repo)}` };
 	}
-	if (kind !== "issues")
-		return { ok: false, reason: `${input} ${PULL_REQUEST}` };
+	if (kind === "issues/incident") {
+		return { ok: false, reason: `${input} ${notPlainIssue("incident")}` };
+	}
+	if (kind === "work_items") {
+		return { ok: false, reason: `${input} ${notPlainIssue(kind)}` };
+	}
+	if (kind !== "issues") {
+		return { ok: false, reason: `${input} ${pullRequest(repo)}` };
+	}
 	return ticket(repo, number);
 }
 
@@ -74,7 +95,7 @@ export function parseForgeTicket(input: string, repo: ForgeRepo): TicketInput {
 	let match = /^#?(\d+)$/.exec(text);
 	if (match) return ticket(repo, match[1]);
 	if (/^!\d+$/.test(text)) {
-		return { ok: false, reason: `${text} ${PULL_REQUEST}` };
+		return { ok: false, reason: `${text} ${pullRequest(repo)}` };
 	}
 	match = /^([A-Za-z0-9]+)-(\d+)$/.exec(text);
 	if (match) {

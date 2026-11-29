@@ -61,7 +61,7 @@ async function comment() {
 	if (args.includes("--help") || args.includes("-h")) {
 		console.log(`Usage: ttt comment [issue-id] -m <message>
 
-Add a comment to a Linear, Trello, or GitHub issue.
+Add a comment to a Linear, Trello, GitHub, or GitLab issue.
 
 Arguments:
   issue-id              Issue ID (e.g., MP-624). If omitted, uses current in-progress task.

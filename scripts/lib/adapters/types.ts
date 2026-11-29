@@ -3,7 +3,12 @@
  * Supports Linear, Trello, and future integrations
  */
 
-export type TaskSourceType = "linear" | "trello" | "local" | "github";
+export type TaskSourceType =
+	| "linear"
+	| "trello"
+	| "local"
+	| "github"
+	| "gitlab";
 
 // ============================================
 // Source-agnostic data types

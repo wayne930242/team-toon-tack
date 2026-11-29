@@ -17,7 +17,8 @@ async function cancel() {
 	if (args.includes("--help") || args.includes("-h")) {
 		console.log(`Usage: ttt cancel <issue-id> [--yes]
 
-Cancel an issue (Linear: the Cancelled status; GitHub: closed as not planned).
+Cancel an issue (Linear: the Cancelled status; GitHub: closed as not planned;
+GitLab: the mapped canceled label, closed).
 
 Arguments:
   issue-id    Issue ID (e.g., MP-123)

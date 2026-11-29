@@ -104,6 +104,8 @@ export interface SourceConfig {
 	};
 	// GitHub: the one repo this workspace takes issues from
 	github?: GitHubSourceConfig;
+	// GitLab: the one project this workspace takes plain issues from
+	gitlab?: GitLabSourceConfig;
 }
 
 /** `source.github` in config.toon. */
@@ -116,6 +118,23 @@ export interface GitHubSourceConfig {
 	key?: string;
 	/** Existing labels that stand for statuses; ttt never creates one */
 	labels?: { in_progress?: string; in_review?: string };
+}
+
+/** `source.gitlab` in config.toon. */
+export interface GitLabSourceConfig {
+	/** Default gitlab.com */
+	host?: string;
+	/** The project path, nested groups included (group/sub/name) */
+	project: string;
+	/** Display key of the tickets (SKALD-42); default the project name upper-cased */
+	key?: string;
+	/**
+	 * Existing labels that stand for statuses; ttt never creates one. A
+	 * closed GitLab issue has no close reason, so canceled is a label too
+	 */
+	labels?: { in_progress?: string; in_review?: string; canceled?: string };
+	/** An issue keeps several assignees (a paid plan); detected at init */
+	multi_assignee?: boolean;
 }
 
 export interface Config {

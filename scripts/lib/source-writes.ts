@@ -15,6 +15,7 @@ const CAPABILITY_WORDS: Record<CapabilityNeed, string> = {
 	reviews: "has no review status",
 	cancels: "cannot cancel a ticket",
 	priorities: "has no priority field",
+	parents: "has no parent tickets",
 };
 
 /**

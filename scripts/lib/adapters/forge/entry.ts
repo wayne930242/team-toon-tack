@@ -73,6 +73,10 @@ export function forgeMissingCapability(
 				return `${unmapped("Canceled", "canceled", "")}; a closed ${forge} issue has no close reason, so a canceled one carries that label`;
 			case "priorities":
 				return `${forge} issues have no priority field`;
+			case "parents":
+				return provider === "gitlab"
+					? "GitLab child items need the work-items API, so ttt refuses --parent on GitLab"
+					: undefined;
 			default:
 				return undefined;
 		}
