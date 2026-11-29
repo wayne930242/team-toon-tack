@@ -5,7 +5,7 @@
 import type { Config } from "../../utils.js";
 import { LinearAdapter } from "./linear-adapter.js";
 import { LocalAdapter } from "./local-adapter.js";
-import { sourceTypeOf } from "./registry.js";
+import { isSourceType, sourceTypeOf } from "./registry.js";
 import { TrelloAdapter } from "./trello-adapter.js";
 import type { TaskSourceAdapter, TaskSourceType } from "./types.js";
 
@@ -56,5 +56,5 @@ export function createAdapter(config: Config): TaskSourceAdapter {
  * Check if the given source type is valid
  */
 export function isValidSourceType(type: string): type is TaskSourceType {
-	return type === "linear" || type === "trello" || type === "local";
+	return isSourceType(type);
 }

@@ -6,9 +6,14 @@
  * flows, and the local-board migration.
  */
 import { expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { decode, encode } from "@toon-format/toon";
+import {
+	makeLinearWorkspace,
+	runCli,
+} from "./test-support/linear-workspace.js";
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url));
 const EXEMPT = ["lib/adapters/", "lib/init/", "lib/migrate/", "test-support/"];
@@ -41,4 +46,35 @@ function sourceNameChecks(dir: string): string[] {
 
 test("no command compares the source type outside the adapters and the registry", () => {
 	expect(sourceNameChecks(scriptsDir)).toEqual([]);
+});
+
+test("an unknown source.type fails every command before it reaches Linear", async () => {
+	const ws = makeLinearWorkspace({ "MP-1": { state: "s-todo" } });
+	const configPath = path.join(ws.dir, "config.toon");
+	const config = decode(readFileSync(configPath, "utf8")) as Record<
+		string,
+		unknown
+	>;
+	writeFileSync(configPath, encode({ ...config, source: { type: "github" } }));
+	for (const [script, args] of [
+		["sync.ts", []],
+		["claim.ts", ["MP-1"]],
+		["show.ts", ["MP-1", "--remote"]],
+		["status.ts", []],
+	] as const) {
+		const run = await runCli(ws, script, [...args]);
+		expect({ script, exitCode: run.exitCode }).toEqual({ script, exitCode: 1 });
+		expect(run.stderr).toMatch(/Unknown source type "github"/);
+		expect(run.requests).toEqual([]);
+	}
+});
+
+test("init refuses an unknown --source instead of setting up Linear", async () => {
+	const ws = makeLinearWorkspace({});
+	for (const flag of [["--source=github"], ["--source", "github"]]) {
+		const run = await runCli(ws, "init.ts", [...flag, "-y", "--force"]);
+		expect(run.exitCode).toBe(1);
+		expect(run.stderr).toMatch(/Unknown source type "github"/);
+		expect(run.requests).toEqual([]);
+	}
 });

@@ -7,9 +7,11 @@ import type { LinearClient } from "@linear/sdk";
 // that strict mode rejects (RangeError: Expected 0 inline array items).
 import { decode, encode } from "@toon-format/toon";
 import {
+	isSourceType,
 	sourceCapabilities,
 	sourceOf,
 	sourceTypeOf,
+	unknownSourceMessage,
 } from "./lib/adapters/registry.js";
 import type { SourceIssue } from "./lib/adapters/types.js";
 import { writeFileAtomic } from "./lib/atomic-file.js";
@@ -310,15 +312,24 @@ function reportSearchRange(search: AncestorSearch | null): void {
 
 export async function loadConfig(): Promise<Config> {
 	const { configPath, search } = getPaths();
+	let config: Config;
 	try {
 		const fileContent = await fs.readFile(configPath, "utf-8");
-		return decode(fileContent, { strict: false }) as unknown as Config;
+		config = decode(fileContent, { strict: false }) as unknown as Config;
 	} catch (error) {
 		console.error(`Error loading config from ${configPath}:`, error);
 		reportSearchRange(search);
 		console.error("Run `bun run init` to create configuration files.");
 		process.exit(1);
 	}
+	// Every command loads the config: an unknown source fails here, before
+	// anything reaches a source
+	const type: unknown = config.source?.type;
+	if (type !== undefined && !isSourceType(type)) {
+		console.error(`Error in ${configPath}: ${unknownSourceMessage(type)}`);
+		process.exit(1);
+	}
+	return config;
 }
 
 export async function loadLocalConfig(): Promise<LocalConfig> {

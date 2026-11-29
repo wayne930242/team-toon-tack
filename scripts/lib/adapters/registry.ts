@@ -89,14 +89,29 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 	},
 };
 
-/** The configured source type; a config without `source` is Linear. */
+export function isSourceType(type: unknown): type is TaskSourceType {
+	return typeof type === "string" && Object.hasOwn(SOURCES, type);
+}
+
+/** Why a `source.type` is refused, and what ttt takes instead. */
+export function unknownSourceMessage(type: unknown): string {
+	return `Unknown source type "${String(type)}": ttt supports ${Object.keys(SOURCES).join(", ")}. Fix source.type in config.toon, or run 'ttt init --source <type>'.`;
+}
+
+/**
+ * The configured source type; a config without `source` is Linear (configs
+ * written before Trello). An unknown type throws: it never falls back to
+ * Linear.
+ */
 export function sourceTypeOf(config: Config): TaskSourceType {
-	return config.source?.type ?? "linear";
+	const type: unknown = config.source?.type ?? "linear";
+	if (!isSourceType(type)) throw new Error(unknownSourceMessage(type));
+	return type;
 }
 
 /** The configured source's entry. */
 export function sourceOf(config: Config): SourceEntry {
-	return SOURCES[sourceTypeOf(config)] ?? SOURCES.linear;
+	return SOURCES[sourceTypeOf(config)];
 }
 
 export function sourceCapabilities(config: Config): SourceCapabilities {

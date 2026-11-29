@@ -75,7 +75,7 @@ async function init() {
 		trello: initTrello,
 		local: initLocal,
 	};
-	await (flows[source] ?? initLinear)(options, initPaths);
+	await flows[source](options, initPaths);
 }
 
 init().catch((error) => {

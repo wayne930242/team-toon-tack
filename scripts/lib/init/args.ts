@@ -3,7 +3,19 @@
  */
 
 import { isValidSourceType } from "../adapters/index.js";
-import type { InitOptions } from "./types.js";
+import { unknownSourceMessage } from "../adapters/registry.js";
+import type { InitOptions, TaskSourceType } from "./types.js";
+
+/** `--source <type>`: an unknown or missing type stops init. */
+function sourceArg(value: string | undefined): TaskSourceType {
+	if (value && isValidSourceType(value)) return value;
+	console.error(
+		value
+			? `Error: ${unknownSourceMessage(value)}`
+			: "Error: --source needs a type: linear, trello, or local.",
+	);
+	process.exit(1);
+}
 
 /** Options only the local source reads. */
 function setLocalOption(
@@ -43,9 +55,7 @@ export function parseArgs(args: string[]): InitOptions {
 			switch (key) {
 				case "--source":
 				case "-s":
-					if (value && isValidSourceType(value)) {
-						options.source = value;
-					}
+					options.source = sourceArg(value);
 					break;
 				case "--api-key":
 				case "-k":
@@ -79,10 +89,7 @@ export function parseArgs(args: string[]): InitOptions {
 		switch (arg) {
 			case "--source":
 			case "-s": {
-				const sourceArg = args[++i];
-				if (sourceArg && isValidSourceType(sourceArg)) {
-					options.source = sourceArg;
-				}
+				options.source = sourceArg(args[++i]);
 				break;
 			}
 			case "--api-key":
