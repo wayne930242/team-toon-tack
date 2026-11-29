@@ -15,6 +15,7 @@ import {
 	tasksToMarkdownList,
 	taskToMarkdown,
 } from "./show/format.js";
+import { ticketToon } from "./show/toon.js";
 import {
 	assigneesOf,
 	findTaskByIssueId,
@@ -283,6 +284,8 @@ Arguments:
 
 Options:
   --remote          Fetch from Linear instead of local data
+  --toon            With --remote and one ticket: print it and its comments
+                    as one TOON document (ticket, comments) for programs
   --export          Output as markdown format
   --label <label>   Filter by label
   --status <status> Filter by status
@@ -316,6 +319,7 @@ Examples:
 	}
 
 	const useRemote = args.includes("--remote");
+	const asToon = args.includes("--toon");
 	const exportMarkdown = args.includes("--export");
 
 	// Parse filters. Option values are recorded so the issue-ID scan below can
@@ -376,6 +380,17 @@ Examples:
 				: `${remoteOnlyFlag} needs --remote: the local cache holds neither creators nor issues outside the cycle.`,
 		);
 		process.exit(1);
+	}
+
+	if (asToon) {
+		if (!useRemote || !issueId) {
+			console.error(
+				"--toon needs --remote and one ticket: ttt show <id> --remote --toon",
+			);
+			process.exit(1);
+		}
+		await showToon(issueId);
+		return;
 	}
 
 	// List mode: no specific issue ID. Filters are optional; --remote runs the
@@ -499,6 +514,24 @@ Examples:
 	} else {
 		displayTaskFull(task, "📋", { status: { local: true } });
 	}
+}
+
+/** One ticket read at its source, printed as TOON (ticket, comments). */
+async function showToon(issueId: string): Promise<void> {
+	const config = await loadConfig();
+	const localConfig = await loadLocalConfig();
+	const adapter = createAdapter(config);
+	const sourceName = getSourceName(config);
+	console.error(`Fetching ${issueId} from ${sourceName}...`);
+	const issue = await adapter.searchIssue(issueId);
+	if (!issue) {
+		console.error(`Issue ${issueId} not found in ${sourceName}.`);
+		process.exit(1);
+	}
+	const teamId = config.teams[localConfig.team]?.id ?? "";
+	const statuses = teamId ? await adapter.getStatuses(teamId) : [];
+	const local = (await loadCycleData())?.tasks.find((t) => t.id === issue.id);
+	console.log(ticketToon(issue, statuses, local?.localStatus));
 }
 
 show().catch((error) => {

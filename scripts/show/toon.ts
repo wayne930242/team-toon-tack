@@ -1,0 +1,45 @@
+/**
+ * `ttt show <id> --remote --toon`: one ticket read at its source as one
+ * TOON document, for callers that parse it (pi-team-work). Messages go to
+ * stderr; stdout holds the document only.
+ */
+import { encode } from "@toon-format/toon";
+import type { SourceIssue, SourceStatus } from "../lib/adapters/types.js";
+
+/** open or closed, from the status's type; unknown without one. */
+export function stateOf(
+	status: string,
+	statuses: SourceStatus[],
+): "open" | "closed" | "unknown" {
+	const type = statuses.find((s) => s.name === status)?.type;
+	if (!type) return "unknown";
+	return type === "completed" || type === "canceled" ? "closed" : "open";
+}
+
+/** The document: `ticket` (fields), then `comments` oldest first. */
+export function ticketToon(
+	issue: SourceIssue,
+	statuses: SourceStatus[],
+	localStatus?: string,
+): string {
+	const ticket = {
+		id: issue.id,
+		title: issue.title,
+		status: issue.status,
+		state: stateOf(issue.status, statuses),
+		labels: issue.labels,
+		assignees: issue.assignees,
+		url: issue.url ?? "",
+		...(issue.ref ? { ref: { ...issue.ref } } : {}),
+		...(issue.parentIssueId ? { parent: issue.parentIssueId } : {}),
+		...(localStatus ? { localStatus } : {}),
+		description: issue.description ?? "",
+	};
+	const comments = (issue.comments ?? []).map((c) => ({
+		id: c.id,
+		user: c.user ?? "",
+		createdAt: c.createdAt,
+		body: c.body,
+	}));
+	return encode({ ticket, comments });
+}
