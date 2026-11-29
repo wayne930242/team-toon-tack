@@ -1,12 +1,21 @@
 #!/usr/bin/env bun
 import { input, select } from "@inquirer/prompts";
-import {
-	findTaskByIssueId,
-	loadCycleData,
-	putTasks,
-	type Task,
-	updateCycleData,
-} from "./utils.js";
+import { writeTickets } from "./lib/cycle-cache.js";
+import { findTaskByIssueId, loadCycleData, type Task } from "./utils.js";
+
+/**
+ * The estimate is the one field ttt estimate writes: the rest stays as
+ * cycle.toon holds it at the write. A ticket gone from it meanwhile is put
+ * back, as before.
+ */
+async function writeEstimate(task: Task): Promise<void> {
+	const { id, estimate } = task;
+	await writeTickets(
+		"estimate",
+		(current) =>
+			current && { tickets: [{ id, fields: { estimate }, add: task }] },
+	);
+}
 
 interface EstimateArgs {
 	issueId?: string;
@@ -161,7 +170,7 @@ Examples:
 
 	if (clear) {
 		delete task.estimate;
-		await updateCycleData((current) => current && putTasks(current, [task]));
+		await writeEstimate(task);
 		console.log(`Local: ${task.id} estimate cleared`);
 		process.exit(0);
 	}
@@ -182,7 +191,7 @@ Examples:
 		updatedAt: new Date().toISOString(),
 	};
 
-	await updateCycleData((current) => current && putTasks(current, [task]));
+	await writeEstimate(task);
 	const suffix = task.estimate.note ? ` (${task.estimate.note})` : "";
 	console.log(`Local: ${task.id} estimate → ${task.estimate.hours}h${suffix}`);
 }

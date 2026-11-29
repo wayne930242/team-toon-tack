@@ -66,3 +66,39 @@ test("no module writes cycle.toon by its path except updateCycleData and first i
 		),
 	]);
 });
+
+/**
+ * Every command writes cached tickets through writeTickets
+ * (lib/cycle-cache.ts), which sets only the fields of the groups that
+ * command owns, on the copy cycle.toon holds under its lock. A command
+ * that wrote a whole ticket record would put back the copy it read at
+ * start, and with it fields another command changed meanwhile (A-F015).
+ */
+test("no command writes a whole ticket record: every write goes through writeTickets", () => {
+	const writes = sources(scriptsDir).flatMap((file) => {
+		const relative = path.relative(scriptsDir, file).split(path.sep).join("/");
+		if (relative === "lib/cycle-cache.ts") return [];
+		return readFileSync(file, "utf8")
+			.split("\n")
+			.flatMap((line, index) =>
+				/\b(updateCycleData|saveCycleData|putTasks|upsertTaskInCycleData)\(/.test(
+					line,
+				) && !/\bfunction \w+\(/.test(line)
+					? [`${relative}:${index + 1}: ${line.trim()}`]
+					: [],
+			);
+	});
+	expect(writes).toEqual([]);
+});
+
+test("only the public upsertTaskInCycleData writes a whole ticket, keeping its local fields", () => {
+	const api = sources(scriptsDir).flatMap((file) => {
+		const relative = path.relative(scriptsDir, file).split(path.sep).join("/");
+		return readFileSync(file, "utf8")
+			.split("\n")
+			.flatMap((line, index) =>
+				/writeTickets\("api"/.test(line) ? [`${relative}:${index + 1}`] : [],
+			);
+	});
+	expect(api).toEqual([expect.stringMatching(/^utils\.ts:\d+$/)]);
+});

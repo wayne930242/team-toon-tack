@@ -5,6 +5,7 @@
  */
 import { input, select } from "@inquirer/prompts";
 import { createAdapter, sourceCapabilities } from "./lib/adapters/index.js";
+import { fieldsOf, type TicketWrite, writeTickets } from "./lib/cycle-cache.js";
 import { commentMissing, postCompletionComment } from "./lib/done/comment.js";
 import {
 	type CompletionResult,
@@ -32,7 +33,6 @@ import {
 	loadCycleData,
 	loadLocalConfig,
 	type Task,
-	updateCycleData,
 } from "./utils.js";
 
 /** What `ttt done` did with one requested ticket. */
@@ -257,13 +257,15 @@ async function completeTask(task: Task, run: DoneRun): Promise<DoneOutcome> {
 		// Local mode, or a source without the full read-back: record the
 		// completion here
 		applyLocalStatus(task, "complete");
-		const saved = await updateCycleData((existingData) => {
-			if (!existingData) return null;
-			const existingTasks = existingData.tasks.filter((t) => t.id !== task.id);
-			existingData.tasks = [...existingTasks, task];
-			existingData.updatedAt = new Date().toISOString();
-			return existingData;
-		});
+		// The local status, and the source's fields of a ticket read there
+		// (--from-remote); the rest stays as cycle.toon holds it
+		const fields: TicketWrite<"done">["fields"] = run.fromRemote
+			? { ...fieldsOf(task, ["source"]), localStatus: task.localStatus }
+			: { localStatus: task.localStatus };
+		const saved = await writeTickets(
+			"done",
+			(current) => current && { tickets: [{ id: task.id, fields, add: task }] },
+		);
 		if (saved) {
 			console.log(`Local: ${task.id} → completed`);
 		} else if (!completionResult) {

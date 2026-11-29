@@ -5,13 +5,11 @@ import {
 	type Config,
 	getLinearClient,
 	type LocalConfig,
-	loadCycleData,
-	preserveLocalTaskFields,
 	type Task,
-	updateCycleData,
 } from "../../utils.js";
+import { fieldsOf, type TicketWrite, writeTickets } from "../cycle-cache.js";
 import { getStatusTransitions } from "../linear.js";
-import { applyLocalStatus, carryLocalStatus } from "../local-status.js";
+import { applyLocalStatus } from "../local-status.js";
 import { mapRemoteToLocalStatus } from "../status-helpers.js";
 import { sortByPriority } from "./merge.js";
 
@@ -110,6 +108,11 @@ export async function fetchIssueDetail(
 /**
  * Sync a single issue from Linear and update local cycle data
  * Returns the updated task or null if issue not found
+ *
+ * The read sets the source's fields on the cached copy, and with
+ * `preserveLocalStatus: false` (done's read-back) the local status the
+ * source's status stands for; every other field stays as cycle.toon holds
+ * it at the write.
  */
 export async function syncSingleIssue(
 	issueId: string,
@@ -119,50 +122,35 @@ export async function syncSingleIssue(
 	const client = options.client ?? getLinearClient();
 
 	// Fetch issue details using shared function
-	let task = await fetchIssueDetail(issueId, { client });
+	const read = await fetchIssueDetail(issueId, { client });
 
-	if (!task) {
+	if (!read) {
 		console.error(`Issue ${issueId} not found in Linear.`);
 		return null;
 	}
 
-	// Determine local status
-	const existingData = await loadCycleData();
-
-	if (preserveLocalStatus && existingData) {
-		const existingTask = existingData.tasks.find((t) => t.id === issueId);
-		if (existingTask) {
-			carryLocalStatus(task, existingTask);
-			task = preserveLocalTaskFields(task, existingTask);
-		}
-	}
-
-	// Map remote status to local status if not preserving
 	if (!preserveLocalStatus) {
 		const transitions = getStatusTransitions(config);
 		applyLocalStatus(
-			task,
+			read,
 			"pull",
-			mapRemoteToLocalStatus(task.status, transitions, localConfig),
+			mapRemoteToLocalStatus(read.status, transitions, localConfig),
 		);
 	}
+	const fields: TicketWrite<"done">["fields"] = preserveLocalStatus
+		? fieldsOf(read, ["source"])
+		: { ...fieldsOf(read, ["source"]), localStatus: read.localStatus };
 
-	if (existingData) {
-		const existingTask = existingData.tasks.find((t) => t.id === issueId);
-		task = preserveLocalTaskFields(task, existingTask);
-	}
+	const written = await writeTickets("done", (current) => {
+		if (!current) return null;
+		// Placed by priority, as a ticket new to cycle.toon would be
+		const others = current.tasks.filter((t) => t.id !== issueId);
+		const placed = sortByPriority([...others, read], config.priority_order);
+		return {
+			tickets: [{ id: issueId, fields, add: read }],
+			sortedIds: placed.map((t) => t.id),
+		};
+	});
 
-	// Update cycle data
-	if (existingData) {
-		const synced = task;
-		await updateCycleData((current) => {
-			const data = current ?? existingData;
-			data.tasks = [...data.tasks.filter((t) => t.id !== issueId), synced];
-			sortByPriority(data.tasks, config.priority_order);
-			data.updatedAt = new Date().toISOString();
-			return data;
-		});
-	}
-
-	return task;
+	return written?.tasks.find((t) => t.id === issueId) ?? read;
 }

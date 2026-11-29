@@ -258,3 +258,25 @@ export async function writeTickets<W extends Writer>(
 		};
 	});
 }
+
+/**
+ * A ticket `ttt edit` or `ttt create` read back from the source after
+ * writing it there: its source fields on the copy cycle.toon holds, so the
+ * local status and the local fields stay; or, when cycle.toon lacks it,
+ * the whole copy. Writes nothing without a cycle.toon.
+ */
+export async function recordSourceRead(task: Task): Promise<void> {
+	await writeTickets("edit", (current) => {
+		if (!current) return null;
+		const held = current.tasks.some((t) => t.id === task.id);
+		return {
+			tickets: [
+				{
+					id: task.id,
+					fields: held ? fieldsOf(task, ["source"]) : {},
+					add: task,
+				},
+			],
+		};
+	});
+}

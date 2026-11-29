@@ -8,6 +8,7 @@ import type {
 	SourceLabel,
 	TaskSourceAdapter,
 } from "./lib/adapters/types.js";
+import { recordSourceRead } from "./lib/cycle-cache.js";
 import {
 	type Config,
 	getSourceName,
@@ -17,7 +18,6 @@ import {
 	loadCycleData,
 	loadLocalConfig,
 	sourceIssueToTask,
-	upsertTaskInCycleData,
 } from "./utils.js";
 
 interface CreateArgs {
@@ -377,7 +377,7 @@ Examples:
 	if (!capabilities.createNeedsCycleData) cycleData = await loadCycleData();
 	if (cycleData) {
 		const task = sourceIssueToTask(issue, sourceType);
-		await upsertTaskInCycleData(task, cycleData);
+		await recordSourceRead(task);
 		console.log(`   Added to local cycle data.`);
 	}
 }

@@ -11,6 +11,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { decode, encode } from "@toon-format/toon";
 import {
+	holdAt,
 	makeLinearWorkspace,
 	readLocalStatuses,
 	readRemote,
@@ -241,6 +242,30 @@ test("CycleCache#2 NoLostLocalChange: a sync running across a claim keeps the cl
 	const rs = await s;
 	assert.equal(rs.exitCode, 0);
 	assert.equal(readLocalStatuses(ws)["MP-1"], "in-progress");
+});
+
+test("CycleCache NoLostLocalChange: status --set keeps an estimate written while it moved the ticket at the source", async () => {
+	const ws = makeLinearWorkspace({ "MP-1": { state: "s-todo" } });
+	// status --set read cycle.toon; it is held on its write to the source
+	const hold = holdAt(ws, "updateIssue");
+	const set = runCli(ws, "status.ts", ["MP-1", "--set", "in_progress"], {
+		...hold.env,
+	});
+	await hold.reached();
+	const estimate = await runCli(ws, "estimate.ts", ["MP-1", "3"]);
+	assert.equal(estimate.exitCode, 0, estimate.stderr);
+	hold.release();
+	const r = await set;
+	assert.equal(r.exitCode, 0, r.stdout + r.stderr);
+
+	const stored = decode(readFileSync(path.join(ws.dir, "cycle.toon"), "utf8"), {
+		strict: false,
+	}) as unknown as {
+		tasks: { id: string; localStatus: string; estimate?: { hours: number } }[];
+	};
+	assert.equal(stored.tasks[0].localStatus, "in-progress");
+	// Rule: no write puts back a stale copy of a ticket another command changed
+	assert.equal(stored.tasks[0].estimate?.hours, 3);
 });
 
 // --- CycleCache: ExclusiveClaim (stale cache on a second machine) -------------

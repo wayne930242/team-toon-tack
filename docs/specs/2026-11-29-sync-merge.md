@@ -28,6 +28,9 @@ A ticket in `cycle.toon` (`Task` in `scripts/utils.ts`) holds three groups of fi
 
 `status` is the source's status *as this cache last read it*; the merge also calls it "seen".
 
+`FIELD_GROUP` in `scripts/lib/cycle-cache.ts` is this table, and `WRITERS` names the groups each command owns.
+Every command writes cached tickets through `writeTickets`, which sets only fields of the groups that command owns, on the copy `cycle.toon` holds under its lock; `scripts/cycle-writes.test.ts` fails when a command writes `cycle.toon` another way.
+
 ### Local intent
 
 With `status_source: local`, a command changes `localStatus` and waits for `sync --update` to push it.

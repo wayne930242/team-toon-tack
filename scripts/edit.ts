@@ -6,6 +6,7 @@ import type {
 	TaskSourceAdapter,
 	UpdateIssueFields,
 } from "./lib/adapters/types.js";
+import { recordSourceRead } from "./lib/cycle-cache.js";
 import {
 	getSourceName,
 	getSourceType,
@@ -14,7 +15,6 @@ import {
 	loadCycleData,
 	sourceIssueToTask,
 	type Task,
-	upsertTaskInCycleData,
 } from "./utils.js";
 
 interface EditArgs {
@@ -351,7 +351,7 @@ Examples:
 				sourceType,
 				task.localStatus,
 			);
-			await upsertTaskInCycleData(updatedTask, cycleData);
+			await recordSourceRead(updatedTask);
 			console.log(`   Local cache updated.`);
 		} else {
 			console.error(

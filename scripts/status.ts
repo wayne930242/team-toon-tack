@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { createAdapter } from "./lib/adapters/index.js";
+import { type TicketWrite, writeTickets } from "./lib/cycle-cache.js";
 import { displayTaskWithStatus, getStatusIcon } from "./lib/display.js";
 import { getStatusTransitions, mapLocalStatusToLinear } from "./lib/linear.js";
 import {
@@ -17,9 +18,7 @@ import {
 	loadConfig,
 	loadCycleData,
 	loadLocalConfig,
-	putTasks,
 	type Task,
-	updateCycleData,
 } from "./utils.js";
 
 function parseArgs(args: string[]): { issueId?: string; setStatus?: string } {
@@ -191,8 +190,9 @@ Examples:
 			process.exit(1);
 		}
 
-		// Track if we need to save
+		// Track if we need to save, and whether the source took a status
 		let needsSave = false;
+		let wroteStatus = false;
 		const oldLocalStatus = task.localStatus;
 
 		// Update local status
@@ -234,6 +234,7 @@ Examples:
 					process.exit(1);
 				}
 				task.status = targetStateName;
+				wroteStatus = true;
 				needsSave = true;
 				console.log(`${sourceName}: ${task.id} → ${targetStateName}`);
 			}
@@ -247,9 +248,21 @@ Examples:
 
 		// Save if anything changed
 		if (needsSave) {
+			// Only what this command changed, the local status and the status
+			// the source took: the rest stays as cycle.toon holds it at the write
 			const changed = task;
-			await updateCycleData(
-				(current) => current && putTasks(current, [changed]),
+			const fields: TicketWrite<"status">["fields"] = {
+				...(changed.localStatus !== oldLocalStatus
+					? { localStatus: changed.localStatus }
+					: {}),
+				...(wroteStatus ? { status: changed.status } : {}),
+			};
+			await writeTickets(
+				"status",
+				(current) =>
+					current && {
+						tickets: [{ id: changed.id, fields, add: changed }],
+					},
 			);
 			if (newLocalStatus && newLocalStatus !== oldLocalStatus) {
 				console.log(`Local: ${task.id} ${oldLocalStatus} → ${newLocalStatus}`);

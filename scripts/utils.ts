@@ -352,16 +352,6 @@ export function getLinearClient(): LinearClient {
 	}
 }
 
-/** Put `tasks` into `data`: each replaces the task of its id, else is appended. */
-export function putTasks(data: CycleData, tasks: Task[]): CycleData {
-	for (const task of tasks) {
-		const index = data.tasks.findIndex((t) => t.id === task.id);
-		if (index >= 0) data.tasks[index] = task;
-		else data.tasks.push(task);
-	}
-	return data;
-}
-
 /** config.toon may hold source credentials (source.trello): a new one is private. */
 export async function saveConfig(config: Config): Promise<void> {
 	await writeFileAtomic(getPaths().configPath, encode(config), {
