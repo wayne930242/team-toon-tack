@@ -756,3 +756,29 @@ test("sync (Trello): an excluded label does not drop a local completion whose Do
 	assert.equal(readBoard(ws).WorkCard.status, "Done");
 	assert.equal(readLocalStatuses(ws).WorkCard, undefined);
 });
+
+test("sync (Linear): a sync that fails after its push still records the reviews it pushed (F009)", async () => {
+	const ws = makeLinearWorkspace(
+		{ "MP-1": { state: "s-progress" }, "MP-2": { state: "s-todo" } },
+		{ localConfig: { status_source: "local" } },
+	);
+	editCycle(ws, (d) => {
+		d.tasks[0].localStatus = "in-review";
+	});
+	// The review goes up; then the fetch fails
+	const run = await runCli(ws, "sync.ts", ["--update"], {
+		MOCK_LINEAR_FAIL_QUERY: "issues",
+	});
+	assert.equal(run.exitCode, 1, run.stdout);
+	assert.equal(readRemote(ws)["MP-1"].status, "In Review");
+	const cached = readCycle(ws).tasks.find((t) => t.id === "MP-1");
+	assert.equal(cached?.localStatus, "in-review");
+	assert.ok(
+		cached?.reviewPushedAt && !Number.isNaN(Date.parse(cached.reviewPushedAt)),
+		"the pushed review is on record",
+	);
+	assert.equal(
+		readCycle(ws).tasks.find((t) => t.id === "MP-2")?.reviewPushedAt,
+		undefined,
+	);
+});

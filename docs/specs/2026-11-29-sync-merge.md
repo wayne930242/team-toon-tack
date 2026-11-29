@@ -114,6 +114,7 @@ pull(L, R):
 "Closed" is the source's own word: a Linear state of type completed or canceled, the done list on Trello.
 
 `reviewPushedAt` is set to this sync's push time when the push in this run moved the ticket's review, and L's status unit did not change during the sync.
+That holds for every review the push moved, also on a ticket kept as L because its read failed, and a sync that fails after its push records them before it exits (F009): a review the source saw is never taken for one it did not.
 
 ### When intent clears
 

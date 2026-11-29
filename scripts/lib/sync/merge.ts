@@ -84,6 +84,17 @@ export function sameStored(a: unknown, b: unknown): boolean {
 	return canonical(a) === canonical(b);
 }
 
+/**
+ * True when no command changed `local`'s status unit since the sync read
+ * it as `base`: false for a ticket the sync did not hold.
+ */
+function unitKept(local: Task, base: Task | undefined): boolean {
+	if (!base) return false;
+	const l = local as unknown as Fields;
+	const b = base as unknown as Fields;
+	return STATUS_UNIT.every((key) => sameStored(l[key], b[key]));
+}
+
 type Fields = Record<string, unknown>;
 
 /**
@@ -150,7 +161,7 @@ export function mergeTicket(
 	const next = fields as unknown as Task;
 	// The pull below is a transition from the local status the cache holds
 	carryLocalStatus(next, local);
-	if (unit.some(changed)) {
+	if (!unitKept(local, base)) {
 		// Newer than this sync's read of the source: the next sync reads it
 		next.status = local.status;
 		next.reviewPushedAt = local.reviewPushedAt;
@@ -236,18 +247,50 @@ export function mergeSync(input: MergeSyncInput): Task[] {
 	for (const copy of input.local?.tasks ?? []) {
 		if (read.has(copy.id)) continue;
 		const started = base.get(copy.id);
-		if (input.singleIssueId) {
-			if (copy.id !== input.singleIssueId) tasks.push(copy);
-		} else if (
-			input.keepAsIs?.has(copy.id) ||
-			!started ||
-			!sameStored(copy, started)
-		) {
-			// Added or changed after the sync's filter ran, in any field
-			tasks.push(copy);
-		}
+		const kept = input.singleIssueId
+			? copy.id !== input.singleIssueId
+			: // Added or changed after the sync's filter ran, in any field
+				input.keepAsIs?.has(copy.id) || !started || !sameStored(copy, started);
+		if (!kept) continue;
+		// A review this sync pushed is on record though the sync could not
+		// read the ticket again, unless its local status changed meanwhile
+		// (F009)
+		const at = input.pushed?.at;
+		tasks.push(
+			at && reviewed.has(copy.id) && unitKept(copy, started)
+				? { ...copy, reviewPushedAt: at }
+				: copy,
+		);
 	}
 	return sortByPriority(tasks, input.priorityOrder);
+}
+
+/**
+ * A sync that fails after its push still records the reviews the push
+ * moved, on the tickets whose status unit no command changed since the
+ * sync read cycle.toon (F009). Nothing else is written. A record that
+ * cannot be written is reported, not thrown: the sync's own error follows.
+ */
+export async function recordPushedReviews(
+	base: CycleData | null,
+	pushed: { reviewed: string[]; at: string } | undefined,
+): Promise<void> {
+	if (!pushed || pushed.reviewed.length === 0) return;
+	const started = new Map(base?.tasks.map((t) => [t.id, t]));
+	const reviewed = new Set(pushed.reviewed);
+	try {
+		await writeTickets("sync", (current) => {
+			const tickets = (current?.tasks ?? [])
+				.filter((t) => reviewed.has(t.id) && unitKept(t, started.get(t.id)))
+				.map((t) => ({ id: t.id, fields: { reviewPushedAt: pushed.at } }));
+			return tickets.length > 0 ? { tickets } : null;
+		});
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		console.error(
+			`Warning: the reviews pushed (${pushed.reviewed.join(", ")}) are not on record: ${message}`,
+		);
+	}
 }
 
 /**

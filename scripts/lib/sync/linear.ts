@@ -30,7 +30,7 @@ import {
 import { fetchIssuesPaged, MAX_FETCHED_ISSUES } from "../linear.js";
 import { getSyncStatuses, mapRemoteToLocalStatus } from "../status-helpers.js";
 import { downloadEmbeddedImages } from "./images.js";
-import { type SourceRead, saveSynced } from "./merge.js";
+import { recordPushedReviews, type SourceRead, saveSynced } from "./merge.js";
 import {
 	announcePush,
 	awaitsPush,
@@ -449,121 +449,131 @@ export async function syncLinear(
 		});
 	}
 
-	// Phase 4: fetch the issues with full content
-	const filterLabels = localConfig.labels;
-	const syncStatuses = getSyncStatuses(statusTransitions);
-	const userEmails = await getUserEmails();
-	const labelDesc =
-		filterLabels && filterLabels.length > 0
-			? ` with labels: ${filterLabels.join(", ")}`
-			: "";
-	const assigneeDesc =
-		userEmails.length > 0 ? ` assigned to ${userEmails.join(", ")}` : "";
-	const statusDesc = syncAll
-		? "all statuses"
-		: `${syncStatuses.join("/")} status`;
+	// A failure past the push still records the reviews it moved (F009)
+	try {
+		// Phase 4: fetch the issues with full content
+		const filterLabels = localConfig.labels;
+		const syncStatuses = getSyncStatuses(statusTransitions);
+		const userEmails = await getUserEmails();
+		const labelDesc =
+			filterLabels && filterLabels.length > 0
+				? ` with labels: ${filterLabels.join(", ")}`
+				: "";
+		const assigneeDesc =
+			userEmails.length > 0 ? ` assigned to ${userEmails.join(", ")}` : "";
+		const statusDesc = syncAll
+			? "all statuses"
+			: `${syncStatuses.join("/")} status`;
 
-	const fetched = single
-		? [single]
-		: await fetchIssues(client, {
-				teamId,
-				cycleId,
-				syncAll,
-				syncStatuses,
-				filterLabels,
-				userEmails,
-				description: `(${statusDesc})${assigneeDesc}${labelDesc}`,
-			});
-	// A full sync keeps local work that left the filter but is still open
-	const kept = singleIssueId
-		? { nodes: [], asIs: [] }
-		: await openLocalWork(client, existingData, fetched, (task) =>
-				awaitsPush(task, statusTransitions, localConfig, pushed?.failed),
+		const fetched = single
+			? [single]
+			: await fetchIssues(client, {
+					teamId,
+					cycleId,
+					syncAll,
+					syncStatuses,
+					filterLabels,
+					userEmails,
+					description: `(${statusDesc})${assigneeDesc}${labelDesc}`,
+				});
+		// A full sync keeps local work that left the filter but is still open
+		const kept = singleIssueId
+			? { nodes: [], asIs: [] }
+			: await openLocalWork(client, existingData, fetched, (task) =>
+					awaitsPush(task, statusTransitions, localConfig, pushed?.failed),
+				);
+		const nodes = [...fetched, ...kept.nodes];
+
+		if (nodes.length === 0) {
+			console.log(`No issues found in current cycle${labelDesc}.`);
+		} else {
+			console.log(`Found ${nodes.length} issues. Processing...`);
+		}
+
+		const mayAwaitPush = cachedAwaitsPush(
+			existingData,
+			statusTransitions,
+			localConfig,
+			pushed?.failed,
+		);
+		const reads: SourceRead[] = [];
+		let processedCount = 0;
+
+		for (const issueNode of nodes) {
+			processedCount++;
+			process.stdout.write(
+				`\r  Processing ${processedCount}/${nodes.length}...`,
 			);
-	const nodes = [...fetched, ...kept.nodes];
 
-	if (nodes.length === 0) {
-		console.log(`No issues found in current cycle${labelDesc}.`);
-	} else {
-		console.log(`Found ${nodes.length} issues. Processing...`);
-	}
+			const { issue, issueLabel, assigneeEmail, labelNames } = await readIssue(
+				client,
+				issueNode,
+			);
 
-	const mayAwaitPush = cachedAwaitsPush(
-		existingData,
-		statusTransitions,
-		localConfig,
-		pushed?.failed,
-	);
-	const reads: SourceRead[] = [];
-	let processedCount = 0;
+			// A ticket an excluded label hides is read only when its cached copy
+			// waits for a push; the merge decides whether it stays
+			const hidden = labelNames.some((name: string) =>
+				excludedLabels.has(name),
+			);
+			if (hidden && !mayAwaitPush(issueLabel)) continue;
 
-	for (const issueNode of nodes) {
-		processedCount++;
-		process.stdout.write(`\r  Processing ${processedCount}/${nodes.length}...`);
+			const { state, parent, attachments, comments } = await readIssueDetails(
+				issue,
+				issueLabel,
+				outputPath,
+			);
 
-		const { issue, issueLabel, assigneeEmail, labelNames } = await readIssue(
-			client,
-			issueNode,
-		);
+			// What the source says; the merge decides the local fields. A plain
+			// sync never writes to the source (local changes go up with --update)
+			const status = state ? state.name : "Unknown";
+			const closed = state?.type === "completed" || state?.type === "canceled";
+			reads.push({
+				closed,
+				hidden,
+				task: {
+					id: issue.identifier,
+					linearId: issue.id,
+					title: issue.title,
+					status,
+					localStatus:
+						state?.type === "completed"
+							? "completed"
+							: mapRemoteToLocalStatus(status, statusTransitions, localConfig),
+					assignee: assigneeEmail,
+					priority: issue.priority,
+					labels: labelNames,
+					description: issue.description ?? undefined,
+					parentIssueId: parent ? parent.identifier : undefined,
+					url: issue.url,
+					attachments: attachments.length > 0 ? attachments : undefined,
+					comments: comments.length > 0 ? comments : undefined,
+				},
+			});
+		}
 
-		// A ticket an excluded label hides is read only when its cached copy
-		// waits for a push; the merge decides whether it stays
-		const hidden = labelNames.some((name: string) => excludedLabels.has(name));
-		if (hidden && !mayAwaitPush(issueLabel)) continue;
-
-		const { state, parent, attachments, comments } = await readIssueDetails(
-			issue,
-			issueLabel,
-			outputPath,
-		);
-
-		// What the source says; the merge decides the local fields. A plain
-		// sync never writes to the source (local changes go up with --update)
-		const status = state ? state.name : "Unknown";
-		const closed = state?.type === "completed" || state?.type === "canceled";
-		reads.push({
-			closed,
-			hidden,
-			task: {
-				id: issue.identifier,
-				linearId: issue.id,
-				title: issue.title,
-				status,
-				localStatus:
-					state?.type === "completed"
-						? "completed"
-						: mapRemoteToLocalStatus(status, statusTransitions, localConfig),
-				assignee: assigneeEmail,
-				priority: issue.priority,
-				labels: labelNames,
-				description: issue.description ?? undefined,
-				parentIssueId: parent ? parent.identifier : undefined,
-				url: issue.url,
-				attachments: attachments.length > 0 ? attachments : undefined,
-				comments: comments.length > 0 ? comments : undefined,
+		await saveSynced(
+			{ cycleId: cycleId ?? `team:${teamId}`, cycleName },
+			{
+				base: existingData,
+				reads,
+				keepAsIs: new Set(kept.asIs.map((t) => t.id)),
+				singleIssueId,
+				pushed,
+				priorityOrder: config.priority_order,
+				ctx: { mode: pullMode, transitions: statusTransitions, localConfig },
 			},
-		});
-	}
-
-	await saveSynced(
-		{ cycleId: cycleId ?? `team:${teamId}`, cycleName },
-		{
-			base: existingData,
-			reads,
-			keepAsIs: new Set(kept.asIs.map((t) => t.id)),
-			singleIssueId,
-			pushed,
-			priorityOrder: config.priority_order,
-			ctx: { mode: pullMode, transitions: statusTransitions, localConfig },
-		},
-	);
-
-	if (singleIssueId) {
-		console.log(`\n✅ Synced issue ${singleIssueId}.`);
-	} else {
-		console.log(
-			`\n✅ Synced ${reads.length + kept.asIs.length} tasks for ${cycleName}.`,
 		);
+
+		if (singleIssueId) {
+			console.log(`\n✅ Synced issue ${singleIssueId}.`);
+		} else {
+			console.log(
+				`\n✅ Synced ${reads.length + kept.asIs.length} tasks for ${cycleName}.`,
+			);
+		}
+	} catch (error) {
+		await recordPushedReviews(existingData, pushed);
+		throw error;
 	}
 	reportPushFailures(pushed, "Linear");
 }

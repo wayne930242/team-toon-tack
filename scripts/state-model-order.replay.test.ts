@@ -292,6 +292,36 @@ test("OrderClose local mode: a review never pushed, then a plain sync, still clo
 });
 
 test(
+	"OrderClose local mode: a review pushed whose re-read failed, then sent back, is not closed (F009)",
+	{ timeout: 20000 },
+	async () => {
+		const ws = await sealedWithTwo({ status_source: "local" });
+		// The reviews go up; in review they leave the filter, and the re-read
+		// of their state fails, so the sync keeps them as they were
+		const up = await runCli(ws, "sync.ts", ["--update"], {
+			MOCK_LINEAR_FAIL_QUERY: "workflowState",
+		});
+		assert.equal(up.exitCode, 0, up.stdout + up.stderr);
+		assert.match(up.stderr, /could not read MP-1/);
+		assert.equal(readRemote(ws)["MP-1"].status, "In Review");
+		// The source sends MP-1 back to Todo, the status cycle.toon last saw
+		const remote = JSON.parse(readFileSync(ws.statePath, "utf8"));
+		remote.issues["MP-1"].state = "s-todo";
+		writeFileSync(ws.statePath, JSON.stringify(remote));
+		assert.equal((await runCli(ws, "sync.ts", [])).exitCode, 0);
+
+		const c = await order(ws, ["close", ORDER, "--merged", "bbbbbbb"]);
+		assert.equal(c.exitCode, 1, c.stdout);
+		assert.match(c.stdout + c.stderr, /MP-1.*Todo at the source/);
+		assert.deepEqual(
+			[readRemote(ws)["MP-1"].status, readRemote(ws)["MP-2"].status],
+			["Todo", "Done"],
+		);
+		assert.notEqual(readOrder(ws).stage, "closed");
+	},
+);
+
+test(
 	"OrderClose local mode: a ticket reviewed again here after a send-back closes, its new review not pushed yet (A-F008)",
 	{ timeout: 20000 },
 	async () => {

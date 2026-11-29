@@ -195,3 +195,39 @@ test("mergeSync: a hidden ticket stays only while its local change waits and it 
 		"nothing waits: the filter hides it",
 	);
 });
+
+const cycle = (tasks: Task[]) => ({
+	cycleId: "c",
+	cycleName: "c",
+	updatedAt: "",
+	tasks,
+});
+
+test("mergeSync: a review this sync pushed is on record though its re-read failed (F009)", () => {
+	const review = task({ localStatus: "in-review", status: "In Progress" });
+	const at = "2026-11-29T12:00:00.000Z";
+	const [kept] = mergeSync({
+		base: cycle([review]),
+		local: cycle([review]),
+		reads: [],
+		keepAsIs: new Set(["MP-1"]),
+		pushed: { reviewed: ["MP-1"], at },
+		ctx: ctx("local"),
+	});
+	assert.equal(kept?.reviewPushedAt, at);
+	assert.equal(kept?.localStatus, "in-review");
+	assert.equal(kept?.status, "In Progress", "the next read updates the status");
+
+	// Reworked here while the sync ran: that change is newer than the push
+	const reworked = { ...review, localStatus: "in-progress" as const };
+	const [changed] = mergeSync({
+		base: cycle([review]),
+		local: cycle([reworked]),
+		reads: [],
+		keepAsIs: new Set(["MP-1"]),
+		pushed: { reviewed: ["MP-1"], at },
+		ctx: ctx("local"),
+	});
+	assert.equal(changed?.localStatus, "in-progress");
+	assert.equal(changed && "reviewPushedAt" in changed, false);
+});
