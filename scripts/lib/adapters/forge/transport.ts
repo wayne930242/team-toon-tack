@@ -138,20 +138,40 @@ function parseIncluded(stdout: string): ForgeResponse | null {
 	return { status: Number(status[1]), body };
 }
 
-/**
- * The `gh` transport: `gh api --hostname <host> --include -X <method> <path>`,
- * the body on stdin. gh keeps the token; ttt never sees it.
- */
-export class GhCliTransport implements ForgeTransport {
-	readonly forge = "GitHub";
+/** What a platform CLI transport differs in. */
+interface CliFlavor {
+	forge: string;
+	/** The CLI's command */
+	command: string;
+	/** Where to install it */
+	install: string;
+	/** Extra arguments before the path (glab: the JSON content type) */
+	extraArgs: string[];
+	/** The CLI says it has no login, from its stderr or the answer */
+	loggedOut(run: CliRun, response: ForgeResponse | null): boolean;
+}
 
-	constructor(readonly host: string) {}
+/**
+ * A transport through a platform CLI's `api` command:
+ * `<cli> api --hostname <host> --include -X <method> <path>`, the body on
+ * stdin. The CLI keeps the token; ttt never sees it.
+ */
+class CliTransport implements ForgeTransport {
+	readonly forge: string;
+
+	constructor(
+		readonly host: string,
+		private readonly flavor: CliFlavor,
+	) {
+		this.forge = flavor.forge;
+	}
 
 	async request(
 		method: string,
 		path: string,
 		body?: unknown,
 	): Promise<ForgeResponse> {
+		const { command } = this.flavor;
 		const args = [
 			"api",
 			"--hostname",
@@ -159,27 +179,44 @@ export class GhCliTransport implements ForgeTransport {
 			"--include",
 			"-X",
 			method,
+			...this.flavor.extraArgs,
 			path,
 		];
 		if (body !== undefined) args.push("--input", "-");
 		const run = await runCli(
-			"gh",
+			command,
 			args,
 			body === undefined ? undefined : JSON.stringify(body),
 		);
+		const login = `${command} auth login --hostname ${this.host}`;
 		if (run.missing) {
 			throw new Error(
-				`GitHub CLI (gh) is not installed or not on PATH. Install it from https://cli.github.com, then run 'gh auth login --hostname ${this.host}'.`,
+				`${this.forge} CLI (${command}) is not installed or not on PATH. Install it from ${this.flavor.install}, then run '${login}'.`,
 			);
 		}
 		const response = parseIncluded(run.stdout);
-		if (response) return response;
-		if (/gh auth login|not logged in|authentication/i.test(run.stderr)) {
+		if (this.flavor.loggedOut(run, response)) {
 			throw new Error(
-				`gh is not logged in to ${this.host}: run 'gh auth login --hostname ${this.host}'.`,
+				`${command} is not logged in to ${this.host}: run '${login}'.`,
 			);
 		}
+		if (response) return response;
 		const detail = run.stderr.trim().split("\n")[0] || "no output";
-		throw new Error(`gh api failed (exit ${run.code}): ${detail}`);
+		throw new Error(`${command} api failed (exit ${run.code}): ${detail}`);
+	}
+}
+
+/** The `gh` transport (GitHub, GitHub Enterprise). */
+export class GhCliTransport extends CliTransport {
+	constructor(host: string) {
+		super(host, {
+			forge: "GitHub",
+			command: "gh",
+			install: "https://cli.github.com",
+			extraArgs: [],
+			loggedOut: (run, response) =>
+				!response &&
+				/gh auth login|not logged in|authentication/i.test(run.stderr),
+		});
 	}
 }
