@@ -17,6 +17,8 @@ export interface ForgeIssueSeed {
 	comments?: string[] | number;
 	/** The number is a pull request */
 	pull?: boolean;
+	/** GitLab: the issue type (default issue) */
+	kind?: "issue" | "incident" | "task";
 	/** The parent issue's number (sub-issues) */
 	parent?: number;
 	/** MOCK_FORGE_CONTEST already fired on this issue */
@@ -24,8 +26,16 @@ export interface ForgeIssueSeed {
 }
 
 export interface ForgeState {
-	/** owner/name */
+	/** Default github */
+	provider?: "github" | "gitlab";
+	/** owner/name, or the GitLab project path */
 	repo: string;
+	/** GitLab: the numeric project id */
+	projectId?: number;
+	/** GitLab: the namespace's plan (default free) */
+	plan?: string;
+	/** GitLab: an issue keeps several assignees (default false, as on Free) */
+	multiAssignee?: boolean;
 	/** The logged-in user */
 	login: string;
 	/** Assignable users' logins (default: the login) */

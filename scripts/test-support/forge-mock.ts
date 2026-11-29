@@ -18,7 +18,8 @@
  * would; MOCK_FORGE_NO_SUB_ISSUES=1 answers the sub-issue
  * endpoints with 404. As on GitHub, an assignee the repo cannot assign
  * (outside `assignable`) is dropped silently, and adding a label the repo
- * lacks creates it.
+ * lacks creates it. A state with provider "gitlab" is answered by
+ * gitlab-mock.ts, with the same switches.
  * It has no side effects; forge-preload.ts is what a CLI run preloads.
  */
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
@@ -36,6 +37,8 @@ import {
 	same,
 	userOf,
 } from "./forge-mock-common.js";
+
+import { answerGitLab } from "./gitlab-mock.js";
 
 export type { ForgeAnswer, ForgeIssueSeed, ForgeState };
 
@@ -219,6 +222,9 @@ export function answer(
 	rawPath: string,
 	body?: unknown,
 ): ForgeAnswer {
+	if (state.provider === "gitlab") {
+		return answerGitLab(state, method, rawPath, body);
+	}
 	const url = new URL(rawPath.replace(/^\/?/, "/"), `https://api.${HOST}`);
 	const path = url.pathname;
 	const query = url.searchParams;
