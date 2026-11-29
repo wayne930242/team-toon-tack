@@ -8,7 +8,7 @@ export const invariants = [
 	"LookupFailureKeepsCache",
 ];
 
-const ALL = ["C1", "C2", "C3", "C4", "G1", "G3"];
+const ALL = ["C1", "C2", "C3", "C4", "G1", "G3", "H1"];
 const set = (fixes) => `{${fixes.map((f) => `"${f}"`).join(", ")}}`;
 const shape = (name) => `"${name}"`;
 
@@ -133,6 +133,28 @@ export const configs = [
 			Source: '"forge"',
 			SingleAssignee: "TRUE",
 			Fixes: set(ALL.filter((x) => x !== "G3")),
+		},
+		expect: "breaks ExclusiveClaim",
+	},
+	{
+		name: "forge-handoff-release",
+		note: "GitHub: this machine claims t1 and releases it with ttt handoff --release while machine 2 claims it; a second session here claims t1 later. Every fix on: the code since feat/handoff.",
+		constants: {
+			Shape: shape("claim-release"),
+			Second: "TRUE",
+			Source: '"forge"',
+			Fixes: set(ALL),
+		},
+		expect: "holds",
+	},
+	{
+		name: "without/H1",
+		note: "Every fix but H1, family forge-handoff-release: the release takes off every assignee and the label, so machine 2's claim holds on an issue that reads unclaimed, and the later claim holds too.",
+		constants: {
+			Shape: shape("claim-release"),
+			Second: "TRUE",
+			Source: '"forge"',
+			Fixes: set(ALL.filter((x) => x !== "H1")),
 		},
 		expect: "breaks ExclusiveClaim",
 	},

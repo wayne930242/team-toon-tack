@@ -29,7 +29,7 @@ It needs the `statechart` skill (`~/.agents/skills/statechart/scripts/statechart
 
 ## Rules
 
-Every rule is *agreed*: the rules the code or the docs already promised, and those the maintainer accepted on 2026-11-29 with their fixes (marked "since 11/29"). `ExclusiveClaim` holds only in part: C2 narrows the window in which two machines both claim a ticket, but Linear and Trello have no compare-and-set on status, so `fixed-second-machine` still breaks it. On GitHub the claimer is also an assignee, which the claim reads back (G1), so `forge-second-machine` holds it. G1 sees only claimers who add an assignee: when one was assigned before the claim (`forge-pre-assigned`), or one login claims from two machines, both claims can hold, no better than C2 on Linear. On a GitLab project whose issues keep one assignee, the claimer's assignee write replaces the other claimer, so both re-reads see only themselves (`without/G3`); G3 refuses to write over another assignee, and `forge-single-assignee` holds. `NoSpuriousAuthFailure` holds only with one `LINEAR_OAUTH_SCOPE` per OAuth app; `two-scopes` breaks it, which is Linear's behaviour, documented in both READMEs and named in the error.
+Every rule is *agreed*: the rules the code or the docs already promised, and those the maintainer accepted on 2026-11-29 with their fixes (marked "since 11/29"). `ExclusiveClaim` holds only in part: C2 narrows the window in which two machines both claim a ticket, but Linear and Trello have no compare-and-set on status, so `fixed-second-machine` still breaks it. On GitHub the claimer is also an assignee, which the claim reads back (G1), so `forge-second-machine` holds it. G1 sees only claimers who add an assignee: when one was assigned before the claim (`forge-pre-assigned`), or one login claims from two machines, both claims can hold, no better than C2 on Linear. On a GitLab project whose issues keep one assignee, the claimer's assignee write replaces the other claimer, so both re-reads see only themselves (`without/G3`); G3 refuses to write over another assignee, and `forge-single-assignee` holds. A `ttt handoff --release` that took off every assignee would leave a claimer that came meanwhile holding a claim the issue no longer shows, so a later claim holds too (`without/H1`); H1 takes off only the releaser's assignment, and the label only when nobody else is assigned, and `forge-handoff-release` holds. `NoSpuriousAuthFailure` holds only with one `LINEAR_OAUTH_SCOPE` per OAuth app; `two-scopes` breaks it, which is Linear's behaviour, documented in both READMEs and named in the error.
 
 | Model | Rule | Status | Meaning |
 | --- | --- | --- | --- |
@@ -43,7 +43,7 @@ Every rule is *agreed*: the rules the code or the docs already promised, and tho
 | ticket | `SyncFailureExits` | agreed | A sync that failed does not exit 0. |
 | ticket | `SyncShowsSource` | agreed (since 11/29) | In remote mode, after a sync exits 0, `cycle.toon` shows the source's status. |
 | cache | `NoLostLocalChange` | agreed | No write of `cycle.toon` puts back a stale copy of a ticket another command changed. |
-| cache | `ExclusiveClaim` | agreed (since 11/29) | Two agents never both hold a successful claim of one ticket (on GitHub since 11/30, G1; on a single-assignee GitLab with G3). |
+| cache | `ExclusiveClaim` | agreed (since 11/29) | Two agents never both hold a successful claim of one ticket (on GitHub since 11/30, G1; on a single-assignee GitLab with G3; across a handoff release with H1). |
 | cache | `SyncKeepsLocalWork` | agreed (since 11/29) | A full sync does not drop a ticket in progress or in review here while it is open at the source. |
 | cache | `LookupFailureKeepsCache` | agreed | A lookup that fails removes nothing from `cycle.toon`. |
 | auth | `NoSpuriousAuthFailure` | agreed | With valid credentials no request fails with an auth error. |
@@ -68,7 +68,7 @@ Every rule is *agreed*: the rules the code or the docs already promised, and tho
 
 ## Fixes
 
-Each fix is a member of the model's `Fixes` constant, and each landed on `fix/audit-2026-11-29` (G1 and G2 on `feat/github-write`, G3 on `feat/gitlab-issues`) in the commit named here, with a replay test that was red before it (`scripts/*.replay.test.ts`). The `without/<fix>` configs leave one out and show the rule it restores breaking again, so no fix is decoration.
+Each fix is a member of the model's `Fixes` constant, and each landed on `fix/audit-2026-11-29` (G1 and G2 on `feat/github-write`, G3 on `feat/gitlab-issues`, H1 on `feat/handoff`) in the commit named here, with a replay test that was red before it (`scripts/*.replay.test.ts`). The `without/<fix>` configs leave one out and show the rule it restores breaking again, so no fix is decoration.
 
 | Fix | Model | Change | Restores | Commit |
 | --- | --- | --- | --- | --- |
@@ -87,6 +87,7 @@ Each fix is a member of the model's `Fixes` constant, and each landed on `fix/au
 | G1 | cache | A GitHub claim reads the issue back after adding the label and its claimer, and is contested (takes back only its own assignment, exits 1) when another assignee appeared that its first read did not see. | `ExclusiveClaim` (on GitHub) | 34975f5 |
 | G2 | ticket | A GitHub claim the forge kept only in part (the label without the claimer) takes back what it added and exits 1. | `ClaimExitMeansShared` (on GitHub) | 4b816e8 |
 | G3 | cache | On a GitLab project whose issues keep one assignee, a claim refuses before it writes over another assignee: at its first read, and again when it reads the assignees for the assignee write (the GitLab single-assignee tests in `scripts/forge-source.gitlab.test.ts`). | `ExclusiveClaim` (on single-assignee GitLab) | 49cccb2 |
+| H1 | cache | `ttt handoff --release` takes off only the releaser's assignment, reads the issue again, and takes the in-progress label off only when nobody else is assigned; a last read checks both (`scripts/lib/handoff/release.test.ts`, `scripts/handoff.test.ts`). | `ExclusiveClaim` (across a release) | 26f6575 |
 | A1 | auth | A 401 for a token older than the active one replays with the active token instead of minting again. | `OneMintPerRevocation` | b668b6d |
 | O1 | order-claim | The ticket joins the order under the project lock before the source write. | `RefusedClaimTouchesNothing` | 471074c |
 | S1 | order-seal | `set --head` or `--review` on a sealed order reopens it. | `SealMatchesHeads` | 424e266 |
@@ -114,6 +115,7 @@ Each fix is a member of the model's `Fixes` constant, and each landed on `fix/au
 - G2's undo racing a third claimer: the undo reads the issue once more and keeps the label when someone new is assigned, but a claimer assigned after that read can still lose the label.
 - Forge tokens: ttt neither caches nor refreshes one. With `auth: cli` the CLI holds the login; with `auth: token` the environment's owner supplies the token, read at each request. So the token mode adds no interleaving to the `auth` model, which covers only Linear's cached OAuth token.
 - GitLab's assignee write: `assignee_ids` replaces the assignees, so the claim reads them and then writes them with itself added. The model takes that read and the write as one step; a claimer assigned between the two is replaced. GitLab has no endpoint that adds one assignee.
+- A release next to a claim on another machine whose assignee write lands after the release's second read: the release takes the label off, and that claim's own re-read (G2) refuses it. The model's claim does not read the label back, so it checks H1 against claims that came before the release's read.
 
 ## Results
 
@@ -147,6 +149,8 @@ Generated by `node docs/state-models/run.mjs`; every verdict below is the one it
 | cache | without/G1 | 28 | breaks | ExclusiveClaim |
 | cache | forge-single-assignee | 28 | holds | - |
 | cache | without/G3 | 36 | breaks | ExclusiveClaim |
+| cache | forge-handoff-release | 464 | holds | - |
+| cache | without/H1 | 516 | breaks | ExclusiveClaim |
 | cache | without/C1 | 23 | breaks | NoLostLocalChange |
 | cache | without/C2 | 10 | breaks | ExclusiveClaim |
 | cache | without/C3 | 34 | breaks | SyncKeepsLocalWork |

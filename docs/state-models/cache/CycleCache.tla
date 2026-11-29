@@ -10,6 +10,10 @@
 \* the assignee write replaces the assignees (assignee_ids keeps one); G3
 \* refuses before writing over another assignee. The model takes the
 \* assignee write's read of the assignees and its PUT as one step.
+\* Shape "claim-release" is ttt handoff --release (lib/handoff/release.ts):
+\* p1 claims t1 and, once it holds, releases it; p2 claims t1 later. H1: the
+\* release takes off only the releaser's assignment, reads the issue again,
+\* and takes the in-progress label off only when nobody else is assigned.
 \*
 \* Each process runs one command once. A command reads cycle.toon when it
 \* starts and writes the whole file when it ends; between the two it talks to
@@ -17,23 +21,25 @@
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS
-  Shape,         \* which processes run: "claim" | "two-claims" | "claim-sync" | "claim-syncone"
+  Shape,         \* which processes run: "claim" | "two-claims" | "claim-sync" | "claim-syncone" | "claim-release"
   Mode,          \* "remote" | "local" (status_source)
   Source,        \* "linear" | "trello" | "forge"
   Second,        \* BOOLEAN: a second machine claims t1 from its own stale cache
   Others,        \* BOOLEAN: someone moves t1 at the source once (to review)
   PreAssigned,   \* BOOLEAN: on a forge, t1 is already assigned to machine 2's user
   SingleAssignee, \* BOOLEAN: on a forge, an issue keeps one assignee, and the claim's write replaces it (GitLab Free)
-  Fixes          \* fixes switched on; all of them is the code since fix/audit-2026-11-29 (G1: feat/github-write, G3: feat/gitlab-issues), {} is main d313895
+  Fixes          \* fixes switched on; all of them is the code since fix/audit-2026-11-29 (G1: feat/github-write, G3: feat/gitlab-issues, H1: feat/handoff), {} is main d313895
 
 T == {"t1", "t2"}
 \* What each process on machine 1 runs: ttt claim t1, ttt claim t2, a full
-\* ttt sync, or ttt sync t1.
+\* ttt sync, or ttt sync t1; or ttt claim t1 then ttt handoff t1 --release,
+\* and a later ttt claim t1.
 Roles ==
   CASE Shape = "claim"         -> [p \in {"p1"} |-> "claim1"]
     [] Shape = "two-claims"    -> [p \in {"p1", "p2"} |-> IF p = "p1" THEN "claim1" ELSE "claim2"]
     [] Shape = "claim-sync"    -> [p \in {"p1", "p2"} |-> IF p = "p1" THEN "claim1" ELSE "sync"]
     [] Shape = "claim-syncone" -> [p \in {"p1", "p2"} |-> IF p = "p1" THEN "claim1" ELSE "syncone"]
+    [] Shape = "claim-release" -> [p \in {"p1", "p2"} |-> IF p = "p1" THEN "claimrel" ELSE "claim1"]
 P == DOMAIN Roles
 \* Everyone who may claim: machine 1's processes and machine 2
 Claimers == P \cup {"m2"}
@@ -92,7 +98,7 @@ forgeVars == <<asg, a0, pc2, chk2>>
 TypeOK ==
   /\ cache \in [T -> Locals]
   /\ remote \in [T -> Statuses]
-  /\ pc \in [P -> {"idle", "read", "checked", "wrote", "fetched", "done"}]
+  /\ pc \in [P -> {"idle", "read", "checked", "wrote", "fetched", "held", "done"}]
   /\ holders \in [T -> SUBSET (P \cup {"m2"})]
   /\ lost \in BOOLEAN /\ droppedWork \in BOOLEAN /\ deletedOnFailure \in BOOLEAN
   /\ asg \in [T -> SUBSET Claimers]
@@ -117,7 +123,8 @@ Init ==
   /\ pc2 = "idle"
   /\ chk2 = "Todo"
 
-ClaimTicket(p) == IF Roles[p] = "claim1" THEN "t1" ELSE "t2"
+ClaimTicket(p) == IF Roles[p] \in {"claim1", "claimrel"} THEN "t1" ELSE "t2"
+Claims == {"claim1", "claim2", "claimrel"}
 
 \* Every command starts by loading cycle.toon.
 Start(p) ==
@@ -134,7 +141,7 @@ Base(p) == IF "C1" \in Fixes THEN cache ELSE snap[p]
 \* claim asks for the workflow states, which says nothing about the ticket).
 ClaimCheck(p) ==
   LET t == ClaimTicket(p) IN
-  /\ Roles[p] \in {"claim1", "claim2"} /\ pc[p] = "read"
+  /\ Roles[p] \in Claims /\ pc[p] = "read"
   /\ pc' = [pc EXCEPT ![p] = "checked"]
   /\ chk' = [chk EXCEPT ![p] = remote[t]]
   /\ a0' = [a0 EXCEPT ![p] = asg[t]]
@@ -158,7 +165,7 @@ ClaimWrite(p) ==
                 \/ Forge /\ OverOther(p, t)
       new == [Base(p) EXCEPT ![t] = "in-progress"]
       correct == [cache EXCEPT ![t] = "in-progress"]
-  IN /\ Roles[p] \in {"claim1", "claim2"} /\ pc[p] = "checked"
+  IN /\ Roles[p] \in Claims /\ pc[p] = "checked"
      /\ IF refuse
           THEN /\ pc' = [pc EXCEPT ![p] = "done"]
                /\ UNCHANGED <<cache, remote, holders, lost, asg>>
@@ -191,7 +198,7 @@ ClaimVerify(p) ==
       new == [Base(p) EXCEPT ![t] = "in-progress"]
       correct == [cache EXCEPT ![t] = "in-progress"]
   IN /\ pc[p] = "wrote"
-     /\ pc' = [pc EXCEPT ![p] = "done"]
+     /\ pc' = [pc EXCEPT ![p] = IF Roles[p] = "claimrel" /\ Holds(p, t) THEN "held" ELSE "done"]
      /\ IF Holds(p, t)
           THEN /\ cache' = new
                /\ holders' = [holders EXCEPT ![t] = @ \cup {p}]
@@ -200,6 +207,24 @@ ClaimVerify(p) ==
           ELSE /\ asg' = [asg EXCEPT ![t] = Withdraw(p, t)]
                /\ UNCHANGED <<cache, holders, lost>>
   /\ UNCHANGED <<remote, snap, fetched, cache2, chk, droppedWork, deletedOnFailure, moved, a0, pc2, chk2>>
+
+\* ttt handoff t1 --release by the claim's holder: it no longer holds the
+\* claim. H1 takes off only its own assignment and, read again, the label
+\* only when nobody else is assigned; without H1 every assignee and the
+\* label go.
+Release(p) ==
+  LET t == ClaimTicket(p)
+      left == IF "H1" \in Fixes THEN asg[t] \ {p} ELSE {}
+      new == [Base(p) EXCEPT ![t] = "pending"]
+      correct == [cache EXCEPT ![t] = "pending"]
+  IN /\ pc[p] = "held"
+     /\ pc' = [pc EXCEPT ![p] = "done"]
+     /\ asg' = [asg EXCEPT ![t] = left]
+     /\ remote' = IF left = {} THEN [remote EXCEPT ![t] = "Todo"] ELSE remote
+     /\ holders' = [holders EXCEPT ![t] = @ \ {p}]
+     /\ cache' = new
+     /\ lost' = (lost \/ new # correct)
+  /\ UNCHANGED <<snap, fetched, cache2, chk, droppedWork, deletedOnFailure, moved, a0, pc2, chk2>>
 
 \* ttt sync: fetch the filtered tickets from the source ...
 SyncFetch(p) ==
@@ -287,7 +312,7 @@ AllDone == /\ \A p \in P : pc[p] = "done"
            /\ UNCHANGED vars
 
 Next ==
-  \/ \E p \in P : Start(p) \/ ClaimCheck(p) \/ ClaimWrite(p) \/ ClaimVerify(p) \/ SyncFetch(p) \/ SyncWrite(p) \/ SyncOneFails(p)
+  \/ \E p \in P : Start(p) \/ ClaimCheck(p) \/ ClaimWrite(p) \/ ClaimVerify(p) \/ Release(p) \/ SyncFetch(p) \/ SyncWrite(p) \/ SyncOneFails(p)
   \/ SecondClaim \/ SecondCheck \/ SecondWrite \/ SecondVerify
   \/ OthersReview
   \/ AllDone
@@ -300,7 +325,8 @@ NoLostLocalChange == ~lost
 
 \* Agreed 2026-11-29 (C2 narrows the window; fixed-second-machine still breaks it on Linear
 \* and Trello; on a forge, G1 closes it: forge-second-machine holds, and on a single-assignee
-\* forge G3 with it: forge-single-assignee holds). Two agents never both hold a successful
+\* forge G3 with it: forge-single-assignee holds; a release takes off only its own part, H1:
+\* forge-handoff-release holds). Two agents never both hold a successful
 \* claim of one ticket.
 ExclusiveClaim == \A t \in T : Cardinality(holders[t]) <= 1
 
