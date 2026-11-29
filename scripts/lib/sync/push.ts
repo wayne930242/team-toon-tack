@@ -50,19 +50,35 @@ export interface PushPlan {
 	) => Promise<{ success: boolean; error?: unknown }>;
 }
 
-/** Push every task that needs it; returns how many moved. */
+/** What a push did: how many tickets moved, and the ones that did not. */
+export interface PushResult {
+	pushed: number;
+	failed: string[];
+}
+
+/**
+ * Push every task that needs it. A ticket that fails is reported and the
+ * rest still go; the caller exits non-zero when any failed.
+ */
 export async function pushLocalStatuses(
 	tasks: Task[],
 	plan: PushPlan,
-): Promise<number> {
+): Promise<PushResult> {
 	console.log(`Pushing local status changes to ${plan.sourceName}...`);
 	let pushCount = 0;
+	const failed: string[] = [];
 
 	for (const task of tasks) {
 		const targetName = plan.targetFor(task);
 		if (!targetName) continue;
 		const targetId = plan.statusId(targetName);
-		if (!targetId) continue;
+		if (!targetId) {
+			console.error(
+				`  Failed to update ${task.id}: ${plan.sourceName} has no status "${targetName}"`,
+			);
+			failed.push(task.id);
+			continue;
+		}
 
 		const result = await plan.write(task, targetId);
 		if (result.success) {
@@ -70,13 +86,26 @@ export async function pushLocalStatuses(
 			pushCount++;
 		} else {
 			console.error(`  Failed to update ${task.id}:`, result.error);
+			failed.push(task.id);
 		}
 	}
 
 	if (pushCount > 0) {
 		console.log(`Pushed ${pushCount} status updates to ${plan.sourceName}.`);
-	} else {
+	} else if (failed.length === 0) {
 		console.log("No local changes to push.");
 	}
-	return pushCount;
+	return { pushed: pushCount, failed };
+}
+
+/** After the sync: a push that failed makes the command exit non-zero. */
+export function reportPushFailures(
+	result: PushResult | undefined,
+	sourceName: string,
+): void {
+	if (!result || result.failed.length === 0) return;
+	console.error(
+		`Not pushed to ${sourceName}: ${result.failed.join(", ")}. Their local status is kept; rerun 'ttt sync --update' to push them.`,
+	);
+	process.exitCode = 1;
 }

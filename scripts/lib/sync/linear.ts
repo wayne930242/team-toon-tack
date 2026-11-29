@@ -33,7 +33,12 @@ import { resolvePull } from "../local-status.js";
 import { getSyncStatuses } from "../status-helpers.js";
 import { downloadEmbeddedImages } from "./images.js";
 import { saveSynced } from "./merge.js";
-import { pushLocalStatuses, updateTarget } from "./push.js";
+import {
+	type PushResult,
+	pushLocalStatuses,
+	reportPushFailures,
+	updateTarget,
+} from "./push.js";
 
 export interface SyncOptions {
 	shouldUpdate: boolean;
@@ -367,8 +372,9 @@ export async function syncLinear(
 	const pullMode = localConfig.status_source === "local" ? "local" : "remote";
 
 	// Phase 2.5: push local status changes (--update)
+	let pushed: PushResult | undefined;
 	if (shouldUpdate && existingData) {
-		await pushLocalStatuses(existingData.tasks, {
+		pushed = await pushLocalStatuses(existingData.tasks, {
 			sourceName: "Linear",
 			targetFor: (task) => updateTarget(task, statusTransitions, localConfig),
 			statusId: (name) => stateMap.get(name),
@@ -522,4 +528,5 @@ export async function syncLinear(
 	} else {
 		console.log(`\n✅ Synced ${tasks.length} tasks for ${cycleName}.`);
 	}
+	reportPushFailures(pushed, "Linear");
 }

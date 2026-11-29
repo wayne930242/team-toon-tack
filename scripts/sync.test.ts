@@ -308,3 +308,28 @@ test("sync (Linear): a claim landing while a remote-mode sync fetches is not und
 	assert.equal(cached?.localStatus, "in-progress");
 	assert.equal(cached?.status, "In Progress");
 });
+
+test("sync (Linear): --update exits 1 when the source refuses a push, and still pushes the others (A-F006)", async () => {
+	const ws = makeLinearWorkspace(
+		{ "MP-1": { state: "s-todo" }, "MP-2": { state: "s-todo" } },
+		{ localConfig: { status_source: "local" } },
+	);
+	editCycle(ws, (d) => {
+		d.tasks[0].localStatus = "in-progress";
+		d.tasks[1].localStatus = "in-progress";
+	});
+	const run = await runCli(ws, "sync.ts", ["--update"], {
+		MOCK_LINEAR_FAIL_UPDATE: "MP-1",
+	});
+	assert.equal(run.exitCode, 1, run.stdout);
+	assert.match(run.stderr, /Failed to update MP-1/);
+	assert.deepEqual(
+		[readRemote(ws)["MP-1"].status, readRemote(ws)["MP-2"].status],
+		["Todo", "In Progress"],
+	);
+	// The sync still ran: the refused claim stays local, waiting for a retry
+	assert.deepEqual(readLocalStatuses(ws), {
+		"MP-1": "in-progress",
+		"MP-2": "in-progress",
+	});
+});

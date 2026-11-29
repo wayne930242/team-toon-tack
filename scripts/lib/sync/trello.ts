@@ -25,7 +25,12 @@ import { getSyncStatuses } from "../status-helpers.js";
 import { downloadEmbeddedImages } from "./images.js";
 import { isLocalWork, type SyncOptions } from "./linear.js";
 import { saveSynced } from "./merge.js";
-import { pushLocalStatuses, updateTarget } from "./push.js";
+import {
+	type PushResult,
+	pushLocalStatuses,
+	reportPushFailures,
+	updateTarget,
+} from "./push.js";
 
 export async function syncTrello(
 	config: Config,
@@ -96,11 +101,12 @@ export async function syncTrello(
 	const existingTasksMap = new Map(existingData?.tasks.map((t) => [t.id, t]));
 
 	// Phase 1: Push local status changes if --update
+	let pushed: PushResult | undefined;
 	if (shouldUpdate && existingData) {
 		// Statuses are lists; their ids come from the board
 		const statuses = await adapter.getStatuses(teamId);
 		const statusIdMap = new Map(statuses.map((s) => [s.name, s.id]));
-		await pushLocalStatuses(existingData.tasks, {
+		pushed = await pushLocalStatuses(existingData.tasks, {
 			sourceName: "Trello",
 			targetFor: (task) => updateTarget(task, statusTransitions, localConfig),
 			statusId: (name) => statusIdMap.get(name),
@@ -297,4 +303,5 @@ export async function syncTrello(
 	} else {
 		console.log(`\n✅ Synced ${tasks.length} cards from ${boardName}.`);
 	}
+	reportPushFailures(pushed, "Trello");
 }

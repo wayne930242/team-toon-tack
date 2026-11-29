@@ -55,8 +55,10 @@ Options:
   --all       Sync all issues regardless of status (default: only Todo/In Progress)
   --update    Push local status changes to the source first (for local mode
               users): in-progress to the in-progress status, in-review to
-              the testing status, completed to the done status. Without it,
-              sync never writes to the source.
+              the testing status, completed to the done status. A ticket
+              the source refuses keeps its local status; the rest still go
+              and the sync exits 1. Without it, sync never writes to the
+              source.
 ```
 
 ## After Execution
@@ -74,5 +76,6 @@ Report to the user:
 | `No cycle data found` | Cycle may not exist in Linear; ask user to verify |
 | `No config found` | Run `ttt init` first |
 | Network error | Retry once, then report to user |
+| Exit 1 after `Not pushed to ...` | The source refused those tickets; their local status is kept. Fix the cause and rerun `ttt sync --update` |
 | Exit 1, `cycle.toon` unchanged | The sync failed or the ticket is not at the source; read the message, fix, rerun |
 | `Unknown source type` | Fix `source.type` in `config.toon` (linear, trello, local) |
