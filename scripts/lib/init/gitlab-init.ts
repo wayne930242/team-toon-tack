@@ -10,12 +10,13 @@ import {
 	defaultForgeKey,
 	type ForgeRepo,
 } from "../adapters/forge/ticket-ref.js";
-import { GlabCliTransport } from "../adapters/forge/transport.js";
 import { GitLabAdapter } from "../adapters/gitlab-adapter.js";
 import {
+	authFields,
 	forgeLabelsConfig,
 	forgeStatusTransitions,
 	forgeUsers,
+	initTransport,
 	keyOf,
 	writeForgeWorkspace,
 } from "./forge-init.js";
@@ -31,12 +32,18 @@ export async function initGitLab(
 	paths: InitPaths,
 ): Promise<void> {
 	const host = options.host?.trim() || "gitlab.com";
-	const project = await forgeProjectArg(options);
+	const project = await forgeProjectArg(options, host);
 	const key = forgeKeyArg(options.key ?? defaultForgeKey(project));
 	const repo: ForgeRepo = { provider: "gitlab", host, project, key };
-	const adapter = new GitLabAdapter(repo, {}, new GlabCliTransport(host));
+	const { transport, auth, via } = initTransport(
+		"gitlab",
+		host,
+		options,
+		paths.envPath,
+	);
+	const adapter = new GitLabAdapter(repo, {}, transport);
 
-	console.log(`\n📡 Reading ${project} on ${host} through glab...`);
+	console.log(`\n📡 Reading ${project} on ${host} through ${via}...`);
 	// glab missing, not logged in, or a project this login cannot read stops init
 	const me = await adapter.currentLogin();
 	const info = await adapter.readProject();
@@ -104,6 +111,7 @@ export async function initGitLab(
 		team: teamKey,
 		completion_mode: "simple",
 		status_source: "remote",
+		...authFields(auth),
 	};
 	await writeForgeWorkspace(
 		paths,

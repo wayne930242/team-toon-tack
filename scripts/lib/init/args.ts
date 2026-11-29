@@ -56,6 +56,8 @@ const FORGE_FLAGS: Record<string, keyof InitOptions> = {
 	"--key": "key",
 	"--in-progress-label": "inProgressLabel",
 	"--in-review-label": "inReviewLabel",
+	"--auth": "auth",
+	"--token-env": "tokenEnv",
 };
 
 function setForgeOption(
@@ -67,6 +69,16 @@ function setForgeOption(
 	if (!field) return;
 	if (value === undefined || value.startsWith("-")) {
 		console.error(`Error: ${flag} needs a value.`);
+		process.exit(1);
+	}
+	if (flag === "--auth" && value !== "cli" && value !== "token") {
+		console.error(`Error: --auth takes cli or token, not "${value}".`);
+		process.exit(1);
+	}
+	if (flag === "--token-env" && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(value)) {
+		console.error(
+			"Error: --token-env takes the name of the variable holding the token, not a token.",
+		);
 		process.exit(1);
 	}
 	(options as Record<string, unknown>)[field] = value;
@@ -159,6 +171,8 @@ export function parseArgs(args: string[]): InitOptions {
 			case "--key":
 			case "--in-progress-label":
 			case "--in-review-label":
+			case "--auth":
+			case "--token-env":
 				setForgeOption(options, arg, args[++i]);
 				break;
 			case "--force":
@@ -176,6 +190,9 @@ export function parseArgs(args: string[]): InitOptions {
 		}
 	}
 
+	// Without a terminal nothing can answer a prompt: run as with -y, so a
+	// missing flag fails naming it instead of hanging
+	if (!process.stdin.isTTY) options.interactive = false;
 	return options;
 }
 
@@ -217,9 +234,9 @@ GITHUB SOURCE (statuses from labels the repo already has; ttt never creates one)
                         repo name upper-cased, e.g. SKALD)
   --in-progress-label <name>   Existing label standing for In Progress
   --in-review-label <name>     Existing label standing for In Review
-  -u, --user <login>    Your GitHub login (default: gh's logged-in user)
-  Auth is the logged-in GitHub CLI ('gh auth login --hostname <host>');
-  ttt never reads the token. Init never creates labels.
+  -u, --user <login>    Your GitHub login (default: the authenticated login)
+  Without --repo, the repo of 'git remote get-url origin' on that host.
+  Init never creates labels.
 
 GITLAB SOURCE (preview; plain issues of one project, statuses from its labels):
   --project <path>      The project path, nested groups too (group/sub/name)
@@ -230,11 +247,22 @@ GITLAB SOURCE (preview; plain issues of one project, statuses from its labels):
   --canceled-label <name>      Existing label a canceled issue carries (a
                         closed GitLab issue has no close reason; cancel
                         needs this label)
-  -u, --user <login>    Your GitLab username (default: glab's logged-in user)
-  Auth is the logged-in GitLab CLI ('glab auth login --hostname <host>'),
-  whose token needs the api scope; ttt never reads it. Whether an issue keeps
-  several assignees is read from the plan; edit source.gitlab.multi_assignee
-  if it is wrong.
+  -u, --user <login>    Your GitLab username (default: the authenticated login)
+  Without --project, the project of 'git remote get-url origin' on that host.
+  The token needs the api scope. Whether an issue keeps several assignees is
+  read from the plan; edit source.gitlab.multi_assignee if it is wrong.
+
+FORGE AUTH (GitHub, GitLab; there is no flag that takes a token value):
+  --auth cli            The logged-in CLI ('gh auth login --hostname <host>',
+                        'glab auth login --hostname <host>'); ttt never reads
+                        the token (default)
+  --auth token          A bearer token (personal, fine-grained, app, project,
+                        or OAuth) read from an environment variable or
+                        .ttt/.env at each request, never written or printed
+  --token-env <NAME>    That variable (default: GH_TOKEN, GITLAB_TOKEN)
+
+HEADLESS: with -y, or when stdin is not a terminal, init never prompts and
+fails naming each flag it still needs.
   -y, --yes             Non-interactive mode (use defaults/provided args)
   -h, --help            Show this help message
 

@@ -5,23 +5,30 @@
  */
 import { input, select } from "@inquirer/prompts";
 import type { SourceLabel } from "../adapters/types.js";
+import { remoteProject } from "./git-remote.js";
 import type { InitOptions } from "./types.js";
 
 const REPO = /^[\w.-]+\/[\w.-]+$/;
 
 /** owner/name from --repo, or asked for; a bad one stops init. */
-export async function forgeRepoArg(options: InitOptions): Promise<string> {
+export async function forgeRepoArg(
+	options: InitOptions,
+	host: string,
+): Promise<string> {
+	const inferred = remoteProject(host);
 	let repo = options.repo;
+	if (!repo && !options.interactive) repo = inferred;
 	if (!repo && options.interactive) {
 		repo = await input({
 			message: "GitHub repository (owner/name):",
+			default: inferred,
 			validate: (value) => REPO.test(value.trim()) || "Use owner/name",
 		});
 	}
 	repo = repo?.trim();
 	if (!repo) {
 		console.error(
-			"Error: --source github needs --repo <owner/name> (the one repository whose issues this workspace takes).",
+			`Error: --source github needs --repo <owner/name> (the one repository whose issues this workspace takes); the git remote origin is not on ${host}.`,
 		);
 		process.exit(1);
 	}
@@ -35,11 +42,17 @@ export async function forgeRepoArg(options: InitOptions): Promise<string> {
 const PROJECT = /^[\w.-]+(?:\/[\w.-]+)+$/;
 
 /** The GitLab project path from --project, or asked for; a bad one stops init. */
-export async function forgeProjectArg(options: InitOptions): Promise<string> {
+export async function forgeProjectArg(
+	options: InitOptions,
+	host: string,
+): Promise<string> {
+	const inferred = remoteProject(host);
 	let project = options.project;
+	if (!project && !options.interactive) project = inferred;
 	if (!project && options.interactive) {
 		project = await input({
 			message: "GitLab project (group/name, nested groups too):",
+			default: inferred,
 			validate: (value) =>
 				PROJECT.test(value.trim()) || "Use group/name or group/sub/name",
 		});
@@ -47,7 +60,7 @@ export async function forgeProjectArg(options: InitOptions): Promise<string> {
 	project = project?.trim().replace(/^\/+|\/+$/g, "");
 	if (!project) {
 		console.error(
-			"Error: --source gitlab needs --project <group/name> (the one project whose issues this workspace takes).",
+			`Error: --source gitlab needs --project <group/name> (the one project whose issues this workspace takes); the git remote origin is not on ${host}.`,
 		);
 		process.exit(1);
 	}

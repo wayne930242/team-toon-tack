@@ -34,6 +34,10 @@ export interface InitOptions {
 	inReviewLabel?: string;
 	/** GitLab: the existing label a canceled (closed) issue carries */
 	canceledLabel?: string;
+	/** Forges: the logged-in CLI (default) or a token in an env variable */
+	auth?: "cli" | "token";
+	/** Forges, auth token: the variable holding the token (never the token) */
+	tokenEnv?: string;
 	force?: boolean;
 	interactive?: boolean;
 }

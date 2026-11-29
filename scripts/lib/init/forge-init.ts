@@ -11,10 +11,18 @@ import type {
 	StatusTransitions,
 	UserConfig,
 } from "../../utils.js";
+import {
+	DEFAULT_TOKEN_ENV,
+	envValue,
+	type ForgeAuth,
+	forgeTransport,
+} from "../adapters/forge/auth.js";
 import { CLOSED, OPEN } from "../adapters/forge/status-map.js";
+import type { ForgeProvider } from "../adapters/forge/token-transport.js";
+import type { ForgeTransport } from "../adapters/forge/transport.js";
 import type { SourceLabel, SourceUser } from "../adapters/types.js";
 import { updateGitignore, writeConfigFile } from "./file-ops.js";
-import type { InitPaths } from "./types.js";
+import type { InitOptions, InitPaths } from "./types.js";
 
 /** A config key for a login, label, or repo name. */
 export const keyOf = (name: string) =>
@@ -92,4 +100,52 @@ export async function writeForgeWorkspace(
 	await writeConfigFile(paths.localPath, encode(localConfig));
 	console.log(`  ✓ ${paths.localPath}`);
 	await updateGitignore(".ttt", interactive);
+}
+
+/**
+ * The transport init reads through, from --auth and --token-env. Token
+ * mode with an empty variable stops init before any request; the token
+ * itself is read at each request and never kept.
+ */
+export function initTransport(
+	provider: ForgeProvider,
+	host: string,
+	options: InitOptions,
+	envPath: string,
+): { transport: ForgeTransport; auth: ForgeAuth; via: string } {
+	const cli = provider === "gitlab" ? "glab" : "gh";
+	if (options.auth !== "token") {
+		if (options.tokenEnv) {
+			console.error("Error: --token-env needs --auth token.");
+			process.exit(1);
+		}
+		const auth: ForgeAuth = { mode: "cli" };
+		return {
+			transport: forgeTransport(provider, host, auth, envPath),
+			auth,
+			via: cli,
+		};
+	}
+	const tokenEnv = options.tokenEnv ?? DEFAULT_TOKEN_ENV[provider];
+	if (!envValue(tokenEnv, envPath)?.trim()) {
+		console.error(
+			`Error: ${tokenEnv} is empty: --auth token reads the token from that variable (the environment or .ttt/.env); ttt takes no token flag.`,
+		);
+		process.exit(1);
+	}
+	const auth: ForgeAuth = { mode: "token", tokenEnv };
+	return {
+		transport: forgeTransport(provider, host, auth, envPath),
+		auth,
+		via: `the token in ${tokenEnv}`,
+	};
+}
+
+/** local.toon's auth fields for `auth`. */
+export function authFields(
+	auth: ForgeAuth,
+): Pick<LocalConfig, "auth" | "token_env"> {
+	return auth.mode === "token"
+		? { auth: "token", token_env: auth.tokenEnv }
+		: { auth: "cli" };
 }

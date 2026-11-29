@@ -27,7 +27,15 @@ export async function initTrello(
 ): Promise<void> {
 	const credentials = await promptForTrelloCredentials(options);
 	if (!credentials) {
-		console.error("Error: Trello API key and token are required.");
+		const missing = [
+			!(options.trelloApiKey || process.env.TRELLO_API_KEY) &&
+				"--trello-key <key> (or TRELLO_API_KEY)",
+			!(options.trelloToken || process.env.TRELLO_TOKEN) &&
+				"--trello-token <token> (or TRELLO_TOKEN)",
+		].filter(Boolean);
+		console.error(
+			`Error: Trello API key and token are required. Missing: ${missing.join(", ") || "a key and token Trello accepts"}.`,
+		);
 		console.error("Get your API key from: https://trello.com/power-ups/admin");
 		process.exit(1);
 	}

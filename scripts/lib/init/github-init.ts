@@ -7,12 +7,13 @@ import {
 	defaultForgeKey,
 	type ForgeRepo,
 } from "../adapters/forge/ticket-ref.js";
-import { GhCliTransport } from "../adapters/forge/transport.js";
 import { GitHubAdapter } from "../adapters/github-adapter.js";
 import {
+	authFields,
 	forgeLabelsConfig,
 	forgeStatusTransitions,
 	forgeUsers,
+	initTransport,
 	keyOf,
 	writeForgeWorkspace,
 } from "./forge-init.js";
@@ -28,12 +29,18 @@ export async function initGitHub(
 	paths: InitPaths,
 ): Promise<void> {
 	const host = options.host?.trim() || "github.com";
-	const project = await forgeRepoArg(options);
+	const project = await forgeRepoArg(options, host);
 	const key = forgeKeyArg(options.key ?? defaultForgeKey(project));
 	const repo: ForgeRepo = { provider: "github", host, project, key };
-	const adapter = new GitHubAdapter(repo, {}, new GhCliTransport(host));
+	const { transport, auth, via } = initTransport(
+		"github",
+		host,
+		options,
+		paths.envPath,
+	);
+	const adapter = new GitHubAdapter(repo, {}, transport);
 
-	console.log(`\n📡 Reading ${project} on ${host} through gh...`);
+	console.log(`\n📡 Reading ${project} on ${host} through ${via}...`);
 	// gh missing, not logged in, or a repo this login cannot read stops init
 	const me = await adapter.currentLogin();
 	await adapter.validateConnection();
@@ -84,6 +91,7 @@ export async function initGitHub(
 		team: teamKey,
 		completion_mode: "simple",
 		status_source: "remote",
+		...authFields(auth),
 	};
 
 	await writeForgeWorkspace(

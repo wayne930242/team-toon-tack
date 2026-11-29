@@ -8,6 +8,7 @@
 import type { Config, LocalConfig, UserConfig } from "../../utils.js";
 import type { InitOptions, InitPaths } from "../init/types.js";
 import type { SyncOptions } from "../sync/linear.js";
+import { workspaceTransport } from "./forge/auth.js";
 import { forgeCapabilities, forgeMissingCapability } from "./forge/entry.js";
 import {
 	defaultForgeKey,
@@ -15,7 +16,6 @@ import {
 	type ForgeRepo,
 	parseForgeTicket,
 } from "./forge/ticket-ref.js";
-import { GhCliTransport, GlabCliTransport } from "./forge/transport.js";
 import { GitHubAdapter } from "./github-adapter.js";
 import { GitLabAdapter } from "./gitlab-adapter.js";
 import { LinearAdapter } from "./linear-adapter.js";
@@ -311,7 +311,7 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 			return new GitHubAdapter(
 				repo,
 				config.source?.github?.labels ?? {},
-				new GhCliTransport(repo.host),
+				workspaceTransport("github", repo.host),
 				config.users,
 			);
 		},
@@ -343,7 +343,7 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 			return new GitLabAdapter(
 				repo,
 				config.source?.gitlab?.labels ?? {},
-				new GlabCliTransport(repo.host),
+				workspaceTransport("gitlab", repo.host),
 				config.users,
 				!!config.source?.gitlab?.multi_assignee,
 			);

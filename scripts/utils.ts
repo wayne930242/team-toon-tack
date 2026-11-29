@@ -264,6 +264,8 @@ export interface LocalConfig {
 	labels?: string[]; // include only these labels (optional filter, OR logic)
 	status_source?: "remote" | "local"; // 'remote' = update Linear immediately, 'local' = only update local until sync --update
 	linear_api_key_env?: string; // env var name holding the Linear API key for this workspace (default: LINEAR_API_KEY)
+	auth?: "cli" | "token"; // forges: the logged-in gh/glab (default) or a bearer token in token_env
+	token_env?: string; // forges, auth token: the env var (or .ttt/.env entry) holding the token, never the token
 	// Legacy fields (for backwards compatibility)
 	teams?: string[]; // deprecated: use team (single dev team)
 	qa_pm_team?: string; // deprecated: use qa_pm_teams

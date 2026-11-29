@@ -8,7 +8,7 @@ import fs from "node:fs/promises";
 
 const ENV_LINE = /^([A-Z_][A-Z0-9_]*)\s*=\s*(.*)$/i;
 
-function parseEnv(content: string): Record<string, string> {
+export function parseEnv(content: string): Record<string, string> {
 	const result: Record<string, string> = {};
 	for (const rawLine of content.split("\n")) {
 		const line = rawLine.trim();
