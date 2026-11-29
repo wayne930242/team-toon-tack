@@ -1,4 +1,5 @@
 import { sourceOf } from "./lib/adapters/registry.js";
+import { refuseReadOnlySource } from "./lib/source-writes.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import { getPaths, loadConfig, loadLocalConfig } from "./utils.js";
 
@@ -14,7 +15,9 @@ Sync issues from Linear to local cycle.ttt file. With the local source
 
 Arguments:
   issue-id    Optional. Sync only this specific issue (e.g., MP-624; on
-              Trello the card's shortLink, e.g., aB3dE5fG). A ticket the
+              Trello the card's shortLink, e.g., aB3dE5fG; on GitHub 42,
+              '#42', SKALD-42, owner/repo#42, or the issue URL; a pull
+              request is refused). A ticket the
               source does not have, or a failed lookup, exits 1 and
               changes nothing. With --update, only this ticket is pushed.
 
@@ -59,6 +62,7 @@ Examples:
 	const syncAll = args.includes("--all");
 
 	const config = await loadConfig();
+	if (shouldUpdate) refuseReadOnlySource(config, "ttt sync --update");
 	const localConfig = await loadLocalConfig();
 	const { outputPath } = getPaths();
 	const source = sourceOf(config);

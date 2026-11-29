@@ -52,7 +52,7 @@ test("no command compares the source type outside the adapters and the registry"
 
 /** Modules that belong to one provider: only the registry wires them in. */
 const PROVIDER_MODULE =
-	/from "[^"]*(?:-adapter|-init|sync\/linear|sync\/trello)\.js"/;
+	/from "[^"]*(?:-adapter|-init|sync\/linear|sync\/trello|sync\/github)\.js"/;
 
 test("the registry entry is each source's one wiring: adapter, init flow, sync, owner identity", () => {
 	for (const entry of Object.values(SOURCES)) {
@@ -134,7 +134,7 @@ test("an unknown source.type fails every command before it reaches Linear", asyn
 		string,
 		unknown
 	>;
-	writeFileSync(configPath, encode({ ...config, source: { type: "github" } }));
+	writeFileSync(configPath, encode({ ...config, source: { type: "jira" } }));
 	for (const [script, args] of [
 		["sync.ts", []],
 		["claim.ts", ["MP-1"]],
@@ -143,17 +143,17 @@ test("an unknown source.type fails every command before it reaches Linear", asyn
 	] as const) {
 		const run = await runCli(ws, script, [...args]);
 		expect({ script, exitCode: run.exitCode }).toEqual({ script, exitCode: 1 });
-		expect(run.stderr).toMatch(/Unknown source type "github"/);
+		expect(run.stderr).toMatch(/Unknown source type "jira"/);
 		expect(run.requests).toEqual([]);
 	}
 });
 
 test("init refuses an unknown --source instead of setting up Linear", async () => {
 	const ws = makeLinearWorkspace({});
-	for (const flag of [["--source=github"], ["--source", "github"]]) {
+	for (const flag of [["--source=jira"], ["--source", "jira"]]) {
 		const run = await runCli(ws, "init.ts", [...flag, "-y", "--force"]);
 		expect(run.exitCode).toBe(1);
-		expect(run.stderr).toMatch(/Unknown source type "github"/);
+		expect(run.stderr).toMatch(/Unknown source type "jira"/);
 		expect(run.requests).toEqual([]);
 	}
 });

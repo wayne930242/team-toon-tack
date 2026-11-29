@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
+import { OrderError } from "./lib/order/types.js";
 /**
  * ttt order - work orders: one file per train batch, from claim to Done.
  * The subcommands live in scripts/order/.
  */
-import { OrderError } from "./lib/order/types.js";
+import { refuseReadOnlySource } from "./lib/source-writes.js";
 import {
 	cmdList,
 	cmdOpen,
@@ -17,6 +18,7 @@ import { cmdClose } from "./order/close.js";
 import { HELP } from "./order/help.js";
 import { cmdCarry, cmdDrop, cmdReturn, cmdRework } from "./order/leave.js";
 import { cmdExport, cmdImport, cmdReclaim } from "./order/transfer.js";
+import { loadConfig } from "./utils.js";
 
 const COMMANDS: Record<string, (args: string[]) => Promise<void>> = {
 	open: cmdOpen,
@@ -35,6 +37,9 @@ const COMMANDS: Record<string, (args: string[]) => Promise<void>> = {
 	reclaim: cmdReclaim,
 	close: cmdClose,
 };
+
+/** Order steps that move tickets at the source. */
+const WRITES_SOURCE = new Set(["review", "rework", "return", "close"]);
 
 async function order() {
 	const [command, ...args] = process.argv.slice(2);
@@ -58,6 +63,9 @@ async function order() {
 		throw new OrderError(
 			`Unknown order command: ${command}. Run 'ttt order --help' for usage.`,
 		);
+	}
+	if (WRITES_SOURCE.has(command)) {
+		refuseReadOnlySource(await loadConfig(), `ttt order ${command}`);
 	}
 	await run(args);
 }

@@ -1,0 +1,321 @@
+/**
+ * GitHub issues of one repository, through the REST API (lib/adapters/forge).
+ * Reads only in this release: every write answers that GitHub writes arrive
+ * in the next one, and the commands refuse before they reach it. Pull
+ * requests share the issue numbers: they are filtered out of lists and
+ * refused as tickets. Absent is not failed: a 404 on an issue is null,
+ * every other failure throws.
+ */
+import {
+	type ForgeLabels,
+	forgeStatuses,
+	forgeStatusOf,
+} from "./forge/status-map.js";
+import {
+	type ForgeRepo,
+	issueNumberOf,
+	parseForgeTicket,
+} from "./forge/ticket-ref.js";
+import {
+	expectOk,
+	type ForgeTransport,
+	fetchAllPages,
+} from "./forge/transport.js";
+import type {
+	CreateIssueOptions,
+	GetIssuesOptions,
+	InitData,
+	SourceComment,
+	SourceCycle,
+	SourceIssue,
+	SourceLabel,
+	SourceStatus,
+	SourceTeam,
+	SourceUser,
+	TaskSourceAdapter,
+	UpdateIssueFields,
+} from "./types.js";
+
+/** Why every write is refused in this release. */
+export const GITHUB_READ_ONLY = "GitHub writes arrive in the next release";
+
+interface GhUser {
+	id: number;
+	login: string;
+}
+
+interface GhLabel {
+	id: number;
+	name: string;
+	color?: string;
+}
+
+interface GhIssue {
+	number: number;
+	title: string;
+	body?: string | null;
+	state: string;
+	state_reason?: string | null;
+	html_url: string;
+	labels: (GhLabel | string)[];
+	assignees?: GhUser[] | null;
+	assignee?: GhUser | null;
+	pull_request?: unknown;
+}
+
+interface GhComment {
+	id: number;
+	body?: string | null;
+	created_at: string;
+	user?: GhUser | null;
+}
+
+const labelName = (label: GhLabel | string) =>
+	typeof label === "string" ? label : label.name;
+
+export class GitHubAdapter implements TaskSourceAdapter {
+	readonly type = "github" as const;
+	readonly supportsEstimate = false;
+
+	constructor(
+		private readonly repo: ForgeRepo,
+		private readonly labels: ForgeLabels,
+		private readonly transport: ForgeTransport,
+	) {}
+
+	private get base(): string {
+		return `repos/${this.repo.project}`;
+	}
+
+	/**
+	 * True when the login can read the repo. A repo it cannot read throws,
+	 * naming the repo: it is never reported as "not found".
+	 */
+	async validateConnection(): Promise<boolean> {
+		const response = await this.transport.request("GET", this.base);
+		expectOk(
+			response,
+			`reading ${this.repo.project} on ${this.repo.host} (does this login have access?)`,
+		);
+		return true;
+	}
+
+	/** The login the transport is authenticated as. */
+	async currentLogin(): Promise<GhUser> {
+		const body = expectOk(
+			await this.transport.request("GET", "user"),
+			"reading the logged-in user",
+		);
+		return body as GhUser;
+	}
+
+	async getTeams(): Promise<SourceTeam[]> {
+		await this.validateConnection();
+		const name = this.repo.project.split("/").pop() ?? this.repo.project;
+		return [{ id: this.repo.project, name }];
+	}
+
+	/** The repo's assignable users, by login. */
+	async getUsers(_teamId: string): Promise<SourceUser[]> {
+		const users = await fetchAllPages<GhUser>(
+			this.transport,
+			`${this.base}/assignees`,
+			"listing assignable users",
+		);
+		return users.map((user) => ({
+			id: String(user.id),
+			login: user.login,
+			displayName: user.login,
+		}));
+	}
+
+	async getStatuses(_teamId: string): Promise<SourceStatus[]> {
+		return forgeStatuses(this.labels);
+	}
+
+	async getLabels(_teamId: string): Promise<SourceLabel[]> {
+		const labels = await fetchAllPages<GhLabel>(
+			this.transport,
+			`${this.base}/labels`,
+			"listing labels",
+		);
+		return labels.map((label) => ({
+			id: String(label.id),
+			name: label.name,
+			color: label.color ? `#${label.color}` : undefined,
+		}));
+	}
+
+	async getCurrentCycle(_teamId: string): Promise<SourceCycle | null> {
+		return null;
+	}
+
+	/**
+	 * Issues by status, label, and assignee login; pull requests are
+	 * dropped. Every page is read, up to `limit` issues.
+	 */
+	async getIssues(options: GetIssuesOptions): Promise<SourceIssue[]> {
+		const statuses = forgeStatuses(this.labels);
+		const wanted = options.statusNames?.filter(Boolean);
+		const closedWanted =
+			!wanted ||
+			statuses.some(
+				(s) =>
+					wanted.includes(s.name) &&
+					(s.type === "completed" || s.type === "canceled"),
+			);
+		const lower = (values: string[] | undefined) =>
+			new Set((values ?? []).map((v) => v.toLowerCase()));
+		const labelNames = lower(options.labelNames);
+		const excluded = lower(options.excludeLabels);
+		const assignees = lower(options.assigneeEmails);
+		const limit = options.limit ?? Number.POSITIVE_INFINITY;
+
+		const keep = (issue: SourceIssue): boolean => {
+			if (issue.isPullRequest) return false;
+			if (wanted && !wanted.includes(issue.status)) return false;
+			const names = issue.labels.map((l) => l.toLowerCase());
+			if (labelNames.size > 0 && !names.some((n) => labelNames.has(n))) {
+				return false;
+			}
+			if (names.some((n) => excluded.has(n))) return false;
+			if (
+				assignees.size > 0 &&
+				!issue.assignees.some((a) => assignees.has(a.toLowerCase()))
+			) {
+				return false;
+			}
+			return true;
+		};
+
+		const matching = (items: GhIssue[]) =>
+			items.map((raw) => this.toIssue(raw)).filter(keep);
+		const raw = await fetchAllPages<GhIssue>(
+			this.transport,
+			`${this.base}/issues?state=${closedWanted ? "all" : "open"}`,
+			"listing issues",
+			{ until: (items) => matching(items).length >= limit },
+		);
+		const found = matching(raw);
+		return found.slice(0, limit);
+	}
+
+	/**
+	 * One issue with its comments, by number. Null when the repo has no
+	 * such issue; a pull request's number is refused.
+	 */
+	async getIssue(issueId: string): Promise<SourceIssue | null> {
+		const number = this.numberOf(issueId);
+		const response = await this.transport.request(
+			"GET",
+			`${this.base}/issues/${number}`,
+		);
+		if (response.status === 404 || response.status === 410) return null;
+		const issue = this.toIssue(
+			expectOk(response, `reading issue #${number}`) as GhIssue,
+		);
+		if (issue.isPullRequest) {
+			throw new Error(`${issue.id} is a pull request; ttt tickets are issues.`);
+		}
+		const comments = await fetchAllPages<GhComment>(
+			this.transport,
+			`${this.base}/issues/${number}/comments`,
+			`listing the comments of #${number}`,
+		);
+		issue.comments = comments.map(
+			(c): SourceComment => ({
+				id: String(c.id),
+				body: c.body ?? "",
+				createdAt: c.created_at,
+				user: c.user?.login,
+			}),
+		);
+		return issue;
+	}
+
+	/** An issue by its ticket id (SKALD-42) or number; never the search API. */
+	async searchIssue(identifier: string): Promise<SourceIssue | null> {
+		return this.getIssue(identifier);
+	}
+
+	async getInitData(_teamId?: string): Promise<InitData> {
+		const [teams, users, labels] = await Promise.all([
+			this.getTeams(),
+			this.getUsers(this.repo.project),
+			this.getLabels(this.repo.project),
+		]);
+		return { teams, users, labels, statuses: forgeStatuses(this.labels) };
+	}
+
+	async updateIssueStatus(
+		_sourceId: string,
+		_statusId: string,
+	): Promise<{ success: boolean; error?: string }> {
+		return { success: false, error: GITHUB_READ_ONLY };
+	}
+
+	async addComment(
+		_sourceId: string,
+		_body: string,
+	): Promise<{ success: boolean; error?: string }> {
+		return { success: false, error: GITHUB_READ_ONLY };
+	}
+
+	async createIssue(
+		_options: CreateIssueOptions,
+	): Promise<{ success: boolean; issue?: SourceIssue; error?: string }> {
+		return { success: false, error: GITHUB_READ_ONLY };
+	}
+
+	async updateIssue(
+		_sourceId: string,
+		_fields: UpdateIssueFields,
+	): Promise<{ success: boolean; error?: string }> {
+		return { success: false, error: GITHUB_READ_ONLY };
+	}
+
+	async cancelIssue(
+		_sourceId: string,
+	): Promise<{ success: boolean; error?: string }> {
+		return { success: false, error: GITHUB_READ_ONLY };
+	}
+
+	/** The issue number an id names; another repo's id throws. */
+	private numberOf(issueId: string): number {
+		if (/^\d+$/.test(issueId)) return Number(issueId);
+		const parsed = parseForgeTicket(issueId, this.repo);
+		if (!parsed.ok) throw new Error(parsed.reason);
+		const number = issueNumberOf(parsed.id);
+		if (number === undefined) throw new Error(`No issue number in ${issueId}.`);
+		return number;
+	}
+
+	private toIssue(raw: GhIssue): SourceIssue {
+		const labels = (raw.labels ?? []).map(labelName);
+		const status = forgeStatusOf(
+			{ state: raw.state, stateReason: raw.state_reason, labels },
+			this.labels,
+		);
+		const assignees = raw.assignees ?? (raw.assignee ? [raw.assignee] : []);
+		return {
+			id: `${this.repo.key}-${raw.number}`,
+			sourceId: String(raw.number),
+			title: raw.title,
+			description: raw.body ?? undefined,
+			status: status.name,
+			statusId: status.id,
+			assigneeId: assignees[0] ? String(assignees[0].id) : undefined,
+			assignees: assignees.map((a) => a.login),
+			ref: {
+				provider: "github",
+				host: this.repo.host,
+				project: this.repo.project,
+				number: raw.number,
+			},
+			...(raw.pull_request ? { isPullRequest: true } : {}),
+			priority: 0,
+			labels,
+			url: raw.html_url,
+		};
+	}
+}

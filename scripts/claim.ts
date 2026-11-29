@@ -18,6 +18,7 @@ import {
 	stampFor,
 	withdrawClaimedTickets,
 } from "./lib/order/store.js";
+import { refuseReadOnlySource } from "./lib/source-writes.js";
 import { resolveTicketInputs } from "./lib/ticket-input.js";
 import {
 	assigneesOf,
@@ -40,6 +41,7 @@ async function claim() {
 	const { positional, dryRun, target } = parseClaimArgs(args);
 
 	const config = await loadConfig();
+	refuseReadOnlySource(config, "ttt claim");
 	const data = await loadCycleData();
 
 	if (!data) {

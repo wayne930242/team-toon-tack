@@ -3,7 +3,7 @@
  * Supports Linear, Trello, and future integrations
  */
 
-export type TaskSourceType = "linear" | "trello" | "local";
+export type TaskSourceType = "linear" | "trello" | "local" | "github";
 
 // ============================================
 // Source-agnostic data types
@@ -25,6 +25,8 @@ export interface SourceTeam {
 export interface SourceUser {
 	id: string;
 	email?: string;
+	/** A forge login */
+	login?: string;
 	displayName: string;
 	avatarUrl?: string;
 }

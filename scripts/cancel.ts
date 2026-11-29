@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { confirm } from "@inquirer/prompts";
 import { createAdapter } from "./lib/adapters/index.js";
+import { refuseReadOnlySource } from "./lib/source-writes.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
 	findTaskByIssueId,
@@ -39,6 +40,7 @@ Examples:
 	}
 
 	const config = await loadConfig();
+	refuseReadOnlySource(config, "ttt cancel");
 	const issueId = resolveTicketInput(config, issueArg);
 	const cycleData = await loadCycleData();
 

@@ -9,6 +9,7 @@ import type {
 	TaskSourceAdapter,
 } from "./lib/adapters/types.js";
 import { recordSourceRead } from "./lib/cycle-cache.js";
+import { refuseReadOnlySource } from "./lib/source-writes.js";
 import {
 	type Config,
 	getSourceName,
@@ -253,6 +254,7 @@ Examples:
 
 	const parsed = parseArgs(args);
 	const config = await loadConfig();
+	refuseReadOnlySource(config, "ttt create");
 	const localConfig = await loadLocalConfig();
 	const teamId = getTeamId(config, localConfig.team);
 	const sourceType = getSourceType(config);

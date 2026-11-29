@@ -2,6 +2,7 @@
 
 import { createAdapter } from "./lib/adapters/index.js";
 import { assigneeFields } from "./lib/remote-task.js";
+import { refuseReadOnlySource } from "./lib/source-writes.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
 	type Config,
@@ -83,6 +84,7 @@ Examples:
 	}
 
 	const config = await loadConfig();
+	refuseReadOnlySource(config, "ttt comment");
 	const argTicket =
 		argIssueId === undefined
 			? undefined

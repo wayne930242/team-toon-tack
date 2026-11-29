@@ -8,6 +8,14 @@
 import type { Config, LocalConfig, UserConfig } from "../../utils.js";
 import type { InitOptions, InitPaths } from "../init/types.js";
 import type { SyncOptions } from "../sync/linear.js";
+import {
+	defaultForgeKey,
+	FORGE_TICKET_INPUT,
+	type ForgeRepo,
+	parseForgeTicket,
+} from "./forge/ticket-ref.js";
+import { GhCliTransport } from "./forge/transport.js";
+import { GITHUB_READ_ONLY, GitHubAdapter } from "./github-adapter.js";
 import { LinearAdapter } from "./linear-adapter.js";
 import { LocalAdapter } from "./local-adapter.js";
 import { TrelloAdapter } from "./trello-adapter.js";
@@ -93,6 +101,11 @@ export interface SourceEntry {
 	 * creator: the identity the source's owner filters take
 	 */
 	ownerIdentity: (user: UserConfig) => string | undefined;
+	/**
+	 * Set when the source only reads: why every command that writes to it
+	 * refuses, before it reads or writes anything
+	 */
+	readOnly?: string;
 }
 
 /** Every source today matches owners by email. */
@@ -111,6 +124,26 @@ function trelloAdapter(config: Config): TaskSourceAdapter {
 	}
 
 	return new TrelloAdapter(apiKey, token);
+}
+
+/** Forge users are matched by login: GitHub hides most emails. */
+const byLogin = (user: UserConfig): string | undefined =>
+	user.login || undefined;
+
+/** The repo a GitHub workspace takes tickets from (`source.github`). */
+export function githubRepoOf(config: Config): ForgeRepo {
+	const github = config.source?.github;
+	if (!github?.repo) {
+		throw new Error(
+			"source.github.repo is not set in config.toon: run 'ttt init --source github --repo <owner/name>'.",
+		);
+	}
+	return {
+		provider: "github",
+		host: github.host || "github.com",
+		project: github.repo,
+		key: github.key || defaultForgeKey(github.repo),
+	};
 }
 
 const TEAM_KEY_ID = /^[A-Z]+-\d+$/i;
@@ -225,6 +258,50 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 		// and cycle.toon together, so there is no remote to pull from
 		loadSync: null,
 		ownerIdentity: byEmail,
+	},
+	github: {
+		type: "github",
+		name: "GitHub",
+		menu: {
+			label: "GitHub (read-only preview)",
+			description:
+				"Issues of one repository; writes arrive in the next release",
+		},
+		singleIssueId: FORGE_TICKET_INPUT,
+		parseTicketInput: (input, config) =>
+			parseForgeTicket(input, githubRepoOf(config)),
+		capabilitiesOf: (config) => {
+			const labels = config.source?.github?.labels ?? {};
+			return {
+				cycles: false,
+				parents: false,
+				creatorFilter: false,
+				completionModes: false,
+				fullReadBack: false,
+				createNeedsCycleData: false,
+				appActor: false,
+				localBoard: false,
+				handsOutUnassigned: false,
+				claims: !!labels.in_progress,
+				reviews: !!labels.in_review,
+				cancels: true,
+				priorities: false,
+				multiAssignee: true,
+				linearConfig: false,
+			};
+		},
+		createAdapter: (config) => {
+			const repo = githubRepoOf(config);
+			return new GitHubAdapter(
+				repo,
+				config.source?.github?.labels ?? {},
+				new GhCliTransport(repo.host),
+			);
+		},
+		loadInit: async () => (await import("../init/github-init.js")).initGitHub,
+		loadSync: async () => (await import("../sync/github.js")).syncGitHub,
+		ownerIdentity: byLogin,
+		readOnly: GITHUB_READ_ONLY,
 	},
 };
 

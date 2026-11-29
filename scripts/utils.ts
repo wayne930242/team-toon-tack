@@ -102,6 +102,20 @@ export interface SourceConfig {
 		apiKey?: string; // Usually from TRELLO_API_KEY env var
 		token?: string; // Usually from TRELLO_TOKEN env var
 	};
+	// GitHub: the one repo this workspace takes issues from
+	github?: GitHubSourceConfig;
+}
+
+/** `source.github` in config.toon. */
+export interface GitHubSourceConfig {
+	/** Default github.com */
+	host?: string;
+	/** owner/name */
+	repo: string;
+	/** Display key of the tickets (SKALD-42); default the repo name upper-cased */
+	key?: string;
+	/** Existing labels that stand for statuses; ttt never creates one */
+	labels?: { in_progress?: string; in_review?: string };
 }
 
 export interface Config {

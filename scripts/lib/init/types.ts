@@ -20,6 +20,16 @@ export interface InitOptions {
 	members?: string[];
 	/** Local source: "Todo, Doing:started, Done" */
 	statuses?: string;
+	/** GitHub: owner/name of the one repo */
+	repo?: string;
+	/** GitHub: the host (default github.com) */
+	host?: string;
+	/** GitHub: the ticket key (default the repo name upper-cased) */
+	key?: string;
+	/** GitHub: the existing label that stands for In Progress */
+	inProgressLabel?: string;
+	/** GitHub: the existing label that stands for In Review */
+	inReviewLabel?: string;
 	force?: boolean;
 	interactive?: boolean;
 }

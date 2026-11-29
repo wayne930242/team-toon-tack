@@ -10,6 +10,7 @@ import {
 } from "./lib/local-status.js";
 import { assigneeFields } from "./lib/remote-task.js";
 import { resolveSourceTarget, writeSourceStatus } from "./lib/source-status.js";
+import { refuseReadOnlySource } from "./lib/source-writes.js";
 import {
 	getFirstTodoStatus,
 	getStatusTransitions,
@@ -116,6 +117,7 @@ Examples:
 
 	const { issueId: argIssueId, setStatus } = parseArgs(args);
 	const config = await loadConfig();
+	if (setStatus) refuseReadOnlySource(config, "ttt status --set");
 	const localConfig = await loadLocalConfig();
 	const data = await loadCycleData();
 

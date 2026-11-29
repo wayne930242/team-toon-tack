@@ -47,6 +47,29 @@ function setLocalOption(
 	}
 }
 
+/** Options only the forge sources (GitHub) read. */
+const FORGE_FLAGS: Record<string, keyof InitOptions> = {
+	"--repo": "repo",
+	"--host": "host",
+	"--key": "key",
+	"--in-progress-label": "inProgressLabel",
+	"--in-review-label": "inReviewLabel",
+};
+
+function setForgeOption(
+	options: InitOptions,
+	flag: string,
+	value: string | undefined,
+): void {
+	const field = FORGE_FLAGS[flag];
+	if (!field) return;
+	if (value === undefined || value.startsWith("-")) {
+		console.error(`Error: ${flag} needs a value.`);
+		process.exit(1);
+	}
+	(options as Record<string, unknown>)[field] = value;
+}
+
 export function parseArgs(args: string[]): InitOptions {
 	const options: InitOptions = { interactive: true };
 
@@ -85,6 +108,7 @@ export function parseArgs(args: string[]): InitOptions {
 					break;
 				default:
 					setLocalOption(options, key, value);
+					setForgeOption(options, key, value);
 			}
 			continue;
 		}
@@ -125,6 +149,13 @@ export function parseArgs(args: string[]): InitOptions {
 			case "--members":
 			case "--statuses":
 				setLocalOption(options, arg, args[++i]);
+				break;
+			case "--repo":
+			case "--host":
+			case "--key":
+			case "--in-progress-label":
+			case "--in-review-label":
+				setForgeOption(options, arg, args[++i]);
 				break;
 			case "--force":
 			case "-f":
@@ -174,6 +205,17 @@ LOCAL SOURCE (a work board in .ttt/local, no Linear/Trello login):
                         (default: Backlog, Todo, In Progress, In Review,
                         Done, Canceled)
   Re-running init keeps the board's issues, numbering, and statuses.
+
+GITHUB SOURCE (read-only preview: sync and show; writes arrive next release):
+  --repo <owner/name>   The one repository whose issues this workspace takes
+  --host <host>         GitHub host (default: github.com)
+  --key <KEY>           Ticket key, tickets are KEY-<number> (default: the
+                        repo name upper-cased, e.g. SKALD)
+  --in-progress-label <name>   Existing label standing for In Progress
+  --in-review-label <name>     Existing label standing for In Review
+  -u, --user <login>    Your GitHub login (default: gh's logged-in user)
+  Auth is the logged-in GitHub CLI ('gh auth login --hostname <host>');
+  ttt never reads the token. Init never creates labels.
   -y, --yes             Non-interactive mode (use defaults/provided args)
   -h, --help            Show this help message
 
@@ -181,6 +223,7 @@ EXAMPLES:
   ttt init                           # Interactive Linear setup
   ttt init --source=trello           # Interactive Trello setup
   ttt init --source local --team MP -y   # Local board, issues MP-1, MP-2, ...
+  ttt init --source github --repo wayne930242/skald -y   # GitHub issues, SKALD-<n>
   ttt init --user alice@example.com --labels "Frontend,Backend"
   ttt init -k lin_api_xxx -y
 `);

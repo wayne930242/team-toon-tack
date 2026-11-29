@@ -7,6 +7,7 @@ import type {
 	UpdateIssueFields,
 } from "./lib/adapters/types.js";
 import { recordSourceRead } from "./lib/cycle-cache.js";
+import { refuseReadOnlySource } from "./lib/source-writes.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
 	findTaskByIssueId,
@@ -178,6 +179,7 @@ Examples:
 
 	const parsed = parseArgs(args);
 	const config = await loadConfig();
+	refuseReadOnlySource(config, "ttt edit");
 	if (parsed.issueId !== undefined) {
 		parsed.issueId = resolveTicketInput(config, parsed.issueId);
 	}
