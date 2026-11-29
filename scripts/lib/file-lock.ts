@@ -75,14 +75,17 @@ function processAlive(pid: number): boolean {
  * Run `fn` while holding `lockPath`, for a section that may run as long as
  * it needs (network work), so age says nothing about the holder. The lock
  * is stale only when its holder, a process on this host, has exited; one
- * held by another host is never taken over. A busy lock is not waited for:
- * `onBusy(holder)` builds the error to throw at once.
+ * held by another host is never taken over. A busy lock is waited for up to
+ * `waitMs` (default: not at all); then `onBusy(holder)` builds the error to
+ * throw.
  */
 export async function withProcessLock<T>(
 	lockPath: string,
 	onBusy: (holder: string) => Error,
 	fn: () => Promise<T>,
+	options: { waitMs?: number } = {},
 ): Promise<T> {
+	const deadline = Date.now() + (options.waitMs ?? 0);
 	const host = os.hostname();
 	const token = `${process.pid}@${host} ${new Date().toISOString()} ${Math.random().toString(36).slice(2)}\n`;
 	const isStale = async (file: string) => {
@@ -108,6 +111,10 @@ export async function withProcessLock<T>(
 			if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
 			if (await isStale(lockPath)) {
 				await takeOverStaleLock(lockPath, isStale);
+				continue;
+			}
+			if (Date.now() < deadline) {
+				await new Promise((resolve) => setTimeout(resolve, LOCK_RETRY_MS * 4));
 				continue;
 			}
 			const holder = await fs.readFile(lockPath, "utf8").catch(() => "");

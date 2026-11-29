@@ -15,9 +15,14 @@ import {
 	sourceNameOf,
 	writesRemote,
 } from "../lib/order/remote.js";
-import { loadOrder, stampFor, updateOrder } from "../lib/order/store.js";
+import {
+	loadOrder,
+	stampFor,
+	updateOrder,
+	withCloseLock,
+} from "../lib/order/store.js";
 import { loadConfig, loadLocalConfig } from "../utils.js";
-import { parseFlags, requireId } from "./args.js";
+import { type ParsedArgs, parseFlags, requireId } from "./args.js";
 import { printCloseSummary, printResults } from "./print.js";
 
 export async function cmdClose(args: string[]): Promise<void> {
@@ -31,6 +36,15 @@ export async function cmdClose(args: string[]): Promise<void> {
 		"close <id> --merged <sha> [--version <v>] [--dry-run]",
 	);
 	const dryRun = parsed.switches.has("--dry-run");
+	// One close of an order at a time: a second waits, then finds the work done
+	await withCloseLock(id, () => closeOrder(id, parsed, dryRun));
+}
+
+async function closeOrder(
+	id: string,
+	parsed: ParsedArgs,
+	dryRun: boolean,
+): Promise<void> {
 	const config = await loadConfig();
 	const localConfig = await loadLocalConfig();
 	const stamp = stampFor(localConfig);

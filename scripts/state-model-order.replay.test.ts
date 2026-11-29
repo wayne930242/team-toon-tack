@@ -216,8 +216,7 @@ test.skip("OrderClose#1 DoneInOrderIsDoneAtSource: close in local mode, then syn
 	);
 });
 
-// Red until B8.
-test.skip(
+test(
 	"OrderClose#2 OneOrderComment: two close runs at once comment twice",
 	{ timeout: 20000 },
 	async () => {

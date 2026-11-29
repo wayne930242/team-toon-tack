@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { decode, encode } from "@toon-format/toon";
 import { getPaths, type LocalConfig } from "../../utils.js";
-import { withFileLock } from "../file-lock.js";
+import { withFileLock, withProcessLock } from "../file-lock.js";
 import {
 	addTickets,
 	adoptCarried,
@@ -76,6 +76,32 @@ async function withProjectLock<T>(
 				`Orders of project ${project} are locked by ${holder} (${lockPath}). Retry in a moment.`,
 			),
 		fn,
+	);
+}
+
+/** How long a second `ttt order close` waits for the first one to finish. */
+const CLOSE_WAIT_MS = 5 * 60_000;
+
+/**
+ * Run `fn` as the one `ttt order close` of order `id` on this machine: a
+ * second run waits for the first, then finds its work done, so each ticket
+ * gets one comment. The lock is held for the whole run, network included.
+ */
+export async function withCloseLock<T>(
+	id: string,
+	fn: () => Promise<T>,
+): Promise<T> {
+	const file = orderPath(id);
+	await fs.mkdir(path.dirname(file), { recursive: true });
+	const lockPath = file.replace(/\.toon$/, ".close.lock");
+	return withProcessLock(
+		lockPath,
+		(holder) =>
+			new OrderError(
+				`Another 'ttt order close ${id}' is running (${lockPath}: ${holder}). Wait for it to finish; if none runs on this machine, remove the file.`,
+			),
+		fn,
+		{ waitMs: CLOSE_WAIT_MS },
 	);
 }
 
