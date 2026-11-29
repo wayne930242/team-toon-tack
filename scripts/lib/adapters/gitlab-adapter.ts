@@ -9,6 +9,7 @@
  * failed: a 404 on an issue is null, every other failure throws.
  */
 import type { UserConfig } from "../../utils.js";
+import type { ForgeClaimIssue } from "./forge/claim.js";
 import { forgeIssueFilter } from "./forge/list.js";
 import {
 	type ForgeLabels,
@@ -284,6 +285,19 @@ export class GitLabAdapter implements TaskSourceAdapter {
 		me: string,
 	): Promise<ClaimOutcome> {
 		return writes.claimIssue(this.writeContext, issue, me);
+	}
+
+	claimTargetOf(
+		sourceId: string,
+		me: string,
+	): Promise<{ issue: ForgeClaimIssue; label: string }> {
+		return writes.claimTargetOf(this.writeContext, sourceId, me);
+	}
+
+	pullRequestOf(
+		number: number,
+	): Promise<{ open: boolean; branch: string } | null> {
+		return writes.pullRequestOf(this.writeContext, number);
 	}
 
 	cancelIssue(sourceId: string): Promise<{ success: boolean; error?: string }> {

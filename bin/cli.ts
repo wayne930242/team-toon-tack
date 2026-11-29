@@ -34,6 +34,7 @@ const COMMANDS = [
 	"show",
 	"capabilities",
 	"comment",
+	"handoff",
 	"create",
 	"assign",
 	"edit",
@@ -78,6 +79,7 @@ COMMANDS:
   status     Show or modify task status
   show       Show issue details or search issues by filters
   comment    Add a comment to an issue
+  handoff    Leave the ticket's verified state for the next session (preview, then post)
   create     Create a new issue
   assign     Reassign an issue to a user
   edit       Edit issue fields (title, description, priority, labels)
@@ -298,6 +300,10 @@ async function main() {
 			case "comment":
 				process.argv = ["node", "comment.js", ...commandArgs];
 				await importScript("comment.js");
+				break;
+			case "handoff":
+				process.argv = ["node", "handoff.js", ...commandArgs];
+				await importScript("handoff.js");
 				break;
 			case "create":
 				process.argv = ["node", "create.js", ...commandArgs];

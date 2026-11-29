@@ -405,3 +405,32 @@ export async function claimIssue(
 		return { kind: "refused", reason: reasonOf(error) };
 	}
 }
+
+/** The claim protocol's reads and writes, for a release (ttt handoff --release). */
+export async function claimTargetOf(
+	ctx: GitHubWriteContext,
+	sourceId: string,
+): Promise<{ issue: ForgeClaimIssue; label: string }> {
+	const label = statusLabel(ctx, "in_progress") as string;
+	const [name] = await existingLabels(
+		ctx,
+		[label],
+		"source.github.labels.in_progress",
+	);
+	return { issue: claimTarget(ctx, Number(sourceId)), label: name };
+}
+
+/** A pull request: open, and its head branch; null when there is none. */
+export async function pullRequestOf(
+	ctx: GitHubWriteContext,
+	number: number,
+): Promise<{ open: boolean; branch: string } | null> {
+	const response = await ctx.transport.request(
+		"GET",
+		`${base(ctx)}/pulls/${number}`,
+	);
+	if (response.status === 404) return null;
+	ok(response, `reading pull request #${number}`);
+	const pr = response.body as { state?: string; head?: { ref?: string } };
+	return { open: pr.state === "open", branch: pr.head?.ref ?? "" };
+}

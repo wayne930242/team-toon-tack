@@ -20,9 +20,15 @@ import type { Config } from "./utils.js";
 /**
  * Interfaces a caller may rely on, by name: `capabilities` (this command),
  * `show-toon` (`ttt show <id> --remote --toon`), `comment-file`
- * (`ttt comment <id> --file <path|->`).
+ * (`ttt comment <id> --file <path|->`), `handoff` (`ttt handoff`, and the
+ * `handoffs` of `show-toon`).
  */
-export const FEATURES = ["capabilities", "show-toon", "comment-file"];
+export const FEATURES = [
+	"capabilities",
+	"show-toon",
+	"comment-file",
+	"handoff",
+];
 
 const HELP = `ttt capabilities - what this ttt and the workspace's source can do
 

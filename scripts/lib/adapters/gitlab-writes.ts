@@ -396,3 +396,36 @@ export async function claimIssue(
 		return { kind: "refused", reason: reasonOf(error) };
 	}
 }
+
+/** The claim protocol's reads and writes, for a release (ttt handoff --release). */
+export async function claimTargetOf(
+	ctx: GitLabWriteContext,
+	sourceId: string,
+	me: string,
+): Promise<{ issue: ForgeClaimIssue; label: string }> {
+	const label = statusLabel(ctx, "in_progress") as string;
+	const [name] = await existingLabels(
+		ctx,
+		[label],
+		"source.gitlab.labels.in_progress",
+	);
+	const myId = await memberId(ctx, me);
+	return { issue: claimTarget(ctx, Number(sourceId), myId), label: name };
+}
+
+/** A merge request: open, and its source branch; null when there is none. */
+export async function pullRequestOf(
+	ctx: GitLabWriteContext,
+	iid: number,
+): Promise<{ open: boolean; branch: string } | null> {
+	const response = await ctx.transport.request(
+		"GET",
+		`${ctx.base}/merge_requests/${iid}`,
+	);
+	if (response.status === 404) return null;
+	const mr = gitlabOk(response, `reading merge request !${iid}`) as {
+		state?: string;
+		source_branch?: string;
+	};
+	return { open: mr.state === "opened", branch: mr.source_branch ?? "" };
+}

@@ -3,6 +3,8 @@
  * Supports Linear, Trello, and future integrations
  */
 
+import type { ForgeClaimIssue } from "./forge/claim.js";
+
 export type TaskSourceType =
 	| "linear"
 	| "trello"
@@ -349,6 +351,25 @@ export interface TaskSourceAdapter {
 		issue: Pick<SourceIssue, "id" | "sourceId">,
 		me: string,
 	): Promise<ClaimOutcome>;
+
+	/**
+	 * The label and assignee reads and writes of one issue, as the claim
+	 * protocol makes them, with the in-progress label as the repo spells it:
+	 * what `ttt handoff --release` takes back. Absent where claims are not
+	 * label and assignee writes.
+	 */
+	claimTargetOf?(
+		sourceId: string,
+		me: string,
+	): Promise<{ issue: ForgeClaimIssue; label: string }>;
+
+	/**
+	 * A pull or merge request by number: open, and its head branch. Null
+	 * when there is none. Absent on sources without them.
+	 */
+	pullRequestOf?(
+		number: number,
+	): Promise<{ open: boolean; branch: string } | null>;
 
 	/** False when the source has no estimate field (create/edit --estimate). */
 	readonly supportsEstimate: boolean;
