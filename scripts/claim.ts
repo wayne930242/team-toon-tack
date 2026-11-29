@@ -4,6 +4,7 @@ import {
 	sourceCapabilities,
 	sourceOf,
 } from "./lib/adapters/index.js";
+import { type TicketWrite, writeTickets } from "./lib/cycle-cache.js";
 import { displayTaskFull, PRIORITY_LABELS } from "./lib/display.js";
 import { getStatusTransitions } from "./lib/linear.js";
 import { applyLocalStatus } from "./lib/local-status.js";
@@ -35,9 +36,7 @@ import {
 	loadConfig,
 	loadCycleData,
 	loadLocalConfig,
-	putTasks,
 	type Task,
-	updateCycleData,
 } from "./utils.js";
 
 const NEXT_ALIASES = ["next", "下一個", "下一個工作"];
@@ -450,6 +449,39 @@ async function readAtSource(
 }
 
 /**
+ * What a claim writes to cycle.toon for one ticket: its local status, and
+ * the source's status and assignee when the claim read them there. Every
+ * other field stays as cycle.toon holds it at the write, so an estimate or
+ * a branch another command wrote during the claim is kept (A-F015). A
+ * ticket cycle.toon lacks is added.
+ */
+function claimWrite(task: Task, read: boolean): TicketWrite<"claim"> {
+	return {
+		id: task.id,
+		fields: read
+			? {
+					localStatus: task.localStatus,
+					status: task.status,
+					assignee: task.assignee,
+				}
+			: { localStatus: task.localStatus },
+		add: task,
+	};
+}
+
+/** Record the claims in cycle.toon (see claimWrite). */
+async function storeClaims(
+	tasks: Task[],
+	wasRead: (task: Task) => boolean,
+): Promise<void> {
+	await writeTickets(
+		"claim",
+		(current) =>
+			current && { tickets: tasks.map((t) => claimWrite(t, wasRead(t))) },
+	);
+}
+
+/**
  * Claim the tickets: at the source first in remote mode (`remote`), then
  * in cycle.toon. A ticket the source refused is left as it was. Returns the
  * tickets claimed.
@@ -459,6 +491,7 @@ async function applyClaims(
 	config: Config,
 	localConfig: LocalConfig,
 	remote: SourceTarget | null,
+	wasRead: (task: Task) => boolean,
 ): Promise<Task[]> {
 	const sourceName = getSourceName(config);
 	const transitions = getStatusTransitions(config);
@@ -488,7 +521,7 @@ async function applyClaims(
 	}
 
 	if (claimed.length > 0) {
-		await updateCycleData((current) => current && putTasks(current, claimed));
+		await storeClaims(claimed, wasRead);
 	}
 
 	if (!remote) {
@@ -664,12 +697,11 @@ async function claim() {
 			);
 		}
 
-		if (toStore.length > 0) {
-			await updateCycleData((current) => current && putTasks(current, toStore));
-		}
+		const wasRead = (task: Task) => sourceRead.has(task);
+		if (toStore.length > 0) await storeClaims(toStore, wasRead);
 		const claimed =
 			toClaim.length > 0
-				? await applyClaims(toClaim, config, localConfig, remote)
+				? await applyClaims(toClaim, config, localConfig, remote, wasRead)
 				: [];
 		refused = toClaim.filter((t) => !claimed.includes(t));
 

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { decode, encode } from "@toon-format/toon";
 import {
+	holdAt,
 	makeLinearWorkspace,
 	moveRemote,
 	readLocalStatuses,
@@ -402,4 +403,28 @@ test("ttt claim with two spellings of one ticket claims it once (B-F003)", async
 	assert.equal(exitCode, 0, stderr);
 	assert.equal(readStatuses(dir)["MP-2"], "in-progress");
 	assert.equal(stdout.match(/Local: MP-2 → in-progress/g)?.length, 1);
+});
+
+test("ttt claim: a re-claim keeps the estimate another command wrote during its source lookup (A-F015)", async () => {
+	// cycle.toon holds MP-1 in progress; the source has it In Progress for me
+	const ws = makeLinearWorkspace({
+		"MP-1": { state: "s-progress", assigneeId: "u1" },
+	});
+	// The claim reads MP-1 at the source; `ttt estimate` lands meanwhile
+	const hold = holdAt(ws, "searchIssues");
+	const claim = runCli(ws, "claim.ts", ["MP-1"], hold.env);
+	await hold.reached();
+	const estimate = await runCli(ws, "estimate.ts", ["MP-1", "5"]);
+	assert.equal(estimate.exitCode, 0, estimate.stderr);
+	hold.release();
+	const r = await claim;
+
+	assert.equal(r.exitCode, 0, r.stdout + r.stderr);
+	assert.match(r.stdout, /MP-1 已在進行中/);
+	const stored = decode(readFileSync(path.join(ws.dir, "cycle.toon"), "utf8"), {
+		strict: false,
+	}) as unknown as { tasks: (StoredTask & { estimate?: { hours: number } })[] };
+	const mp1 = stored.tasks.find((t) => t.id === "MP-1");
+	assert.equal(mp1?.localStatus, "in-progress");
+	assert.equal(mp1?.estimate?.hours, 5, "the estimate written meanwhile");
 });
