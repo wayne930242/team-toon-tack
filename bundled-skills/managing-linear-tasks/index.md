@@ -78,7 +78,7 @@ ttt skills                  # Skills bundled with this ttt version; print one wi
 - **Linear**: `LINEAR_API_KEY` env var set
 - **Trello**: `TRELLO_API_KEY` + `TRELLO_TOKEN` env vars set
 - **Local board** (`source.type: local` in `config.toon`): no key; print `ttt skill managing-linear-tasks local` before working on it or moving it to Linear
-- **GitHub** (`source.type: github`): `gh auth login`; print `ttt skill managing-linear-tasks github` before working on it (ticket ids, label statuses, claim refusals)
+- **GitHub** (`source.type: github`) and **GitLab** (`source.type: gitlab`, preview): `gh auth login` or `glab auth login`; print `ttt skill managing-linear-tasks forges` before working on either (ticket ids, label statuses, claim refusals)
 - `.ttt/` directory initialized (`ttt init`)
 
 ## Standard Workflow

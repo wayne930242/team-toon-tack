@@ -2,7 +2,7 @@
 
 繁體中文 | [English](./README.md)
 
-`ttt` 是給 Claude Code、Codex 等程式開發代理使用的任務指令工具，支援 Linear、Trello、本機看板和 GitHub issue。
+`ttt` 是給 Claude Code、Codex 等程式開發代理使用的任務指令工具，支援 Linear、Trello、本機看板、GitHub issue 和 GitLab issue（預覽）。
 代理可以直接從本機的 TOON 快取讀取週期資料，不必反覆呼叫 API 或 MCP。
 
 ## 為什麼用 ttt
@@ -179,6 +179,32 @@ GitHub issue 沒有優先度或估點欄位，所以 `--priority` 和 `--estimat
 GitHub 沒有比較後寫入（compare-and-set），這個驗證因此有其限度。它只分得出兩個不同帳號、而且領票前都還沒被指派的領票者。若其中一方先前已被指派，或同一個帳號從兩台機器領票，該次領票不會新增負責人，另一方看不到它，兩邊都可能以 0 結束。這些情況下，GitHub 的領票不比 Linear 安全：Linear 會先讀票，仍可能撞上。
 另外還留有一個短暫的空檔：只寫成一半的領票在收回時，可能拿掉另一位領票者的標籤，只要對方是在收回前最後一次讀取之後才被指派。
 
+### GitLab（預覽）
+
+GitLab 工作區透過已登入的 [GitLab CLI](https://gitlab.com/gitlab-org/cli) 處理單一專案的一般 issue；ttt 執行 `glab api`，從不讀取權杖。
+權杖需要 `api` 範圍；只有 `read_api` 時，讀取可以用，每個寫入都會失敗並指出缺少的範圍。
+GitLab 支援在對真正的 GitLab 跑過實機檢查之前，都屬於預覽。
+
+```bash
+glab auth login --hostname gitlab.com
+ttt init --source gitlab --project group/sub/skald -y
+ttt init --source gitlab --project group/skald --in-progress-label "status: in progress" --in-review-label "status: in review" --canceled-label "status: canceled" -y
+```
+
+`--project` 是專案路徑，可含巢狀群組。`--key`、`--user` 和標籤旗標的用法與 GitHub 相同；票號是 `SKALD-42`，其中 42 是 issue 的 IID（GitLab 畫面上的編號），不是全域 id。
+每個指令都接受 `42`、`'#42'`、`SKALD-42`、`group/sub/skald#42` 或 issue 網址。
+其他專案或主機的票、merge request（`!42` 或其網址）、incident 和 work item 都會被拒絕。
+
+狀態取自 issue，與 GitHub 相同，只差一點：GitLab 關閉的 issue 沒有關閉原因，所以取消的 issue 是帶著 `--canceled-label` 指定標籤的已關閉 issue。
+`ttt cancel` 加上這個標籤並關閉 issue，需要 `source.gitlab.labels.canceled`；沒有設定時，cancel 在任何請求之前就拒絕。`ttt done` 關閉 issue 並拿掉對應的標籤，絕不重新開啟已取消的 issue。
+`--priority`、`--estimate`、`--parent`（子項目要用 GitLab 的 work items API）和關聯都會被拒絕。
+`create -a <帳號>` 和 `assign` 接受設定檔裡的帳號；不是專案成員的帳號會被拒絕，否則 GitLab 會默默丟掉它。
+
+領票與 GitHub 相同，只改了一處：GitLab 的寫入會整份換掉負責人清單，所以 ttt 在寫入前一刻先讀負責人，再把你加在最後一起寫回。
+GitLab Free 的 issue 只能有一位負責人。init 讀取專案所屬命名空間的方案，寫入 `source.gitlab.multi_assignee`；GitLab 不顯示方案時寫入 `false`。
+只能有一位負責人時，已指派給別人的 issue 在任何寫入之前就拒絕領票；若在加標籤和寫入負責人之間有人被指派，也會再次拒絕，所以領票絕不會換掉別人。
+若 `multi_assignee` 是 `true`，GitLab 卻只留下一位負責人，領票會被拒絕、收回標籤，並指出要把這個設定改成 `false`。
+
 ### 完成模式
 
 下列模式只適用於 Linear。
@@ -234,12 +260,14 @@ ttt init --source linear --team ENG --user alice@example.com --labels Frontend,B
 ttt init --source trello --team 'Product Board'      # 選擇 Trello 看板
 ttt init --source local --team MP --yes              # 不經提示直接建立本機看板
 ttt init --source github --repo owner/name -y        # 透過 gh 讀取 GitHub 儲存庫的 issue
+ttt init --source gitlab --project group/name -y     # 透過 glab 讀取 GitLab 專案的 issue
 ttt init --force                                    # 覆寫既有設定
 ```
 
 請用環境變數提供憑證；對應的參數為 `--api-key`、`--trello-key` 和 `--trello-token`。
 本機來源另支援 `--email`、`--members`、`--team-name` 和 `--statuses`。
 GitHub 來源接受 `--repo`、`--host`、`--key`、`--in-progress-label` 和 `--in-review-label`。
+GitLab 來源以 `--project` 取代 `--repo`，接受同樣的旗標，另加 `--canceled-label`。
 新建的 `config.toon` 與 `local.toon` 權限為 `0600`，只有你能讀取；覆寫既有檔案時保留原本的權限。
 
 ### `ttt sync`
@@ -249,7 +277,7 @@ GitHub 來源接受 `--repo`、`--host`、`--key`、`--in-progress-label` 和 `-
 ```bash
 ttt sync                 # 抓取 Todo 與 In Progress 的票
 ttt sync --all           # 連其他狀態一起抓
-ttt sync MP-123          # 只抓指定的票（Trello 用卡片的 shortLink；GitHub 用 42 或 SKALD-42）
+ttt sync MP-123          # 只抓指定的票（Trello 用卡片的 shortLink；GitHub 和 GitLab 用 42 或 SKALD-42）
 ttt sync --update        # 先推送本機的狀態變更再抓取
 ```
 
@@ -547,17 +575,17 @@ ttt config teams     # 選擇團隊
 | `TTT_ACTOR` | 工單寫入者的名稱；預設為 `<current_user>@<hostname>`。 |
 | `--dir` / `-d` | 優先於 `TOON_DIR`；`create`、`edit` 和 `comment` 不認得全域的 `-d`，請用 `--dir`。 |
 
-### Linear、Trello、本機看板與 GitHub 用語對照
+### Linear、Trello、本機看板、GitHub 與 GitLab 用語對照
 
-| 概念 | Linear | Trello | 本機看板 | GitHub |
-| --- | --- | --- | --- | --- |
-| 任務集合 | 團隊 | 看板 | `board.toon` 內的團隊代碼 | 單一儲存庫 |
-| 任務 | Issue | 卡片 | `issues/<KEY>-<n>.toon` | Issue（`<KEY>-<編號>`；拒絕 pull request） |
-| 狀態 | 工作流程狀態 | 清單 | 附有類型的狀態 | 開啟／關閉與對應的標籤 |
-| 標籤 | 標籤 | 標籤 | 標籤 | 標籤 |
-| 衝刺週期 | Cycle | 不支援 | `current_cycle`（選用） | 不支援 |
-| 上層 | 上層任務 | 不支援 | `parent` | 子 issue（`create --parent`） |
-| 關聯 | 阻擋／相關 | 不支援 | `relations` | 不支援 |
+| 概念 | Linear | Trello | 本機看板 | GitHub | GitLab（預覽） |
+| --- | --- | --- | --- | --- | --- |
+| 任務集合 | 團隊 | 看板 | `board.toon` 內的團隊代碼 | 單一儲存庫 | 單一專案 |
+| 任務 | Issue | 卡片 | `issues/<KEY>-<n>.toon` | Issue（`<KEY>-<編號>`；拒絕 pull request） | 一般 issue（`<KEY>-<IID>`；拒絕 merge request、incident 和 work item） |
+| 狀態 | 工作流程狀態 | 清單 | 附有類型的狀態 | 開啟／關閉與對應的標籤 | 開啟／關閉與對應的標籤，含取消 |
+| 標籤 | 標籤 | 標籤 | 標籤 | 標籤 | 標籤 |
+| 衝刺週期 | Cycle | 不支援 | `current_cycle`（選用） | 不支援 | 不支援 |
+| 上層 | 上層任務 | 不支援 | `parent` | 子 issue（`create --parent`） | 不支援 |
+| 關聯 | 阻擋／相關 | 不支援 | `relations` | 不支援 | 不支援 |
 
 ## 授權
 

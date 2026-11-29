@@ -1,11 +1,12 @@
 ---
-description: GitHub issues (source github): init through gh, ticket id forms, label-mapped statuses, the claim proof and its refusals, and what is refused.
+description: GitHub and GitLab issues (source github, gitlab): init through gh or glab, ticket id forms, label-mapped statuses, the claim proof and its refusals, and what is refused.
 ---
 
-# GitHub issues
+# GitHub and GitLab issues
 
-A workspace whose `config.toon` has `source: { type: github }` works on the issues of one repository through the logged-in GitHub CLI.
-ttt runs `gh api`; it never reads or prints the token.
+A workspace whose `config.toon` has `source: { type: github }` works on the issues of one repository through the logged-in GitHub CLI; one with `source: { type: gitlab }` works on the plain issues of one project through the logged-in GitLab CLI.
+ttt runs `gh api` or `glab api`; it never reads or prints the token.
+Everything below is GitHub's; [GitLab](#gitlab-preview) lists what differs there.
 
 ## Setup
 
@@ -81,3 +82,32 @@ A partial claim's undo can, in a short window, remove the label of a claimer ass
 - gh not logged in: the message names `gh auth login --hostname <host>`.
 - A repo this login cannot read fails the command naming the repo; it is never reported as "not found".
 - 401, 403, 429, and 5xx answers fail the command (`GitHub API error (<status>)`); only a 404 on an issue reads as "not found".
+
+## GitLab (preview)
+
+GitLab is a preview until its live check has run against a real GitLab; tell the user so when they set it up.
+
+```bash
+glab auth login --hostname gitlab.com   # once; the token needs the api scope
+ttt init --source gitlab --project group/sub/skald --in-progress-label "status: in progress" --in-review-label "status: in review" --canceled-label "status: canceled" -y
+```
+
+What differs from GitHub:
+
+- `--project <path>` (nested groups included) instead of `--repo`. The project's members are its users.
+- A ticket is `<KEY>-<IID>`: the number GitLab shows, never the issue's global id. `group/sub/skald#42` and `https://gitlab.com/group/sub/skald/-/issues/42` resolve too.
+- Refused as tickets: a merge request (`!42`, `.../-/merge_requests/42`): "is a merge request"; an incident or a work item: "ttt tickets are plain issues".
+- A closed GitLab issue has no close reason, so canceled is a label: `ttt cancel` needs `source.gitlab.labels.canceled` (refused naming it otherwise) and adds that label and closes the issue. `ttt done` never reopens a canceled one.
+- `--parent` is refused: GitLab child items need the work-items API.
+- A login who is not a member is refused by `create -a`, `assign`, and `claim`, before any write.
+- A token without the `api` scope fails every write saying "lacks the api scope"; reads still work.
+
+Claims follow the same proof. GitLab's assignee write replaces the whole list, so ttt reads the assignees right before writing them back with you added last.
+`source.gitlab.multi_assignee` says whether an issue keeps several assignees; init reads it from the namespace's plan (`false` when GitLab does not show it, as on Free).
+
+| Exit 1 says (GitLab only) | What happened | What to do |
+| --- | --- | --- |
+| `this forge keeps one assignee: claiming would replace them` | The issue is assigned to someone else, or someone was assigned during the claim; nothing of theirs was replaced | Pick another ticket, or ask the user whether to take it over at GitLab |
+| `GitLab kept one assignee ... set source.gitlab.multi_assignee to false` | The config says several, the project keeps one; the claim took its label back | Set the key to `false`, then claim again |
+| `cannot be assigned in <project>` | You are no member of the project | Ask the user for membership |
+| `glab is not logged in to <host>` | No token, or one GitLab refused | Ask the user to run `glab auth login --hostname <host>` |

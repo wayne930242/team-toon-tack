@@ -2,7 +2,7 @@
 
 [繁體中文](./README.zh-TW.md) | English
 
-`ttt` is a task CLI for Linear, Trello, a local board, or GitHub issues, built for coding agents such as Claude Code and Codex.
+`ttt` is a task CLI for Linear, Trello, a local board, GitHub issues, or GitLab issues (in preview), built for coding agents such as Claude Code and Codex.
 Agents can read cycle data from a local TOON cache instead of making repeated API or MCP calls.
 
 ## Why ttt
@@ -179,6 +179,32 @@ It refuses in two ways after writing, and takes back its own part each time:
 The proof has limits, since GitHub has no compare-and-set. It tells two claimers apart only when they are different logins and neither was assigned before the claim. When one of them was already assigned, or the same login claims from two machines, that claim adds no assignee for the other to see, and both can exit 0. In those cases a GitHub claim is no safer than a Linear one, which reads the ticket first and can still race.
 A short window also remains in which a partial claim's undo can remove the label of a claimer who was assigned after the undo's last read.
 
+### GitLab (preview)
+
+A GitLab workspace works on the plain issues of one project through the logged-in [GitLab CLI](https://gitlab.com/gitlab-org/cli); ttt runs `glab api` and never reads the token.
+The token needs the `api` scope; with `read_api` only, reads work and every write fails naming the scope.
+GitLab support is a preview until its live check has run against a real GitLab.
+
+```bash
+glab auth login --hostname gitlab.com
+ttt init --source gitlab --project group/sub/skald -y
+ttt init --source gitlab --project group/skald --in-progress-label "status: in progress" --in-review-label "status: in review" --canceled-label "status: canceled" -y
+```
+
+`--project` is the project path, nested groups included. `--key`, `--user`, and the label flags work as on GitHub; tickets are `SKALD-42`, where 42 is the issue's IID (the number GitLab shows), never its global id.
+Every command takes `42`, `'#42'`, `SKALD-42`, `group/sub/skald#42`, or the issue URL.
+Another project or host, a merge request (`!42` or its URL), an incident, and a work item are refused.
+
+Statuses come from the issue as on GitHub, with one difference: a closed GitLab issue has no close reason, so a canceled issue is a closed one carrying the label `--canceled-label` names.
+`ttt cancel` adds that label and closes the issue, and needs `source.gitlab.labels.canceled`; without it cancel refuses before any request. `ttt done` closes an issue and removes the mapped labels, and never reopens a canceled one.
+`--priority`, `--estimate`, `--parent` (child items need GitLab's work-items API), and relations are refused.
+`create -a <login>` and `assign` take a configured username and refuse one who is not a member of the project, whom GitLab would drop silently.
+
+The claim is the GitHub claim, with one change: GitLab's write sets the whole assignee list, so the claim reads the assignees just before it writes them with you added last.
+On GitLab Free an issue keeps one assignee. Init reads the plan of the project's namespace and writes `source.gitlab.multi_assignee`; when GitLab does not show the plan, it writes `false`.
+With one assignee, a claim of an issue assigned to someone else is refused before any write, and refused again when someone was assigned between the claim's label write and its assignee write, so a claim never replaces another person.
+When `multi_assignee` is `true` but GitLab keeps only one assignee, the claim is refused, takes its label back, and names the key to set to `false`.
+
 ### Completion modes
 
 These modes apply to Linear only.
@@ -234,12 +260,14 @@ ttt init --source linear --team ENG --user alice@example.com --labels Frontend,B
 ttt init --source trello --team 'Product Board'      # Select a Trello board
 ttt init --source local --team MP --yes              # Create a local board without prompts
 ttt init --source github --repo owner/name -y        # Read a GitHub repo's issues through gh
+ttt init --source gitlab --project group/name -y     # Read a GitLab project's issues through glab
 ttt init --force                                    # Replace existing configuration
 ```
 
 Use environment variables for credentials; the equivalent flags are `--api-key`, `--trello-key`, and `--trello-token`.
 The local source also accepts `--email`, `--members`, `--team-name`, and `--statuses`.
 The GitHub source takes `--repo`, `--host`, `--key`, `--in-progress-label`, and `--in-review-label`.
+The GitLab source takes `--project` in place of `--repo`, the same flags, and `--canceled-label`.
 A new `config.toon` and `local.toon` are created readable by you only (`0600`); a rewritten one keeps its mode.
 
 ### `ttt sync`
@@ -249,7 +277,7 @@ Refresh `cycle.toon` from the configured source.
 ```bash
 ttt sync                 # Fetch Todo and In Progress issues
 ttt sync --all           # Include other statuses
-ttt sync MP-123          # Fetch a specific issue (on Trello, the card's shortLink; on GitHub, 42 or SKALD-42)
+ttt sync MP-123          # Fetch a specific issue (on Trello, the card's shortLink; on GitHub and GitLab, 42 or SKALD-42)
 ttt sync --update        # Push local status changes before fetching
 ```
 
@@ -547,17 +575,17 @@ Keep `.ttt` out of Git.
 | `TTT_ACTOR` | Work-order writer; default: `<current_user>@<hostname>`. |
 | `--dir` / `-d` | Override `TOON_DIR`; use `--dir` with `create`, `edit`, and `comment`, where the global `-d` is not recognized. |
 
-### Linear, Trello, local board, and GitHub concepts
+### Linear, Trello, local board, GitHub, and GitLab concepts
 
-| Concept | Linear | Trello | Local board | GitHub |
-| --- | --- | --- | --- | --- |
-| Container | Team | Board | Team key in `board.toon` | One repository |
-| Task | Issue | Card | `issues/<KEY>-<n>.toon` | Issue (`<KEY>-<number>`; pull requests refused) |
-| Status | Workflow state | List | Status with a type | Open/closed and mapped labels |
-| Tag | Label | Label | Label | Label |
-| Sprint | Cycle | Not supported | `current_cycle` (optional) | Not supported |
-| Parent | Parent issue | Not supported | `parent` | Sub-issue (`create --parent`) |
-| Relations | Blocks / related | Not supported | `relations` | Not supported |
+| Concept | Linear | Trello | Local board | GitHub | GitLab (preview) |
+| --- | --- | --- | --- | --- | --- |
+| Container | Team | Board | Team key in `board.toon` | One repository | One project |
+| Task | Issue | Card | `issues/<KEY>-<n>.toon` | Issue (`<KEY>-<number>`; pull requests refused) | Plain issue (`<KEY>-<IID>`; merge requests, incidents, and work items refused) |
+| Status | Workflow state | List | Status with a type | Open/closed and mapped labels | Open/closed and mapped labels, canceled included |
+| Tag | Label | Label | Label | Label | Label |
+| Sprint | Cycle | Not supported | `current_cycle` (optional) | Not supported | Not supported |
+| Parent | Parent issue | Not supported | `parent` | Sub-issue (`create --parent`) | Not supported |
+| Relations | Blocks / related | Not supported | `relations` | Not supported | Not supported |
 
 ## License
 
