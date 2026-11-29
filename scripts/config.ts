@@ -3,7 +3,11 @@ import { configureFilters } from "./config/filters.js";
 import { showConfig } from "./config/show.js";
 import { configureStatus } from "./config/status.js";
 import { configureTeams } from "./config/teams.js";
-import { loadConfig, loadLocalConfig } from "./utils.js";
+import { sourceCapabilities } from "./lib/adapters/registry.js";
+import { getSourceName, loadConfig, loadLocalConfig } from "./utils.js";
+
+/** Subcommands that configure Linear teams and workflow states. */
+const LINEAR_SUBCOMMANDS = ["status", "filters", "teams"];
 
 async function config() {
 	const args = process.argv.slice(2);
@@ -29,6 +33,16 @@ Examples:
 	const subcommand = args[0] || "show";
 	const configData = await loadConfig();
 	const localConfig = await loadLocalConfig();
+
+	if (
+		LINEAR_SUBCOMMANDS.includes(subcommand) &&
+		!sourceCapabilities(configData).linearConfig
+	) {
+		console.error(
+			`'ttt config ${subcommand}' configures Linear teams and workflow states; ${getSourceName(configData)} has none. Edit config.toon and local.toon, or rerun 'ttt init'.`,
+		);
+		process.exit(1);
+	}
 
 	switch (subcommand) {
 		case "show":

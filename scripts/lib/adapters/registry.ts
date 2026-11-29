@@ -32,6 +32,18 @@ export interface SourceCapabilities {
 	localBoard: boolean;
 	/** `claim next` with nothing assigned takes the unassigned Todo tickets */
 	handsOutUnassigned: boolean;
+	/** The source has an in-progress status a claim moves a ticket to */
+	claims: boolean;
+	/** The source has a review status (`order review`, `status --set in-review`) */
+	reviews: boolean;
+	/** A ticket can be canceled at the source */
+	cancels: boolean;
+	/** Tickets carry a priority ttt can write */
+	priorities: boolean;
+	/** A ticket can have several assignees */
+	multiAssignee: boolean;
+	/** `ttt config teams|filters|status` (Linear teams and workflow states) apply */
+	linearConfig: boolean;
 }
 
 /** `ttt init --source <type>` for one source. */
@@ -55,7 +67,11 @@ export interface SourceEntry {
 	menu: { label: string; description: string };
 	/** A ticket id `ttt sync <id>` takes as a single ticket */
 	singleIssueId: RegExp;
-	capabilities: SourceCapabilities;
+	/**
+	 * What the source can do. It may depend on the config: a forge claims
+	 * only when an in-progress label is mapped
+	 */
+	capabilitiesOf: (config: Config) => SourceCapabilities;
 	/** The adapter every command reaches the source through */
 	createAdapter: (config: Config) => TaskSourceAdapter;
 	/** The init flow, loaded when `ttt init` runs */
@@ -100,7 +116,7 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 			description: "Full feature support with cycles and workflows",
 		},
 		singleIssueId: TEAM_KEY_ID,
-		capabilities: {
+		capabilitiesOf: () => ({
 			cycles: true,
 			parents: true,
 			creatorFilter: true,
@@ -110,7 +126,13 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 			appActor: true,
 			localBoard: false,
 			handsOutUnassigned: false,
-		},
+			claims: true,
+			reviews: true,
+			cancels: true,
+			priorities: true,
+			multiAssignee: false,
+			linearConfig: true,
+		}),
 		createAdapter: () => new LinearAdapter(),
 		loadInit: async () => (await import("../init/linear-init.js")).initLinear,
 		loadSync: async () => (await import("../sync/linear.js")).syncLinear,
@@ -124,7 +146,7 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 			description: "Board-based task management with lists as statuses",
 		},
 		singleIssueId: TRELLO_CARD_ID,
-		capabilities: {
+		capabilitiesOf: () => ({
 			cycles: false,
 			parents: false,
 			creatorFilter: false,
@@ -134,7 +156,13 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 			appActor: false,
 			localBoard: false,
 			handsOutUnassigned: false,
-		},
+			claims: true,
+			reviews: true,
+			cancels: true,
+			priorities: true,
+			multiAssignee: false,
+			linearConfig: false,
+		}),
 		createAdapter: trelloAdapter,
 		loadInit: async () => (await import("../init/trello-init.js")).initTrello,
 		loadSync: async () => (await import("../sync/trello.js")).syncTrello,
@@ -149,7 +177,7 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 				"Issues kept as TOON files in .ttt/local; move them to Linear later with 'ttt migrate'",
 		},
 		singleIssueId: TEAM_KEY_ID,
-		capabilities: {
+		capabilitiesOf: () => ({
 			cycles: true,
 			parents: true,
 			creatorFilter: true,
@@ -159,7 +187,13 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 			appActor: false,
 			localBoard: true,
 			handsOutUnassigned: true,
-		},
+			claims: true,
+			reviews: true,
+			cancels: true,
+			priorities: true,
+			multiAssignee: false,
+			linearConfig: false,
+		}),
 		createAdapter: (config) => new LocalAdapter(config),
 		loadInit: async () => (await import("../init/local-init.js")).initLocal,
 		// The board under .ttt/local is the source itself; commands write it
@@ -195,5 +229,5 @@ export function sourceOf(config: Config): SourceEntry {
 }
 
 export function sourceCapabilities(config: Config): SourceCapabilities {
-	return sourceOf(config).capabilities;
+	return sourceOf(config).capabilitiesOf(config);
 }

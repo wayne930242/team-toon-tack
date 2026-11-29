@@ -15,6 +15,7 @@ import {
 	makeLinearWorkspace,
 	runCli,
 } from "./test-support/linear-workspace.js";
+import { makeTrelloWorkspace } from "./test-support/trello-workspace.js";
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url));
 const EXEMPT = ["lib/adapters/", "lib/init/", "lib/migrate/", "test-support/"];
@@ -59,7 +60,9 @@ test("the registry entry is each source's one wiring: adapter, init flow, sync, 
 		expect(typeof entry.loadInit).toBe("function");
 		expect(typeof entry.ownerIdentity).toBe("function");
 		// Only a source that is its own board has nothing to sync
-		expect(entry.loadSync === null).toBe(entry.capabilities.localBoard);
+		expect(entry.loadSync === null).toBe(
+			entry.capabilitiesOf({ teams: {}, users: {} }).localBoard,
+		);
 	}
 	const wiredFrom = ["sync.ts", "init.ts", "lib/adapters/factory.ts"].flatMap(
 		(file) =>
@@ -151,6 +154,18 @@ test("init refuses an unknown --source instead of setting up Linear", async () =
 		const run = await runCli(ws, "init.ts", [...flag, "-y", "--force"]);
 		expect(run.exitCode).toBe(1);
 		expect(run.stderr).toMatch(/Unknown source type "github"/);
+		expect(run.requests).toEqual([]);
+	}
+});
+
+test("ttt config teams, filters, and status refuse on a source without Linear's config, before any request", async () => {
+	const ws = makeTrelloWorkspace({ TodoCard: { list: "list-todo" } });
+	for (const sub of ["teams", "filters", "status"]) {
+		const run = await runCli(ws, "config.ts", [sub]);
+		expect({ sub, exitCode: run.exitCode }).toEqual({ sub, exitCode: 1 });
+		expect(run.stderr).toContain(
+			`'ttt config ${sub}' configures Linear teams and workflow states; Trello has none.`,
+		);
 		expect(run.requests).toEqual([]);
 	}
 });
