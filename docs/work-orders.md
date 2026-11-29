@@ -91,7 +91,7 @@ Run `close --merged <sha>` after the train has merged; `--dry-run` previews with
 Each in-review ticket uses the same completion handler as `ttt done`, so the configured `completion_mode` and parent-issue updates apply.
 Each completed ticket gets one comment with its MR, the merge commit, the version when supplied, and the order ID.
 Dropped and returned tickets are untouched.
-With `status_source: local`, close completes the tickets at the source too.
+With `status_source: local`, close completes the tickets at the source too. A ticket still in Todo or In Progress at the source closes when the source shows what `cycle.toon` last saw, since the review was never pushed; one the source moved back since, for example after `sync --update` pushed its review, is refused as in remote mode.
 One close of an order runs at a time: a second run waits for the first, up to five minutes, then skips the tickets it finished.
 
 A ticket canceled at the source or moved out of review since the seal prevents closing until it is dropped or sent back to review.

@@ -20,7 +20,7 @@ import {
 	updateOrder,
 	withCloseLock,
 } from "../lib/order/store.js";
-import { loadConfig, loadLocalConfig } from "../utils.js";
+import { loadConfig, loadCycleData, loadLocalConfig } from "../utils.js";
 import { type ParsedArgs, parseFlags, requireId } from "./args.js";
 import { printCloseSummary, printResults } from "./print.js";
 
@@ -84,6 +84,9 @@ async function closeOrder(
 		? await connectRemote(config, localConfig)
 		: null;
 	const updates = new Map<string, string | null>();
+	const cached = localMode
+		? new Map((await loadCycleData())?.tasks.map((t) => [t.id, t.status]))
+		: undefined;
 
 	for (const ticket of order.tickets) {
 		if (hasLeft(ticket) || ticket.state === "done") continue;
@@ -103,6 +106,7 @@ async function closeOrder(
 			remote,
 			dryRun,
 			localMode,
+			seenStatus: (ticketId) => cached?.get(ticketId),
 		});
 		results.push(result);
 

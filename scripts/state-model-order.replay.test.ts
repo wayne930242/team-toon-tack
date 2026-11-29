@@ -5,7 +5,7 @@
  */
 import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { decode } from "@toon-format/toon";
 import type { WorkOrder } from "./lib/order/types.js";
@@ -228,6 +228,26 @@ test("OrderClose#1 DoneInOrderIsDoneAtSource: close in local mode, then sync --u
 		[readRemote(ws)["MP-1"].status, readRemote(ws)["MP-2"].status],
 		["Done", "Done"],
 	);
+});
+
+test("OrderClose local mode: a ticket the source sent back after its review was pushed is not closed (A-F008)", async () => {
+	const ws = await sealedWithTwo({ status_source: "local" });
+	// The review goes up with sync --update; then MP-1 is sent back to work
+	const up = await runCli(ws, "sync.ts", ["--update"]);
+	assert.equal(up.exitCode, 0, up.stderr);
+	assert.equal(readRemote(ws)["MP-1"].status, "In Review");
+	const remote = JSON.parse(readFileSync(ws.statePath, "utf8"));
+	remote.issues["MP-1"].state = "s-progress";
+	writeFileSync(ws.statePath, JSON.stringify(remote));
+
+	const c = await order(ws, ["close", ORDER, "--merged", "bbbbbbb"]);
+	assert.equal(c.exitCode, 1, c.stdout);
+	assert.match(c.stdout + c.stderr, /MP-1.*In Progress at the source/);
+	assert.deepEqual(
+		[readRemote(ws)["MP-1"].status, readRemote(ws)["MP-2"].status],
+		["In Progress", "Done"],
+	);
+	assert.notEqual(readOrder(ws).stage, "closed");
 });
 
 test(
