@@ -171,8 +171,7 @@ test("control: one ttt done -m leaves one completion comment", async () => {
 	assert.equal(readRemote(ws)["MP-1"].comments.length, 1);
 });
 
-// Red until B6.
-test.skip(
+test(
 	"TicketStatus#8 OneCompletionComment: done rerun after another actor moved the ticket comments again",
 	{ timeout: 20000 },
 	async () => {

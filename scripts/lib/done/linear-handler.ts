@@ -3,12 +3,9 @@
  */
 
 import type { CompletionMode } from "../../utils.js";
-import { buildCompletionComment } from "../git.js";
-import {
-	addComment,
-	getStatusTransitions,
-	updateIssueStatus,
-} from "../linear.js";
+import { createAdapter } from "../adapters/index.js";
+import { getStatusTransitions, updateIssueStatus } from "../linear.js";
+import { commentMissing, postCompletionComment } from "./comment.js";
 import { updateParentStatus, updateParentToTesting } from "./parent-issue.js";
 import type { CompletionContext, CompletionResult } from "./types.js";
 
@@ -316,11 +313,20 @@ export async function handleLinearCompletion(
 
 	// Add comment with commit info (only if promptMessage provided)
 	if (result.success && commit && promptMessage) {
-		const commentBody = buildCompletionComment(commit, promptMessage);
-		const commentSuccess = await addComment(task.linearId, commentBody);
-		if (commentSuccess) {
-			console.log(`Linear: 已新增 commit 留言`);
+		const comment = await postCompletionComment(
+			createAdapter(context.config),
+			task,
+			commit,
+			promptMessage,
+		);
+		if (!comment.ok) {
+			return commentMissing(task, result.status ?? task.status, comment.reason);
 		}
+		console.log(
+			comment.posted
+				? "Linear: 已新增 commit 留言"
+				: "Linear: commit 留言已存在",
+		);
 	}
 
 	return result;

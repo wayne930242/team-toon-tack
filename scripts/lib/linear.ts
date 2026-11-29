@@ -107,20 +107,6 @@ export async function updateIssueStatus(
 	}
 }
 
-export async function addComment(
-	issueId: string,
-	body: string,
-): Promise<boolean> {
-	try {
-		const client = getLinearClient();
-		await client.createComment({ issueId, body });
-		return true;
-	} catch (e) {
-		console.error("Failed to add comment:", e);
-		return false;
-	}
-}
-
 export function mapLocalStatusToLinear(
 	localStatus:
 		| "pending"

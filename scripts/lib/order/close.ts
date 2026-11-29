@@ -9,6 +9,7 @@
  */
 
 import { type Config, getSourceType, type LocalConfig } from "../../utils.js";
+import { hasMarker } from "../done/comment.js";
 import { handleCompletion } from "../done/index.js";
 import { getStatusTransitions } from "../linear.js";
 import { applyLocalStatus } from "../local-status.js";
@@ -88,10 +89,7 @@ export async function closeTicket(
 				`is ${issue.status} at the source, no longer in review; send it back with 'ttt order review' if it is not merged yet, or leave it out with 'ttt order drop ${order.id} ${id} --reason ...'`,
 			);
 		}
-		const commented =
-			issue.comments?.some((c) =>
-				c.body.includes(orderCommentMarker(order.id)),
-			) ?? false;
+		const commented = hasMarker(issue.comments, orderCommentMarker(order.id));
 
 		if (dryRun) {
 			const steps = [

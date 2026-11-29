@@ -6,8 +6,9 @@
 
 import { getSourceName } from "../../utils.js";
 import { createAdapter } from "../adapters/index.js";
-import { buildCompletionComment } from "../git.js";
+
 import { getStatusTransitions } from "../linear.js";
+import { commentMissing, postCompletionComment } from "./comment.js";
 import type { CompletionContext, CompletionResult } from "./types.js";
 
 export async function handleAdapterCompletion(
@@ -52,11 +53,20 @@ export async function handleAdapterCompletion(
 
 		// Add comment with commit info (only if promptMessage provided)
 		if (commit && promptMessage) {
-			const commentBody = buildCompletionComment(commit, promptMessage);
-			const commentResult = await adapter.addComment(sourceId, commentBody);
-			if (commentResult.success) {
-				console.log(`${sourceName}: 已新增 commit 留言`);
+			const comment = await postCompletionComment(
+				adapter,
+				task,
+				commit,
+				promptMessage,
+			);
+			if (!comment.ok) {
+				return commentMissing(task, transitions.done, comment.reason);
 			}
+			console.log(
+				comment.posted
+					? `${sourceName}: 已新增 commit 留言`
+					: `${sourceName}: commit 留言已存在`,
+			);
 		}
 
 		return { success: true, status: transitions.done };

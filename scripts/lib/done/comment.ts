@@ -1,0 +1,75 @@
+/**
+ * The completion comment of `ttt done -m`, posted once: a rerun after a
+ * failure finds the comment by its marker and does not post it again.
+ * `ttt order close` finds its own comment the same way (hasMarker).
+ */
+import type { Task } from "../../utils.js";
+import type { SourceComment, TaskSourceAdapter } from "../adapters/index.js";
+import {
+	buildCompletionComment,
+	type CommitInfo,
+	formatCommitLink,
+} from "../git.js";
+
+/** The line that identifies the completion comment for `commit`. */
+export function completionCommentMarker(commit: CommitInfo): string {
+	return `**Commit:** ${formatCommitLink(commit)}`;
+}
+
+export function hasMarker(
+	comments: SourceComment[] | undefined,
+	marker: string,
+): boolean {
+	return comments?.some((c) => c.body.includes(marker)) ?? false;
+}
+
+export type CommentOutcome =
+	| { ok: true; posted: boolean }
+	| { ok: false; reason: string };
+
+/**
+ * Post the completion comment unless the ticket already carries it.
+ * Reports why the comment is missing when it could not be checked or
+ * posted.
+ */
+export async function postCompletionComment(
+	adapter: TaskSourceAdapter,
+	task: Pick<Task, "id" | "sourceId" | "linearId">,
+	commit: CommitInfo,
+	promptMessage: string,
+): Promise<CommentOutcome> {
+	const sourceId = task.sourceId ?? task.linearId;
+	const marker = completionCommentMarker(commit);
+	try {
+		const issue = await adapter.searchIssue(task.id);
+		if (!issue) {
+			return { ok: false, reason: "cannot read the ticket's comments" };
+		}
+		if (hasMarker(issue.comments, marker)) return { ok: true, posted: false };
+		const result = await adapter.addComment(
+			sourceId,
+			buildCompletionComment(commit, promptMessage),
+		);
+		return result.success
+			? { ok: true, posted: true }
+			: { ok: false, reason: result.error ?? "the source refused it" };
+	} catch (error) {
+		return {
+			ok: false,
+			reason: error instanceof Error ? error.message : String(error),
+		};
+	}
+}
+
+/** The failure `ttt done` reports when the status moved but the comment did not land. */
+export function commentMissing(
+	task: Pick<Task, "id">,
+	status: string,
+	reason: string,
+): { success: false; status: string; message: string } {
+	return {
+		success: false,
+		status,
+		message: `${task.id} is ${status}, but the completion comment is missing (${reason}). Rerun 'ttt done ${task.id} -m ...' to post it; it is not posted twice.`,
+	};
+}

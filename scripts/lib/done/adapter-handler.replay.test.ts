@@ -14,6 +14,8 @@ mock.module("../adapters/index.js", () => ({
 		],
 		updateIssueStatus: async () => ({ success: true }),
 		addComment: async () => commentResult,
+		// The comment check (B6) reads the card's comments first
+		searchIssue: async () => ({ id: "MP-1", sourceId: "card-1", comments: [] }),
 	}),
 }));
 const { handleAdapterCompletion } = await import("./adapter-handler.js");
@@ -56,8 +58,7 @@ test("control: done status and comment land, done succeeds", async () => {
 	assert.equal(result.success, true);
 });
 
-// Red until B6.
-test.skip("TicketStatus#2 DoneExitMeansEvidence: a failed commit comment does not report a clean success", async () => {
+test("TicketStatus#2 DoneExitMeansEvidence: a failed commit comment does not report a clean success", async () => {
 	commentResult = { success: false, error: "board busy" };
 	const result = await handleAdapterCompletion(context());
 	// Rule (proposed): when ttt done -m succeeds, the source holds the completion comment
