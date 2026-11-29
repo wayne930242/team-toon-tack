@@ -20,6 +20,7 @@ import {
 	type Task,
 	withRetry,
 } from "../../utils.js";
+import { isLinearAbsent } from "../adapters/linear-adapter.js";
 import {
 	clearAllOutput,
 	clearIssueImages,
@@ -208,7 +209,7 @@ async function openLocalWork(
 			nodes.push({ id: issue.id, identifier: issue.identifier });
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
-			if (/not found/i.test(message)) continue;
+			if (isLinearAbsent(error)) continue;
 			console.warn(
 				`\nWarning: could not read ${task.id} (${message}); kept as it was.`,
 			);

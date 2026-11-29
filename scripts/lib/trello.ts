@@ -98,6 +98,34 @@ export interface TrelloAttachment {
 // Trello Client
 // ============================================
 
+/** A Trello API answer other than 2xx; `status` tells absent from failed. */
+export class TrelloApiError extends Error {
+	constructor(
+		readonly status: number,
+		readonly body: string,
+	) {
+		super(`Trello API error (${status}): ${body}`);
+		this.name = "TrelloApiError";
+	}
+}
+
+/** Trello says the card or board does not exist (or the id is not one). */
+export function isTrelloAbsent(error: unknown): boolean {
+	return (
+		error instanceof TrelloApiError &&
+		(error.status === 404 ||
+			(error.status === 400 && /invalid id/i.test(error.body)))
+	);
+}
+
+/** Trello refused the key or token. */
+export function isTrelloRefused(error: unknown): boolean {
+	return (
+		error instanceof TrelloApiError &&
+		(error.status === 401 || error.status === 403)
+	);
+}
+
 export class TrelloClient {
 	private apiKey: string;
 	private token: string;
@@ -138,7 +166,7 @@ export class TrelloClient {
 
 		if (!response.ok) {
 			const errorText = await response.text();
-			throw new Error(`Trello API error (${response.status}): ${errorText}`);
+			throw new TrelloApiError(response.status, errorText);
 		}
 
 		return response.json() as Promise<T>;
@@ -151,8 +179,10 @@ export class TrelloClient {
 		try {
 			await this.request<TrelloMember>("GET", "/members/me");
 			return true;
-		} catch {
-			return false;
+		} catch (error) {
+			// Refused is false; a failure to ask (429, 5xx, network) is thrown
+			if (isTrelloRefused(error)) return false;
+			throw error;
 		}
 	}
 

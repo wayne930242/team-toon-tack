@@ -3,7 +3,12 @@
  * Wraps the @linear/sdk to implement TaskSourceAdapter interface
  */
 
-import { IssueRelationType, type LinearClient } from "@linear/sdk";
+import {
+	AuthenticationLinearError,
+	ForbiddenLinearError,
+	IssueRelationType,
+	type LinearClient,
+} from "@linear/sdk";
 import { fetchIssuesPaged, MAX_FETCHED_ISSUES } from "../linear.js";
 import { createLinearClient } from "../linear-auth.js";
 import type {
@@ -23,6 +28,11 @@ import type {
 	UpdateIssueFields,
 } from "./types.js";
 
+/** Linear says the entity does not exist ("Entity not found: Issue"). */
+export function isLinearAbsent(error: unknown): boolean {
+	return error instanceof Error && /Entity not found/i.test(error.message);
+}
+
 export class LinearAdapter implements TaskSourceAdapter {
 	readonly type = "linear" as const;
 	readonly supportsEstimate = true;
@@ -38,8 +48,10 @@ export class LinearAdapter implements TaskSourceAdapter {
 		try {
 			await this.client.viewer;
 			return true;
-		} catch {
-			return false;
+		} catch (error) {
+			// Refused is false; a failure to ask (429, 5xx, network) is thrown
+			if (error instanceof AuthenticationLinearError) return false;
+			throw error;
 		}
 	}
 
@@ -246,8 +258,10 @@ export class LinearAdapter implements TaskSourceAdapter {
 				attachments: attachments.length > 0 ? attachments : undefined,
 				comments: comments.length > 0 ? comments : undefined,
 			};
-		} catch {
-			return null;
+		} catch (error) {
+			// Absent is null; a lookup that failed (auth, 429, 5xx) throws
+			if (isLinearAbsent(error)) return null;
+			throw error;
 		}
 	}
 
@@ -259,8 +273,15 @@ export class LinearAdapter implements TaskSourceAdapter {
 			);
 
 			if (matchingIssue) return this.getIssue(matchingIssue.id);
-		} catch {
-			// Fall through to the direct lookup
+		} catch (error) {
+			if (
+				error instanceof AuthenticationLinearError ||
+				error instanceof ForbiddenLinearError
+			) {
+				throw error;
+			}
+			// Search can fail on its own (an unindexed or odd query): the
+			// direct lookup below decides
 		}
 		// Full-text search misses tickets it has not indexed yet, or ranks them
 		// out of its first page; Linear also resolves an identifier directly.

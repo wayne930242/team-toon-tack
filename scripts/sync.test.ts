@@ -258,3 +258,16 @@ test("sync (Trello): a card in progress here that moved to review stays", async 
 		ReviewCa: "in-review",
 	});
 });
+
+test("show --remote (Trello): a failed card lookup is reported as a failure, not as absent", async () => {
+	const ws = makeTrelloWorkspace(CARDS);
+	const failed = await runCli(ws, "show.ts", ["WorkCard", "--remote"], {
+		MOCK_TRELLO_FAIL_GET: "WorkCard",
+	});
+	assert.equal(failed.exitCode, 1);
+	assert.match(failed.stderr, /Trello API error \(500\)/);
+	assert.doesNotMatch(failed.stderr, /not found/);
+	const absent = await runCli(ws, "show.ts", ["NoSuchCa", "--remote"]);
+	assert.equal(absent.exitCode, 1);
+	assert.match(absent.stderr, /not found/);
+});

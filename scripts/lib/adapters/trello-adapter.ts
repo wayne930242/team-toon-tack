@@ -3,7 +3,7 @@
  * Wraps the TrelloClient to implement TaskSourceAdapter interface
  */
 
-import { TrelloClient } from "../trello.js";
+import { isTrelloAbsent, TrelloClient } from "../trello.js";
 import {
 	type CreateIssueOptions,
 	detectPriorityFromLabels,
@@ -273,40 +273,23 @@ export class TrelloAdapter implements TaskSourceAdapter {
 				comments: sourceComments.length > 0 ? sourceComments : undefined,
 			};
 		} catch (error) {
-			console.warn(
-				`[trello] getIssue(${issueId}) failed:`,
-				error instanceof Error ? error.message : error,
-			);
-			return null;
+			// Absent is null; a lookup that failed (auth, 429, 5xx) throws
+			if (isTrelloAbsent(error)) return null;
+			throw error;
 		}
 	}
 
 	async searchIssue(identifier: string): Promise<SourceIssue | null> {
-		try {
-			// Try to get card directly by shortLink or id
-			const card = await this.client.getCard(identifier);
-			if (card) {
-				return this.getIssue(card.id);
-			}
-		} catch {
-			// Card not found by direct ID, try search
-		}
-
-		try {
-			const result = await this.client.searchCards(identifier, {
-				partial: true,
-			});
-			const matchingCard = result.cards.find(
-				(c) => c.shortLink === identifier || c.id === identifier,
-			);
-			if (matchingCard) {
-				return this.getIssue(matchingCard.id);
-			}
-		} catch {
-			// Search failed
-		}
-
-		return null;
+		// The card by shortLink or id first, then a search
+		const direct = await this.getIssue(identifier);
+		if (direct) return direct;
+		const result = await this.client.searchCards(identifier, {
+			partial: true,
+		});
+		const matchingCard = result.cards.find(
+			(c) => c.shortLink === identifier || c.id === identifier,
+		);
+		return matchingCard ? this.getIssue(matchingCard.id) : null;
 	}
 
 	async updateIssueStatus(

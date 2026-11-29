@@ -124,6 +124,8 @@ export async function syncTrello(
 	console.log(`Fetching cards (${statusDesc})${assigneeDesc}${labelDesc}...`);
 
 	let issues: Awaited<ReturnType<typeof adapter.getIssues>>;
+	// Local work the lookup could not read: kept as it was
+	const keptAsIs: Task[] = [];
 	if (singleIssueId) {
 		// Sync single issue
 		console.log(`Fetching card ${singleIssueId}...`);
@@ -143,8 +145,16 @@ export async function syncTrello(
 		const have = new Set(issues.map((i) => i.id));
 		for (const task of existingData?.tasks ?? []) {
 			if (have.has(task.id) || !isLocalWork(task)) continue;
-			const card = await adapter.getIssue(task.sourceId ?? task.linearId);
-			if (card && card.status !== statusTransitions.done) issues.push(card);
+			try {
+				const card = await adapter.getIssue(task.sourceId ?? task.linearId);
+				if (card && card.status !== statusTransitions.done) issues.push(card);
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				console.warn(
+					`\nWarning: could not read ${task.id} (${message}); kept as it was.`,
+				);
+				keptAsIs.push(task);
+			}
 		}
 	}
 
@@ -262,6 +272,7 @@ export async function syncTrello(
 
 	// Trello has no cycle: the board stands in for it
 	const boardName = config.teams[localConfig.team]?.name ?? "Board";
+	tasks.push(...keptAsIs);
 	await saveSynced({ cycleId: teamId, cycleName: boardName }, tasks, {
 		singleIssueId,
 		priorityOrder: config.priority_order,
