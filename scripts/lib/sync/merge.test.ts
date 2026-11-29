@@ -231,3 +231,24 @@ test("mergeSync: a review this sync pushed is on record though its re-read faile
 	assert.equal(changed?.localStatus, "in-progress");
 	assert.equal(changed && "reviewPushedAt" in changed, false);
 });
+
+test("mergeSync: a single-ticket sync lists the tickets it kept, then the synced one, before a stable sort by priority (F010)", () => {
+	const tasks = ["MP-1", "MP-2", "MP-3"].map((id) =>
+		task({ id, linearId: `uuid-${id}` }),
+	);
+	const synced = mergeSync({
+		base: cycle(tasks),
+		local: cycle(tasks),
+		reads: [
+			{ task: task({ id: "MP-2", linearId: "uuid-MP-2" }), closed: false },
+		],
+		singleIssueId: "MP-2",
+		ctx: ctx("remote"),
+	});
+	// As before the sync-merge design (dfcd627): equal priorities keep the
+	// others' order, and the synced ticket follows them
+	assert.deepEqual(
+		synced.map((t) => t.id),
+		["MP-1", "MP-3", "MP-2"],
+	);
+});

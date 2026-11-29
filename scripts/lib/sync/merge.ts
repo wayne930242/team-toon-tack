@@ -216,16 +216,20 @@ export interface MergeSyncInput {
  * The tickets cycle.toon holds after a sync. A full sync keeps the tickets
  * it read, and of the others those another command added or changed, in
  * any field, after the sync read cycle.toon (its filter ran before that
- * change, so it says nothing about them). A single-ticket sync replaces that one ticket and
- * keeps the others; the ticket is matched by the id the source returned,
- * not the one typed, so a Trello card synced by its full id replaces the
- * copy cached under its shortLink.
+ * change, so it says nothing about them). A single-ticket sync replaces
+ * that one ticket and keeps the others; the ticket is matched by the id
+ * the source returned, not the one typed, so a Trello card synced by its
+ * full id replaces the copy cached under its shortLink. The tickets are
+ * sorted by priority, stably: a full sync lists the read ones first, a
+ * single-ticket sync the ones it kept, so tickets of one priority keep
+ * their order (F010).
  */
 export function mergeSync(input: MergeSyncInput): Task[] {
 	const base = new Map(input.base?.tasks.map((t) => [t.id, t]));
 	const local = new Map(input.local?.tasks.map((t) => [t.id, t]));
 	const reviewed = new Set(input.pushed?.reviewed);
-	const tasks: Task[] = [];
+	const synced: Task[] = [];
+	const kept: Task[] = [];
 	const read = new Set<string>();
 	for (const r of input.reads) {
 		const id = r.task.id;
@@ -242,26 +246,29 @@ export function mergeSync(input: MergeSyncInput): Task[] {
 			input.ctx,
 			reviewed.has(id) ? input.pushed?.at : undefined,
 		);
-		if (merged) tasks.push(merged);
+		if (merged) synced.push(merged);
 	}
 	for (const copy of input.local?.tasks ?? []) {
 		if (read.has(copy.id)) continue;
 		const started = base.get(copy.id);
-		const kept = input.singleIssueId
+		const keep = input.singleIssueId
 			? copy.id !== input.singleIssueId
 			: // Added or changed after the sync's filter ran, in any field
 				input.keepAsIs?.has(copy.id) || !started || !sameStored(copy, started);
-		if (!kept) continue;
+		if (!keep) continue;
 		// A review this sync pushed is on record though the sync could not
 		// read the ticket again, unless its local status changed meanwhile
 		// (F009)
 		const at = input.pushed?.at;
-		tasks.push(
+		kept.push(
 			at && reviewed.has(copy.id) && unitKept(copy, started)
 				? { ...copy, reviewPushedAt: at }
 				: copy,
 		);
 	}
+	const tasks = input.singleIssueId
+		? [...kept, ...synced]
+		: [...synced, ...kept];
 	return sortByPriority(tasks, input.priorityOrder);
 }
 
