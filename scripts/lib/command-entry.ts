@@ -44,6 +44,38 @@ export function takesLease(command: string, args: readonly string[]): boolean {
 	}
 }
 
+/** Subcommands a lease may name; any other argument stays out of it. */
+const SUBCOMMANDS: Readonly<Record<string, readonly string[]>> = {
+	order: [
+		"open",
+		"set",
+		"review",
+		"train",
+		"seal",
+		"drop",
+		"rework",
+		"return",
+		"carry",
+		"export",
+		"import",
+		"reclaim",
+		"close",
+	],
+	config: ["status", "filters", "teams"],
+};
+
+/**
+ * What a lease records of the command: its name, and its subcommand when
+ * it is a known one. Never an argument's value, which may be a key
+ * (`init --api-key=...`) a migrate refusal would print (R9C-F002).
+ */
+export function leaseName(command: string, args: readonly string[]): string {
+	const sub = args[0];
+	return sub !== undefined && SUBCOMMANDS[command]?.includes(sub)
+		? `${command} ${sub}`
+		: command;
+}
+
 /**
  * Pass the entry for `command` in the `.ttt` at `baseDir`: take its lease,
  * released when the process exits, then refuse while a migration's marker
@@ -55,7 +87,7 @@ export function enterCommand(
 	args: readonly string[],
 ): void {
 	if (baseDir === null || !takesLease(command, args)) return;
-	const lease = takeLease(baseDir, args[0] ? `${command} ${args[0]}` : command);
+	const lease = takeLease(baseDir, leaseName(command, args));
 	if (!lease) return;
 	process.on("exit", () => releaseLease(lease));
 	const marker = markerPath(baseDir);

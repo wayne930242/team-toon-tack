@@ -5,6 +5,8 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
+	readFileSync,
+	statSync,
 	writeFileSync,
 } from "node:fs";
 import { hostname, tmpdir } from "node:os";
@@ -56,7 +58,40 @@ describe("enterCommand", () => {
 			MigrationInProgressError,
 		);
 		// The lease stays until the process exits: a migrate meanwhile sees it
-		expect(liveLeases(dir).map((l) => l.command)).toEqual(["claim MP-1"]);
+		expect(liveLeases(dir).map((l) => l.command)).toEqual(["claim"]);
+	});
+
+	test("a lease names the command and a known subcommand, never an argument, and is private (R9C-F002)", () => {
+		const dir = tttDir();
+		enterCommand(dir, "init", ["--api-key=lin_api_SECRET", "--force"]);
+		enterCommand(dir, "claim", ["MP-1"]);
+		enterCommand(dir, "order", [
+			"close",
+			"app/2026-11-12-a",
+			"--merged",
+			"abc1234",
+		]);
+		enterCommand(dir, "config", ["teams"]);
+		const files = readdirSync(leasesDir(dir)).map((name) =>
+			path.join(leasesDir(dir), name),
+		);
+		const text = files.map((file) => readFileSync(file, "utf8")).join("\n");
+		for (const value of [
+			"lin_api_SECRET",
+			"MP-1",
+			"app/2026-11-12-a",
+			"abc1234",
+		]) {
+			expect(text).not.toContain(value);
+		}
+		expect(
+			liveLeases(dir)
+				.map((l) => l.command)
+				.sort(),
+		).toEqual(["claim", "config teams", "init", "order close"]);
+		for (const file of files) {
+			expect((statSync(file).mode & 0o777).toString(8)).toBe("600");
+		}
 	});
 
 	test("a reading command takes no lease and passes the marker", () => {

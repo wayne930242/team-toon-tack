@@ -59,9 +59,10 @@ export function takeLease(
 		command,
 		started_at: new Date().toISOString(),
 	};
-	// Whole or not at all: a reader never sees half a lease
+	// Whole or not at all: a reader never sees half a lease. Private
+	// (0600), as config.toon is
 	const temp = `${file}.tmp`;
-	writeFileSync(temp, encode(lease), "utf8");
+	writeFileSync(temp, encode(lease), { encoding: "utf8", mode: 0o600 });
 	renameSync(temp, file);
 	return file;
 }
