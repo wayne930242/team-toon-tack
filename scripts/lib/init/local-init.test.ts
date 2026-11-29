@@ -15,6 +15,7 @@ describe("local init", () => {
 			"trello",
 			"local",
 			"github",
+			"gitlab",
 		]);
 	});
 
