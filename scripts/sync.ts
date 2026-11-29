@@ -1,29 +1,5 @@
 import { sourceOf } from "./lib/adapters/registry.js";
-import { type SyncOptions, syncLinear } from "./lib/sync/linear.js";
-import { syncTrello } from "./lib/sync/trello.js";
-import {
-	type Config,
-	getPaths,
-	type LocalConfig,
-	loadConfig,
-	loadLocalConfig,
-	type TaskSourceType,
-} from "./utils.js";
-
-/** How each source syncs; the local board is its own source and has none. */
-const SYNCERS: Record<
-	TaskSourceType,
-	| ((
-			config: Config,
-			localConfig: LocalConfig,
-			options: SyncOptions,
-	  ) => Promise<void>)
-	| null
-> = {
-	linear: syncLinear,
-	trello: syncTrello,
-	local: null,
-};
+import { getPaths, loadConfig, loadLocalConfig } from "./utils.js";
 
 async function sync() {
 	const args = process.argv.slice(2);
@@ -83,8 +59,9 @@ Examples:
 		(arg) => !arg.startsWith("-") && source.singleIssueId.test(arg),
 	);
 
-	const syncer = SYNCERS[source.type];
-	if (!syncer) {
+	// How the source syncs (the registry's wiring); the local board is its
+	// own source and has none
+	if (!source.loadSync) {
 		// The board under .ttt/local is the source itself; commands write it
 		// and cycle.toon together, so there is no remote to pull from
 		console.log(
@@ -92,6 +69,7 @@ Examples:
 		);
 		return;
 	}
+	const syncer = await source.loadSync();
 	await syncer(config, localConfig, {
 		shouldUpdate,
 		syncAll,

@@ -5,16 +5,14 @@
  */
 
 import { confirm } from "@inquirer/prompts";
+import { SOURCES } from "./lib/adapters/registry.js";
 import {
 	type InitPaths,
-	initLinear,
-	initLocal,
-	initTrello,
 	parseArgs,
 	printHelp,
 	selectTaskSource,
 } from "./lib/init/index.js";
-import { fileExists, getPaths, type TaskSourceType } from "./utils.js";
+import { fileExists, getPaths } from "./utils.js";
 
 async function init() {
 	const args = process.argv.slice(2);
@@ -69,13 +67,9 @@ async function init() {
 	// Select task source
 	const source = await selectTaskSource(options);
 
-	// Each source has its own init flow
-	const flows: Record<TaskSourceType, typeof initLinear> = {
-		linear: initLinear,
-		trello: initTrello,
-		local: initLocal,
-	};
-	await flows[source](options, initPaths);
+	// Each source has its own init flow (the registry's wiring)
+	const flow = await SOURCES[source].loadInit();
+	await flow(options, initPaths);
 }
 
 init().catch((error) => {

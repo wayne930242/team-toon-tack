@@ -1,10 +1,22 @@
 /**
  * The task sources ttt knows, by `source.type` in config.toon: each one's
- * name, the shape of its ticket ids, and what it can do. A command asks the
- * registry what the source can do instead of comparing its name, so a new
- * source is one entry here and one adapter.
+ * name, the shape of its ticket ids, what it can do, and its wiring: the
+ * adapter, the init flow, the sync, and the identity owners are matched
+ * by. A command asks the registry instead of comparing the source's name,
+ * so a new source is one entry here and one adapter.
  */
-import type { Config, TaskSourceType } from "../../utils.js";
+import type {
+	Config,
+	LocalConfig,
+	TaskSourceType,
+	UserConfig,
+} from "../../utils.js";
+import type { InitOptions, InitPaths } from "../init/types.js";
+import type { SyncOptions } from "../sync/linear.js";
+import { LinearAdapter } from "./linear-adapter.js";
+import { LocalAdapter } from "./local-adapter.js";
+import { TrelloAdapter } from "./trello-adapter.js";
+import type { TaskSourceAdapter } from "./types.js";
 
 export interface SourceCapabilities {
 	/** Tickets live in dated cycles */
@@ -27,6 +39,19 @@ export interface SourceCapabilities {
 	handsOutUnassigned: boolean;
 }
 
+/** `ttt init --source <type>` for one source. */
+export type InitFlow = (
+	options: InitOptions,
+	paths: InitPaths,
+) => Promise<void>;
+
+/** `ttt sync` for one source. */
+export type Syncer = (
+	config: Config,
+	localConfig: LocalConfig,
+	options: SyncOptions,
+) => Promise<void>;
+
 export interface SourceEntry {
 	type: TaskSourceType;
 	/** The source's name in messages ("Linear: MP-1 → Done") */
@@ -34,6 +59,35 @@ export interface SourceEntry {
 	/** A ticket id `ttt sync <id>` takes as a single ticket */
 	singleIssueId: RegExp;
 	capabilities: SourceCapabilities;
+	/** The adapter every command reaches the source through */
+	createAdapter: (config: Config) => TaskSourceAdapter;
+	/** The init flow, loaded when `ttt init` runs */
+	loadInit: () => Promise<InitFlow>;
+	/** The sync, loaded when `ttt sync` runs; null when there is nothing to pull */
+	loadSync: (() => Promise<Syncer>) | null;
+	/**
+	 * What a configured user is matched by as a ticket's assignee or
+	 * creator: the identity the source's owner filters take
+	 */
+	ownerIdentity: (user: UserConfig) => string | undefined;
+}
+
+/** Every source today matches owners by email. */
+const byEmail = (user: UserConfig): string | undefined =>
+	user.email || undefined;
+
+function trelloAdapter(config: Config): TaskSourceAdapter {
+	const apiKey = config.source?.trello?.apiKey || process.env.TRELLO_API_KEY;
+	const token = config.source?.trello?.token || process.env.TRELLO_TOKEN;
+
+	if (!apiKey || !token) {
+		console.error("Error: Trello credentials not configured.");
+		console.error("Set TRELLO_API_KEY and TRELLO_TOKEN environment variables,");
+		console.error("or run 'ttt init --source=trello' to configure.");
+		process.exit(1);
+	}
+
+	return new TrelloAdapter(apiKey, token);
 }
 
 const TEAM_KEY_ID = /^[A-Z]+-\d+$/i;
@@ -56,6 +110,10 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 			localBoard: false,
 			handsOutUnassigned: false,
 		},
+		createAdapter: () => new LinearAdapter(),
+		loadInit: async () => (await import("../init/linear-init.js")).initLinear,
+		loadSync: async () => (await import("../sync/linear.js")).syncLinear,
+		ownerIdentity: byEmail,
 	},
 	trello: {
 		type: "trello",
@@ -72,6 +130,10 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 			localBoard: false,
 			handsOutUnassigned: false,
 		},
+		createAdapter: trelloAdapter,
+		loadInit: async () => (await import("../init/trello-init.js")).initTrello,
+		loadSync: async () => (await import("../sync/trello.js")).syncTrello,
+		ownerIdentity: byEmail,
 	},
 	local: {
 		type: "local",
@@ -88,6 +150,12 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 			localBoard: true,
 			handsOutUnassigned: true,
 		},
+		createAdapter: (config) => new LocalAdapter(config),
+		loadInit: async () => (await import("../init/local-init.js")).initLocal,
+		// The board under .ttt/local is the source itself; commands write it
+		// and cycle.toon together, so there is no remote to pull from
+		loadSync: null,
+		ownerIdentity: byEmail,
 	},
 };
 

@@ -10,6 +10,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { decode, encode } from "@toon-format/toon";
+import { SOURCES } from "./lib/adapters/registry.js";
 import {
 	makeLinearWorkspace,
 	runCli,
@@ -46,6 +47,28 @@ function sourceNameChecks(dir: string): string[] {
 
 test("no command compares the source type outside the adapters and the registry", () => {
 	expect(sourceNameChecks(scriptsDir)).toEqual([]);
+});
+
+/** Modules that belong to one provider: only the registry wires them in. */
+const PROVIDER_MODULE =
+	/from "[^"]*(?:-adapter|-init|sync\/linear|sync\/trello)\.js"/;
+
+test("the registry entry is each source's one wiring: adapter, init flow, sync, owner identity", () => {
+	for (const entry of Object.values(SOURCES)) {
+		expect(typeof entry.createAdapter).toBe("function");
+		expect(typeof entry.loadInit).toBe("function");
+		expect(typeof entry.ownerIdentity).toBe("function");
+		// Only a source that is its own board has nothing to sync
+		expect(entry.loadSync === null).toBe(entry.capabilities.localBoard);
+	}
+	const wiredFrom = ["sync.ts", "init.ts", "lib/adapters/factory.ts"].flatMap(
+		(file) =>
+			readFileSync(path.join(scriptsDir, file), "utf8")
+				.split("\n")
+				.filter((line) => PROVIDER_MODULE.test(line))
+				.map((line) => `${file}: ${line.trim()}`),
+	);
+	expect(wiredFrom).toEqual([]);
 });
 
 test("an unknown source.type fails every command before it reaches Linear", async () => {

@@ -1,5 +1,9 @@
 import { checkbox } from "@inquirer/prompts";
-import { createAdapter, sourceCapabilities } from "./lib/adapters/index.js";
+import {
+	createAdapter,
+	sourceCapabilities,
+	sourceOf,
+} from "./lib/adapters/index.js";
 import { displayTaskFull, PRIORITY_LABELS } from "./lib/display.js";
 import { getStatusTransitions } from "./lib/linear.js";
 import { applyLocalStatus } from "./lib/local-status.js";
@@ -108,7 +112,10 @@ function getPendingTasks(
 		userKeys.length === 0
 			? appActorUserEmails(config).map((e) => e.toLowerCase())
 			: userKeys
-					.map((key) => config.users[key]?.email?.toLowerCase())
+					.map((key) => {
+						const user = config.users[key];
+						return user && sourceOf(config).ownerIdentity(user)?.toLowerCase();
+					})
 					.filter((email): email is string => !!email);
 
 	const byPriority = (tasks: Task[]) =>

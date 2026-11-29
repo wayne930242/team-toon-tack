@@ -363,6 +363,8 @@ export async function getUserEmails(): Promise<string[]> {
 		return appActorUserEmails(config); // No user filter = all users
 	}
 
+	// Each source matches a user by its owner identity (the registry's wiring)
+	const { ownerIdentity } = sourceOf(config);
 	const emails: string[] = [];
 	for (const key of userKeys) {
 		const user = config.users[key];
@@ -371,8 +373,9 @@ export async function getUserEmails(): Promise<string[]> {
 			console.error(`Available users: ${Object.keys(config.users).join(", ")}`);
 			process.exit(1);
 		}
-		if (user.email) {
-			emails.push(user.email);
+		const identity = ownerIdentity(user);
+		if (identity) {
+			emails.push(identity);
 		}
 	}
 	return emails;

@@ -3,10 +3,7 @@
  */
 
 import type { Config } from "../../utils.js";
-import { LinearAdapter } from "./linear-adapter.js";
-import { LocalAdapter } from "./local-adapter.js";
-import { isSourceType, sourceTypeOf } from "./registry.js";
-import { TrelloAdapter } from "./trello-adapter.js";
+import { isSourceType, sourceOf, sourceTypeOf } from "./registry.js";
 import type { TaskSourceAdapter, TaskSourceType } from "./types.js";
 
 /**
@@ -17,39 +14,11 @@ export function getSourceType(config: Config): TaskSourceType {
 }
 
 /**
- * Create an adapter instance based on the source type in config
+ * Create the adapter of the source in config (the registry's wiring); an
+ * unknown source type throws
  */
 export function createAdapter(config: Config): TaskSourceAdapter {
-	const sourceType = getSourceType(config);
-
-	switch (sourceType) {
-		case "linear":
-			return new LinearAdapter();
-
-		case "trello": {
-			const apiKey =
-				config.source?.trello?.apiKey || process.env.TRELLO_API_KEY;
-			const token = config.source?.trello?.token || process.env.TRELLO_TOKEN;
-
-			if (!apiKey || !token) {
-				console.error("Error: Trello credentials not configured.");
-				console.error(
-					"Set TRELLO_API_KEY and TRELLO_TOKEN environment variables,",
-				);
-				console.error("or run 'ttt init --source=trello' to configure.");
-				process.exit(1);
-			}
-
-			return new TrelloAdapter(apiKey, token);
-		}
-
-		case "local":
-			return new LocalAdapter(config);
-
-		default:
-			console.error(`Error: Unknown source type "${sourceType}"`);
-			process.exit(1);
-	}
+	return sourceOf(config).createAdapter(config);
 }
 
 /**
