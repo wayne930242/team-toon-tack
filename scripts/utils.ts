@@ -10,7 +10,7 @@ import {
 	sourceTypeOf,
 	unknownSourceMessage,
 } from "./lib/adapters/registry.js";
-import type { SourceIssue } from "./lib/adapters/types.js";
+import type { SourceIssue, TaskSourceType } from "./lib/adapters/types.js";
 import { writeFileAtomic } from "./lib/atomic-file.js";
 import { fieldsOf, WRITERS, writeTickets } from "./lib/cycle-cache.js";
 import {
@@ -83,8 +83,8 @@ export type CompletionMode =
 	| "upstream_strict" // Mark task as done + parent to testing, fallback to dev testing if no parent (default when QA/PM teams set)
 	| "upstream_not_strict"; // Mark task as done + parent to testing, no fallback
 
-// Task source type for multi-source support
-export type TaskSourceType = "linear" | "trello" | "local";
+// Task source type for multi-source support (defined beside the adapters)
+export type { TaskSourceType };
 
 // Source configuration for different task management systems
 export interface SourceConfig {

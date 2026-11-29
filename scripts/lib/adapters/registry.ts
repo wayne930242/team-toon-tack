@@ -5,18 +5,13 @@
  * identity owners are matched by. A command asks the registry instead of comparing the source's name,
  * so a new source is one entry here and one adapter.
  */
-import type {
-	Config,
-	LocalConfig,
-	TaskSourceType,
-	UserConfig,
-} from "../../utils.js";
+import type { Config, LocalConfig, UserConfig } from "../../utils.js";
 import type { InitOptions, InitPaths } from "../init/types.js";
 import type { SyncOptions } from "../sync/linear.js";
 import { LinearAdapter } from "./linear-adapter.js";
 import { LocalAdapter } from "./local-adapter.js";
 import { TrelloAdapter } from "./trello-adapter.js";
-import type { TaskSourceAdapter } from "./types.js";
+import type { TaskSourceAdapter, TaskSourceType } from "./types.js";
 
 export interface SourceCapabilities {
 	/** Tickets live in dated cycles */
