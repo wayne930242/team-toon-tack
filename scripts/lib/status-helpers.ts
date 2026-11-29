@@ -3,7 +3,7 @@
  * Handles the case where `todo` can be string | string[]
  */
 
-import type { LocalConfig, StatusTransitions, } from "../utils.js";
+import type { LocalConfig, StatusTransitions } from "../utils.js";
 
 /**
  * Normalize todo status value to array
