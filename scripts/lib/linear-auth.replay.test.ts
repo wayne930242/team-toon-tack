@@ -100,13 +100,20 @@ test("AuthToken#1 OneMintPerRevocation: two requests on one revoked token mint t
 	assert.equal(minted, 1);
 });
 
-/** Linear revokes the app's tokens of other scopes when it mints one. */
-function linearWithScopes(otherScopeMintsAfterEachOfOurs: boolean) {
+/**
+ * Linear revokes the app's tokens of other scopes when it mints one.
+ * `secondProcess` is the scope a second process of the same app mints a
+ * token with right after each of ours, before our request is replayed:
+ * "same" for ours, or another scope. Returns the scopes minted, in order.
+ */
+function linearWithScopes(secondProcess: "same" | string): string[] {
+	const minted: string[] = [];
 	const tokens = new Map<string, string>(); // token -> scope
 	const valid = new Set<string>();
 	let n = 0;
 	const mint = (scope: string) => {
 		n += 1;
+		minted.push(scope);
 		const token = `tok${n}`;
 		for (const [t, s] of tokens) if (s !== scope) valid.delete(t);
 		tokens.set(token, scope);
@@ -118,9 +125,8 @@ function linearWithScopes(otherScopeMintsAfterEachOfOurs: boolean) {
 		if (url === TOKEN_URL) {
 			const scope = new URLSearchParams(String(init?.body)).get("scope") ?? "";
 			const token = mint(scope);
-			// Process 2, with LINEAR_OAUTH_SCOPE=read, fetches its own token
-			// right after ours, before our request is replayed
-			if (otherScopeMintsAfterEachOfOurs) mint("read");
+			// Process 2 fetches its own token right after ours
+			mint(secondProcess === "same" ? scope : secondProcess);
 			return Response.json({ access_token: token, expires_in: 2592000 });
 		}
 		const token =
@@ -129,18 +135,21 @@ function linearWithScopes(otherScopeMintsAfterEachOfOurs: boolean) {
 			? Response.json({ data: {} })
 			: new Response("unauthorized", { status: 401 });
 	}) as typeof fetch;
+	return minted;
 }
 
-test("control: a second process with the same scope does not disturb this one", async () => {
-	linearWithScopes(false);
+test("control: a second process with the same scope does not disturb this one (B-F008)", async () => {
+	const minted = linearWithScopes("same");
 	await prepareLinearAuth({ env: vars });
 	resolveLinearCredential(vars);
 	const r = await call("tok1");
 	assert.equal(r.status, 200);
+	// The second process did mint, with this one's scope: tok1 stayed valid
+	assert.deepEqual(minted, [DEFAULT_OAUTH_SCOPE, DEFAULT_OAUTH_SCOPE]);
 });
 
 test("AuthToken#2 NoSpuriousAuthFailure: a process with another LINEAR_OAUTH_SCOPE makes valid credentials fail, and the error names the scope rule", async () => {
-	linearWithScopes(true);
+	linearWithScopes("read");
 	await prepareLinearAuth({ env: vars });
 	resolveLinearCredential(vars);
 	// Linear revokes the app's tokens of other scopes when it mints one, so
