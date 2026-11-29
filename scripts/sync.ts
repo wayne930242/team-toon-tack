@@ -36,7 +36,10 @@ Sync issues from Linear to local cycle.ttt file. With the local source
 (ttt init --source local) there is nothing to sync: commands write the board.
 
 Arguments:
-  issue-id    Optional. Sync only this specific issue (e.g., MP-624)
+  issue-id    Optional. Sync only this specific issue (e.g., MP-624; on
+              Trello the card's shortLink, e.g., aB3dE5fG). A ticket the
+              source does not have, or a failed lookup, exits 1 and
+              changes nothing.
 
 Options:
   --all       Sync all issues regardless of status (default: only Todo/In Progress)
@@ -52,6 +55,8 @@ What it does:
   - Filters by label if configured
   - Remote mode: takes each ticket's status from the source
   - Local mode: keeps a local status until the source moves the ticket
+  - Keeps tickets in progress or in review here while they are open at
+    the source, even when they left the filter
   - Updates config with new cycle info
 
 Examples:

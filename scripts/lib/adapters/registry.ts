@@ -37,6 +37,8 @@ export interface SourceEntry {
 }
 
 const TEAM_KEY_ID = /^[A-Z]+-\d+$/i;
+/** A Trello card's shortLink (what ttt shows as its id) or its full id */
+const TRELLO_CARD_ID = /^(?:[A-Za-z0-9]{8}|[0-9a-f]{24})$/;
 
 export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 	linear: {
@@ -58,7 +60,7 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 	trello: {
 		type: "trello",
 		name: "Trello",
-		singleIssueId: TEAM_KEY_ID,
+		singleIssueId: TRELLO_CARD_ID,
 		capabilities: {
 			cycles: false,
 			parents: false,

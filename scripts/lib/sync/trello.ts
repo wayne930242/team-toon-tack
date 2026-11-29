@@ -129,8 +129,13 @@ export async function syncTrello(
 	if (singleIssueId) {
 		// Sync single issue
 		console.log(`Fetching card ${singleIssueId}...`);
+		// A lookup that fails throws: the sync exits 1 and changes nothing
 		const issue = await adapter.searchIssue(singleIssueId);
-		issues = issue ? [issue] : [];
+		if (!issue) {
+			console.error(`Card ${singleIssueId} not found.`);
+			process.exit(1);
+		}
+		issues = [issue];
 	} else {
 		issues = await adapter.getIssues({
 			teamId,

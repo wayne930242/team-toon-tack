@@ -216,17 +216,6 @@ test("sync (Trello): --update moves local work to its list, review to testing, c
 	);
 });
 
-test("sync (Trello): a card shortLink argument runs a full sync today", async () => {
-	const ws = makeTrelloWorkspace(CARDS, { localIds: [] });
-	const run = await runCli(ws, "sync.ts", ["ReviewCa"]);
-	assert.equal(run.exitCode, 0, run.stderr);
-	assert.match(run.stdout, /✅ Synced 2 cards from Dev\./);
-	assert.deepEqual(Object.keys(readLocalStatuses(ws)).sort(), [
-		"TodoCard",
-		"WorkCard",
-	]);
-});
-
 test("sync (Linear): local work outside the filter stays while open, leaves once done", async () => {
 	const ws = makeLinearWorkspace(FOUR, { localIds: ["MP-3", "MP-4"] });
 	editCycle(ws, (d) => {
@@ -270,4 +259,32 @@ test("show --remote (Trello): a failed card lookup is reported as a failure, not
 	const absent = await runCli(ws, "show.ts", ["NoSuchCa", "--remote"]);
 	assert.equal(absent.exitCode, 1);
 	assert.match(absent.stderr, /not found/);
+});
+
+test("sync (Trello): sync <shortLink> syncs that card and keeps the others", async () => {
+	const ws = makeTrelloWorkspace(CARDS, { localIds: ["TodoCard"] });
+	const run = await runCli(ws, "sync.ts", ["ReviewCa"]);
+	assert.equal(run.exitCode, 0, run.stderr);
+	assert.match(run.stdout, /Synced card ReviewCa/);
+	// A full sync would have taken WorkCard (In Progress) and left ReviewCa out
+	assert.deepEqual(readLocalStatuses(ws), {
+		TodoCard: "pending",
+		ReviewCa: "in-review",
+	});
+});
+
+test("sync (Trello): a single-card sync whose lookup fails or misses changes nothing", async () => {
+	const ws = makeTrelloWorkspace(CARDS, { localIds: ["TodoCard", "WorkCard"] });
+	const cyclePath = path.join(ws.dir, "cycle.toon");
+	const before = readFileSync(cyclePath, "utf8");
+	const failed = await runCli(ws, "sync.ts", ["WorkCard"], {
+		MOCK_TRELLO_FAIL_GET: "WorkCard",
+	});
+	assert.equal(failed.exitCode, 1);
+	assert.match(failed.stderr, /Trello API error \(500\)/);
+	assert.equal(readFileSync(cyclePath, "utf8"), before);
+	const missing = await runCli(ws, "sync.ts", ["NoSuchCa"]);
+	assert.equal(missing.exitCode, 1);
+	assert.match(missing.stderr, /Card NoSuchCa not found/);
+	assert.equal(readFileSync(cyclePath, "utf8"), before);
 });
