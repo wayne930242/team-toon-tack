@@ -147,7 +147,10 @@ export type WritableBy<W extends Writer> = Partial<
 
 /** One ticket's write: fields set on the copy cycle.toon holds. */
 export interface TicketWrite<W extends Writer = Writer> {
-	/** The id cycle.toon holds the ticket under */
+	/**
+	 * The id cycle.toon holds the ticket under before this write, whatever
+	 * the write's other tickets rename
+	 */
 	id: string;
 	/** Fields to set, of groups the writer owns; undefined removes one */
 	fields: WritableBy<W>;
@@ -162,7 +165,7 @@ export interface TicketWrite<W extends Writer = Writer> {
 /** What one command writes to cycle.toon. */
 export interface CacheWrite<W extends Writer = Writer> {
 	tickets?: TicketWrite<W>[];
-	/** Ids of tickets to drop */
+	/** Ids of tickets to drop, as cycle.toon holds them before this write */
 	remove?: string[];
 	/**
 	 * The cycle cycle.toon holds after the write (a sync, a migration). With
@@ -200,8 +203,15 @@ function withFields(task: Task, fields: Partial<Task>): Task {
 	return next as unknown as Task;
 }
 
-/** Throws when `writer` names a field of a group it does not own. */
+/**
+ * Throws when `writer` names a field of a group it does not own, or
+ * renames a ticket: only migrate gives a ticket a new id.
+ */
 function checkOwned(writer: Writer, write: TicketWrite): void {
+	const renamed = write.fields.id;
+	if (renamed !== undefined && renamed !== write.id && writer !== "migrate") {
+		throw new Error(`${writer} may not rename ${write.id} to ${renamed}.`);
+	}
 	const owned: readonly FieldGroup[] = WRITERS[writer];
 	for (const field of Object.keys(write.fields)) {
 		const group: FieldGroup | undefined =
@@ -219,7 +229,11 @@ function checkOwned(writer: Writer, write: TicketWrite): void {
  * its lock (null when there is none) and returns what `writer` writes, or
  * null to write nothing. Each ticket write sets only its fields, of groups
  * the writer owns, on the copy the file holds; every other field stays as
- * the file has it. Returns what was written, else the data `change` saw.
+ * the file has it. Every write names its ticket by the id cycle.toon holds
+ * before the write, so a rename (migrate) is never taken for another
+ * ticket's write (A-F016); a rename onto an id another ticket keeps throws,
+ * and nothing is written. Returns what was written, else the data `change`
+ * saw.
  */
 export async function writeTickets<W extends Writer>(
 	writer: W,
@@ -228,15 +242,31 @@ export async function writeTickets<W extends Writer>(
 	return updateCycleData((current) => {
 		const write = change(current && structuredClone(current));
 		if (!write || (!current && !write.cycle)) return null;
-		let tasks = [...(current?.tasks ?? [])];
+		const before = current?.tasks ?? [];
+		// Each id's row before any write (the first, as findIndex would)
+		const rows = new Map<string, number>();
+		before.forEach((t, index) => {
+			if (!rows.has(t.id)) rows.set(t.id, index);
+		});
+		let tasks = [...before];
+		const touched = new Set<number>();
 		for (const ticket of write.tickets ?? []) {
 			checkOwned(writer, ticket);
-			const index = tasks.findIndex((t) => t.id === ticket.id);
-			if (index >= 0) tasks[index] = withFields(tasks[index], ticket.fields);
-			else if (ticket.add) tasks.push(withFields(ticket.add, ticket.fields));
+			let index = rows.get(ticket.id);
+			if (index === undefined) {
+				if (!ticket.add) continue;
+				index = tasks.length;
+				rows.set(ticket.id, index);
+				tasks.push(ticket.add);
+			}
+			tasks[index] = withFields(tasks[index], ticket.fields);
+			touched.add(index);
 		}
-		const removed = new Set(write.remove);
-		tasks = tasks.filter((t) => !removed.has(t.id));
+		checkRenames(tasks, before, touched);
+		const removed = new Set(
+			(write.remove ?? []).flatMap((id) => rows.get(id) ?? []),
+		);
+		tasks = tasks.filter((_, index) => !removed.has(index));
 		if (write.sortedIds) {
 			const rank = new Map(write.sortedIds.map((id, index) => [id, index]));
 			const last = write.sortedIds.length;
@@ -257,6 +287,28 @@ export async function writeTickets<W extends Writer>(
 			tasks,
 		};
 	});
+}
+
+/**
+ * Throws when a ticket this write renamed or added holds an id another
+ * ticket in cycle.toon holds after it: two tickets under one id would mix
+ * their fields on every later write.
+ */
+function checkRenames(
+	tasks: readonly Task[],
+	before: readonly Task[],
+	touched: ReadonlySet<number>,
+): void {
+	for (const index of touched) {
+		const { id } = tasks[index];
+		if (before[index]?.id === id) continue;
+		if (tasks.some((t, other) => other !== index && t.id === id)) {
+			const was = before[index]?.id;
+			throw new Error(
+				`${was ?? id} would take the id ${id}, which another ticket in cycle.toon holds. Nothing was written.`,
+			);
+		}
+	}
 }
 
 /**

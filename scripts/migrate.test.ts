@@ -479,6 +479,56 @@ describe("ttt migrate --to linear", () => {
 		}
 	}, 90_000);
 
+	test("cycle.toon moves each ticket to its own Linear id when the new ids overlap the old ones (A-F016)", async () => {
+		// Local ENG-1 and ENG-2 become Linear ENG-2 and ENG-3
+		const ws = await makeLocalWorkspace(["--team", "ENG"]);
+		writeFileSync(ws.statePath, JSON.stringify({ issues: {}, nextNumber: 2 }));
+		const steps: [string, string[]][] = [
+			["create.ts", ["-t", "One"]],
+			["create.ts", ["-t", "Two"]],
+			["estimate.ts", ["ENG-1", "3"]],
+			["estimate.ts", ["ENG-2", "5"]],
+		];
+		for (const [script, args] of steps) {
+			const result = await runLocal(ws, script, args);
+			expect(result.exitCode, `${script}: ${result.stderr}`).toBe(0);
+		}
+		const cyclePath = path.join(ws.dir, "cycle.toon");
+		const before = readToonFile<{ tasks: Record<string, unknown>[] }>(
+			cyclePath,
+		);
+		for (const t of before.tasks) t.branch = `feat/${String(t.title)}`;
+		writeFileSync(cyclePath, encode(before));
+
+		const result = await migrate(ws, []);
+		expect(result.exitCode, result.stderr).toBe(0);
+
+		const mapping = readToonFile<{
+			issues: { local: string; identifier: string }[];
+		}>(path.join(ws.dir, "local", "migration-linear.toon"));
+		expect(mapping.issues.map((e) => [e.local, e.identifier])).toEqual([
+			["ENG-1", "ENG-2"],
+			["ENG-2", "ENG-3"],
+		]);
+		const after = readToonFile<{
+			tasks: {
+				id: string;
+				title: string;
+				sourceType: string;
+				branch?: string;
+				estimate?: { hours: number };
+			}[];
+		}>(cyclePath);
+		expect(
+			after.tasks
+				.map((t) => [t.id, t.title, t.sourceType, t.estimate?.hours, t.branch])
+				.sort(),
+		).toEqual([
+			["ENG-2", "One", "linear", 3, "feat/One"],
+			["ENG-3", "Two", "linear", 5, "feat/Two"],
+		]);
+	}, 60_000);
+
 	test("an order still working a ticket that is not on the board refuses the migration", async () => {
 		const ws = await makeLocalWorkspace();
 		for (const [script, args] of [

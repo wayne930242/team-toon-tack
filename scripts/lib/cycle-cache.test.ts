@@ -124,3 +124,45 @@ test("without cycle.toon only a write naming the cycle creates it", async () => 
 		["MP-1"],
 	);
 });
+
+test("each write names a ticket as cycle.toon held it before the write, so renames that overlap do not collide (A-F016)", async () => {
+	workspace([
+		task("ENG-1", { title: "One", branch: "feat/one" }),
+		task("ENG-2", { title: "Two", branch: "feat/two" }),
+	]);
+	await writeTickets("migrate", () => ({
+		tickets: [
+			{ id: "ENG-1", fields: { id: "ENG-2" } },
+			{ id: "ENG-2", fields: { id: "ENG-3" } },
+		],
+	}));
+	assert.deepEqual(
+		(await loadCycleData())?.tasks.map((t) => [t.id, t.title, t.branch]),
+		[
+			["ENG-2", "One", "feat/one"],
+			["ENG-3", "Two", "feat/two"],
+		],
+	);
+});
+
+test("a rename onto an id another ticket keeps writes nothing", async () => {
+	const dir = workspace([task("ENG-1"), task("ENG-2")]);
+	const before = readFileSync(path.join(dir, "cycle.toon"), "utf8");
+	await assert.rejects(
+		writeTickets("migrate", () => ({
+			tickets: [{ id: "ENG-1", fields: { id: "ENG-2" } }],
+		})),
+		/ENG-1 would take the id ENG-2, which another ticket in cycle.toon holds/,
+	);
+	assert.equal(readFileSync(path.join(dir, "cycle.toon"), "utf8"), before);
+});
+
+test("only migrate renames a ticket", async () => {
+	workspace([task("MP-1")]);
+	await assert.rejects(
+		writeTickets("sync", () => ({
+			tickets: [{ id: "MP-1", fields: { id: "MP-9" } }],
+		})),
+		/sync may not rename MP-1 to MP-9/,
+	);
+});

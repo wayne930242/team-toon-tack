@@ -143,7 +143,10 @@ export async function syncSingleIssue(
 
 	const written = await writeTickets("done", (current) => {
 		if (!current) return null;
-		// Placed by priority, as a ticket new to cycle.toon would be
+		// cycle.toon is re-sorted by priority with the read ticket after the
+		// others of its priority, as before the sync-merge design: done's
+		// read-back moves it to the end of its priority, unlike done's direct
+		// write, which leaves it in place
 		const others = current.tasks.filter((t) => t.id !== issueId);
 		const placed = sortByPriority([...others, read], config.priority_order);
 		return {
