@@ -264,6 +264,7 @@ ttt done MP-123 --message 'Fixed the login redirect'
 | [`status`](#ttt-status) | Read or change status. |
 | [`show`](#ttt-show) | Look up or search issues. |
 | [`comment`](#ttt-comment) | Post a comment. |
+| [`handoff`](#ttt-handoff) | Leave verified state for the next session. |
 | [`create`](#ttt-create) | Create an issue. |
 | [`assign`](#ttt-assign) | Change the assignee. |
 | [`edit`](#ttt-edit) | Update issue fields. |
@@ -417,7 +418,7 @@ With `--creator` and no `--user`, the search is not scoped by assignee.
 `--status Backlog` lifts the remote cycle filter; `--any-cycle` has no effect on Trello, which has no cycles.
 On a local board, `--remote` reads the board rather than the cache.
 
-`ttt show <id> --remote --toon` prints one TOON document for programs: `ticket` (id, title, status, `state` open or closed, labels, assignees, url, description) and `comments` (id, user, createdAt, body), oldest first.
+`ttt show <id> --remote --toon` prints one TOON document for programs: `ticket` (id, title, status, `state` open or closed, labels, assignees, url, description) and `comments` (id, user, createdAt, body), oldest first, and `handoffs`, the comments' [handoff](#ttt-handoff) blocks, newest first.
 Progress messages go to stderr, so stdout holds the document only.
 
 ### `ttt comment`
@@ -436,6 +437,30 @@ One of `--message` and `--file` is required; without an ID, the command needs a 
 ttt comment SKALD-42 --file notes.md
 printf '%s\n' "Line one" "Line two" | ttt comment SKALD-42 --file -
 ```
+
+### `ttt handoff`
+
+Leave a ticket's verified state on the issue for the next session, which may run on another machine without this one's `.ttt`: one comment with a short summary (the next step, the blockers) and a fenced `toon ttt-handoff` block.
+It posts only what you previewed, and only once.
+
+```bash
+# 1. Preview: checks every value and prints the comment, its digest, and its time; posts nothing
+ttt handoff SKALD-42 --branch feat/skald-42 --head 2b3c4d5 \
+  --next 'Merge after the review' --reviewed-head 2b3c4d5 --review 'P0/P1=0' \
+  --tests 'bun test tests/unit/lib @ 2b3c4d5 = pass' --pr 51 --dry-run
+# 2. Post that comment: the same arguments with the preview's digest and time
+ttt handoff SKALD-42 ... --digest 4f1c2a9b0e7d3c58 --at 2026-11-30T10:00:00+08:00
+```
+
+Each value is checked before the preview, and one that fails is refused, never posted as reported: `--head` must be `origin/<branch>` after `git fetch origin <branch>` (run it in the branch's checkout); `--reviewed-head` (with `--review`) and each `--tests` commit must be that head or an ancestor of it, and a test's result `pass` or `fail`; `--pr` must be an open pull request (GitLab: merge request) whose head branch is `--branch`; `--order` must be a work order on this machine that holds the ticket.
+A post needs `--digest` and `--at` from the preview and refuses when the comment built from the arguments differs from the one previewed. `--dry-run --toon` prints `digest`, `at`, and the exact comment in `comment[1]{body}`.
+The ticket, head, and next step mark a handoff: a rerun with the same three posts nothing.
+`--blocker <text>` and `--tests` repeat.
+
+`--release` gives your claim back after the post: it takes off your assignment, reads the issue again, and takes off the in-progress label only when nobody else is assigned, then reads it once more.
+It is refused on a ticket you are not assigned to (before anything posts), on a source without a mapped in-progress label, and on a ticket a work order on this machine carries: hand the order off with `ttt order export <id> --handoff` instead.
+
+`ttt show <id> --remote --toon` lists the issue's handoff blocks under `handoffs`, newest first.
 
 ### `ttt create`
 
@@ -586,7 +611,7 @@ ttt capabilities --toon   # The same as one TOON document
 ```
 
 It reads the installed version and `.ttt/config.toon` only, never reaches the source, and writes nothing.
-`--toon` prints `ttt` (the version), `features` (`capabilities`, `show-toon`, `comment-file`), `sources`, and `workspace`: the source, its project, key, and `auth` on a forge, and its capabilities (`claims`, `reviews`, `cancels`, and the rest). Outside a workspace, `workspace` is `null`.
+`--toon` prints `ttt` (the version), `features` (`capabilities`, `show-toon`, `comment-file`, `handoff`), `sources`, and `workspace`: the source, its project, key, and `auth` on a forge, and its capabilities (`claims`, `reviews`, `cancels`, and the rest). Outside a workspace, `workspace` is `null`.
 
 ## Configuration
 

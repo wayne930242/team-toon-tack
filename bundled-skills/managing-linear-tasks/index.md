@@ -31,6 +31,7 @@ Manage developer task workflows using the `ttt` CLI.
 | Record an estimate | `ttt estimate` | "estimate MP-624 as 6h", "save 2.5h estimate" |
 | Check/change status | `ttt status` | "what's my current task", "set MP-624 to blocked" |
 | Add a comment | `ttt comment` | "comment on MP-624", "add note to task" |
+| Hand a ticket to another session | `ttt handoff` | "交接", "hand off SKALD-42", "leave a handoff" |
 | Complete task(s) | `ttt done` | "done", "mark complete", "finish task", "close MP-624 MP-625" |
 | Track a train batch | `ttt order` | "開工單", "seal the order", "hand off the train", "close the batch after merge" |
 | Move a local board to Linear | `ttt migrate` | "migrate to Linear", "搬到 Linear", "move the local board" |
@@ -80,6 +81,10 @@ ttt skills                  # Skills bundled with this ttt version; print one wi
 - **Local board** (`source.type: local` in `config.toon`): no key; print `ttt skill managing-linear-tasks local` before working on it or moving it to Linear
 - **GitHub** (`source.type: github`) and **GitLab** (`source.type: gitlab`, preview): `gh auth login` or `glab auth login`; print `ttt skill managing-linear-tasks forges` before working on either (ticket ids, label statuses, claim refusals)
 - `.ttt/` directory initialized (`ttt init`)
+
+## Handing a ticket to another session
+
+When another session (possibly on another machine) will finish a ticket, print `ttt skill managing-linear-tasks handoff` and follow it: preview with `ttt handoff ... --dry-run`, show the user, and post only after the user confirms.
 
 ## Standard Workflow
 

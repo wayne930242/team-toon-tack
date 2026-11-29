@@ -264,6 +264,7 @@ ttt done MP-123 --message 'Fixed the login redirect'
 | [`status`](#ttt-status) | 查看或變更狀態。 |
 | [`show`](#ttt-show) | 查詢或搜尋任務。 |
 | [`comment`](#ttt-comment) | 新增留言。 |
+| [`handoff`](#ttt-handoff) | 留下經過驗證的狀態給下一個工作階段。 |
 | [`create`](#ttt-create) | 建立任務。 |
 | [`assign`](#ttt-assign) | 更換負責人。 |
 | [`edit`](#ttt-edit) | 修改任務欄位。 |
@@ -417,7 +418,7 @@ ttt show --remote --any-cycle --creator me             # 找你建立的票，�
 `--status Backlog` 會解除遠端的週期限制；Trello 沒有週期，`--any-cycle` 對它沒有作用。
 在本機看板上，`--remote` 直接讀看板，不讀快取。
 
-`ttt show <id> --remote --toon` 為程式印出一份 TOON 文件：`ticket`（id、標題、狀態、`state` 為 open 或 closed、標籤、負責人、網址、描述）與 `comments`（id、使用者、建立時間、內文），由舊到新。
+`ttt show <id> --remote --toon` 為程式印出一份 TOON 文件：`ticket`（id、標題、狀態、`state` 為 open 或 closed、標籤、負責人、網址、描述）、`comments`（id、使用者、建立時間、內文），由舊到新，以及 `handoffs`：留言裡的[交接](#ttt-handoff)區塊，由新到舊。
 進度訊息寫到 stderr，stdout 只有這份文件。
 
 ### `ttt comment`
@@ -436,6 +437,30 @@ ttt comment -m 'Still investigating'                 # 在目前的票留言
 ttt comment SKALD-42 --file notes.md
 printf '%s\n' "Line one" "Line two" | ttt comment SKALD-42 --file -
 ```
+
+### `ttt handoff`
+
+把一張票經過驗證的狀態留在票上，交給下一個工作階段；那個階段可能在另一台機器上，沒有這台的 `.ttt`。內容是一則留言：一段簡短摘要（下一步、阻礙），加上一個 `toon ttt-handoff` 區塊。
+它只貼出你預覽過的內容，而且只貼一次。
+
+```bash
+# 1. 預覽：檢查每個值，印出留言、摘要碼與時間；不貼出任何東西
+ttt handoff SKALD-42 --branch feat/skald-42 --head 2b3c4d5 \
+  --next 'Merge after the review' --reviewed-head 2b3c4d5 --review 'P0/P1=0' \
+  --tests 'bun test tests/unit/lib @ 2b3c4d5 = pass' --pr 51 --dry-run
+# 2. 貼出這則留言：同樣的參數，加上預覽給的摘要碼與時間
+ttt handoff SKALD-42 ... --digest 4f1c2a9b0e7d3c58 --at 2026-11-30T10:00:00+08:00
+```
+
+預覽前每個值都會檢查，沒通過的值直接拒絕，絕不當成「回報」貼出：`--head` 必須是 `git fetch origin <branch>` 之後的 `origin/<branch>`（在該分支的 checkout 裡執行）；`--reviewed-head`（搭配 `--review`）與每個 `--tests` 的 commit 必須是這個 head 或它的祖先，測試結果須為 `pass` 或 `fail`；`--pr` 必須是開著、head 分支為 `--branch` 的 pull request（GitLab 為 merge request）；`--order` 必須是這台機器上持有這張票的工單。
+貼出時須帶預覽給的 `--digest` 與 `--at`；由參數組出的留言和預覽不同時拒絕。`--dry-run --toon` 印出 `digest`、`at`，以及放在 `comment[1]{body}` 裡的完整留言。
+票號、head 與下一步標記一次交接：三者相同的重跑不會再貼。
+`--blocker <文字>` 與 `--tests` 可重複。
+
+`--release` 在貼出後交回你的認領：拿掉你的指派，重讀票，只有在沒有其他人被指派時才拿掉進行中標籤，然後再讀一次。
+以下情況拒絕：票沒有指派給你（在貼出任何東西之前）、來源沒有對應的進行中標籤、這台機器上有工單帶著這張票；後者請改用 `ttt order export <id> --handoff` 交出工單。
+
+`ttt show <id> --remote --toon` 在 `handoffs` 下列出票上的交接區塊，由新到舊。
 
 ### `ttt create`
 
@@ -586,7 +611,7 @@ ttt capabilities --toon   # 同樣內容，輸出為一份 TOON 文件
 ```
 
 它只讀已安裝的版本與 `.ttt/config.toon`，從不連到任務來源，也不寫入任何東西。
-`--toon` 印出 `ttt`（版本）、`features`（`capabilities`、`show-toon`、`comment-file`）、`sources`，以及 `workspace`：來源、forge 上的專案、代碼與 `auth`，還有來源的能力（`claims`、`reviews`、`cancels` 等）。不在工作區內時，`workspace` 為 `null`。
+`--toon` 印出 `ttt`（版本）、`features`（`capabilities`、`show-toon`、`comment-file`、`handoff`）、`sources`，以及 `workspace`：來源、forge 上的專案、代碼與 `auth`，還有來源的能力（`claims`、`reviews`、`cancels` 等）。不在工作區內時，`workspace` 為 `null`。
 
 ## 設定
 

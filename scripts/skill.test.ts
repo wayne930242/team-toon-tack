@@ -41,6 +41,7 @@ test("ttt skills lists each bundled skill with its description, pages, and the t
 		list.stdout,
 		new RegExp(`${SKILL} forges  GitHub and GitLab issues`),
 	);
+	assert.match(list.stdout, new RegExp(`${SKILL} handoff  Handoffs`));
 	assert.match(list.stdout, new RegExp(`${SKILL} local  Local board`));
 	assert.match(list.stdout, new RegExp(`${SKILL} orders-coordinator  Coord`));
 	assert.match(list.stdout, new RegExp(`${SKILL} orders-integrator  Integ`));
@@ -49,11 +50,20 @@ test("ttt skills lists each bundled skill with its description, pages, and the t
 test("ttt skill prints a skill with its pages in the header, one page, or what exists", () => {
 	const main = skill(SKILL);
 	assert.equal(main.exitCode, 0, main.stderr);
-	const [header, pages, forges, local, coordinator, integrator, blank] =
-		main.stdout.split("\n");
+	const [
+		header,
+		pages,
+		forges,
+		handoff,
+		local,
+		coordinator,
+		integrator,
+		blank,
+	] = main.stdout.split("\n");
 	assert.equal(header, `ttt skill ${SKILL} (team-toon-tack v${version})`);
 	assert.match(pages, new RegExp(`ttt skill ${SKILL} <page>`));
 	assert.match(forges, /^ {2}forges {14}GitHub and GitLab issues/);
+	assert.match(handoff, /^ {2}handoff {13}Handoffs/);
 	assert.match(local, /^ {2}local {15}Local board/);
 	assert.match(coordinator, /^ {2}orders-coordinator {2}Coordinator's side/);
 	assert.match(integrator, /^ {2}orders-integrator {3}Integrator's side/);
@@ -72,7 +82,7 @@ test("ttt skill prints a skill with its pages in the header, one page, or what e
 	assert.equal(noPage.exitCode, 1);
 	assert.match(
 		noPage.stderr,
-		/Pages: forges, local, orders-coordinator, orders-integrator/,
+		/Pages: forges, handoff, local, orders-coordinator, orders-integrator/,
 	);
 });
 

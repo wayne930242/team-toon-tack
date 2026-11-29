@@ -16,6 +16,7 @@
 | `scripts/lib/adapters/forge/` | What the forges share: the `gh api` transport, ticket id parsing and refusals, statuses from labels, the claim protocol (`claim.ts`) |
 | `live/` | Live checks against real GitHub (`bun live/github.live.ts --slice <n>`) and GitLab (`bun live/gitlab.live.ts --slice 3`, needs a token with the api scope); not shipped, checked by `bunx tsc -p live` |
 | `scripts/lib/order/` | Work orders: model, store, transfer, close |
+| `scripts/lib/handoff/` | `ttt handoff`: the `toon ttt-handoff` block, its checks against git and the forge, the claim release (H1) |
 | `bundled-skills/` | Skill text printed by `ttt skill <name>`; `skills/` holds only stubs |
 | `docs/state-models/` | TLA+ models of the ticket, cache, auth, and order lifecycles |
 
