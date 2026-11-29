@@ -10,6 +10,7 @@ import {
 	PRIORITY_LABELS,
 } from "./lib/display.js";
 import { getStatusTransitions } from "./lib/linear.js";
+import { carryLocalStatus } from "./lib/local-status.js";
 import { sourceIssueToTask } from "./lib/remote-task.js";
 import { getSyncStatuses } from "./lib/status-helpers.js";
 import {
@@ -367,7 +368,7 @@ async function searchIssuesFromRemote(
 		for (const task of tasks) {
 			const local = localById.get(task.id);
 			if (local) {
-				task.localStatus = local.localStatus;
+				carryLocalStatus(task, local);
 				task.estimate = local.estimate;
 			}
 		}
@@ -563,7 +564,7 @@ Examples:
 		if (data) {
 			const localTask = data.tasks.find((t) => t.id === issueId);
 			if (localTask) {
-				task.localStatus = localTask.localStatus;
+				carryLocalStatus(task, localTask);
 				hasLocal = true;
 			}
 		}

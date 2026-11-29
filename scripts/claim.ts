@@ -3,6 +3,7 @@ import type { SourceStatus, TaskSourceAdapter } from "./lib/adapters/index.js";
 import { createAdapter, sourceCapabilities } from "./lib/adapters/index.js";
 import { displayTaskFull, PRIORITY_LABELS } from "./lib/display.js";
 import { getStatusTransitions } from "./lib/linear.js";
+import { applyLocalStatus } from "./lib/local-status.js";
 import {
 	addClaimedTickets,
 	type ClaimTarget,
@@ -174,10 +175,14 @@ async function fetchRemoteTask(
 		const issue = await adapter.searchIssue(issueId);
 		if (!issue) return null;
 		const task = sourceIssueToTask(issue, getSourceType(config));
-		task.localStatus = mapRemoteToLocalStatus(
-			task.status,
-			getStatusTransitions(config),
-			localConfig,
+		applyLocalStatus(
+			task,
+			"pull",
+			mapRemoteToLocalStatus(
+				task.status,
+				getStatusTransitions(config),
+				localConfig,
+			),
 		);
 		// Closed states are named per team ("Canceled", "Duplicate", ...), so
 		// the configured done name alone misses them; the state type does not.
@@ -186,7 +191,7 @@ async function fetchRemoteTask(
 			const statuses = await adapter.getStatuses(teamId);
 			const type = statuses.find((s) => s.name === task.status)?.type;
 			if (type === "completed" || type === "canceled") {
-				task.localStatus = "completed";
+				applyLocalStatus(task, "pull", "completed");
 			}
 		}
 		return task;
@@ -330,7 +335,7 @@ async function applyClaims(
 		if (remote) {
 			await pushRemoteStatus(remote, task, transitions.in_progress, sourceName);
 		}
-		task.localStatus = "in-progress";
+		applyLocalStatus(task, "claim");
 		console.log(`Local: ${task.id} → in-progress`);
 	}
 

@@ -20,7 +20,8 @@ import {
 	ensureOutputDir,
 } from "../files.js";
 import { MAX_FETCHED_ISSUES } from "../linear.js";
-import { getSyncStatuses, resolveLocalStatus } from "../status-helpers.js";
+import { resolvePull } from "../local-status.js";
+import { getSyncStatuses } from "../status-helpers.js";
 import { downloadEmbeddedImages } from "./images.js";
 import type { SyncOptions } from "./linear.js";
 import { mergeSynced, saveSynced, sortByPriority } from "./merge.js";
@@ -217,17 +218,17 @@ export async function syncTrello(
 		);
 
 		// Preserve local status or infer from remote status
-		let localStatus: Task["localStatus"] = "pending";
+		let pulled: Task["localStatus"] = "pending";
 		if (existingTasksMap.has(issue.id)) {
 			const existing = existingTasksMap.get(issue.id);
-			localStatus = resolveLocalStatus(
+			pulled = resolvePull(
 				existing?.localStatus,
 				issue.status,
 				statusTransitions,
 				localConfig,
 			);
 		} else {
-			localStatus = resolveLocalStatus(
+			pulled = resolvePull(
 				undefined,
 				issue.status,
 				statusTransitions,
@@ -244,7 +245,7 @@ export async function syncTrello(
 				sourceType: "trello",
 				title: issue.title,
 				status: issue.status,
-				localStatus,
+				localStatus: pulled,
 				assignee: issue.assigneeEmail,
 				priority: issue.priority,
 				labels: issue.labels,

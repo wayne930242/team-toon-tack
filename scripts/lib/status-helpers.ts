@@ -3,7 +3,7 @@
  * Handles the case where `todo` can be string | string[]
  */
 
-import type { LocalConfig, StatusTransitions, Task } from "../utils.js";
+import type { LocalConfig, StatusTransitions, } from "../utils.js";
 
 /**
  * Normalize todo status value to array
@@ -72,56 +72,6 @@ export function mapRemoteToLocalStatus(
 		return "blocked";
 	}
 	return "pending";
-}
-
-/**
- * Preserve optimistic local progress for active tasks, but let explicit
- * remote review/completed/blocked states override stale local state.
- */
-export function resolveLocalStatus(
-	existingLocalStatus: Task["localStatus"] | undefined,
-	remoteStatus: string,
-	transitions: StatusTransitions,
-	localConfig?: LocalConfig,
-): Task["localStatus"] {
-	const remoteLocalStatus = mapRemoteToLocalStatus(
-		remoteStatus,
-		transitions,
-		localConfig,
-	);
-
-	if (!existingLocalStatus) {
-		return remoteLocalStatus;
-	}
-
-	if (
-		remoteLocalStatus === "in-review" ||
-		remoteLocalStatus === "completed" ||
-		remoteLocalStatus === "blocked"
-	) {
-		return remoteLocalStatus;
-	}
-
-	// Remote already advanced past a stale local "pending" cache (e.g. another
-	// checkout/session started the task first) — adopt it, otherwise the task
-	// stays selectable by `work-on next` even though it's already claimed.
-	if (
-		remoteLocalStatus === "in-progress" &&
-		existingLocalStatus === "pending"
-	) {
-		return remoteLocalStatus;
-	}
-
-	// "in-review" is never set by a local command (only by a prior sync), so
-	// it can't be an unconfirmed optimistic write. If remote has since moved
-	// off it (e.g. sent back to in-progress after failing review), that's an
-	// explicit remote change — adopt it instead of leaving the task stuck
-	// showing "in-review" forever.
-	if (existingLocalStatus === "in-review") {
-		return remoteLocalStatus;
-	}
-
-	return existingLocalStatus;
 }
 
 /**

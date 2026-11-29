@@ -28,11 +28,8 @@ import {
 	isLinearImageUrl,
 } from "../files.js";
 import { fetchIssuesPaged, MAX_FETCHED_ISSUES } from "../linear.js";
-import {
-	getReviewStatuses,
-	getSyncStatuses,
-	resolveLocalStatus,
-} from "../status-helpers.js";
+import { resolvePull } from "../local-status.js";
+import { getReviewStatuses, getSyncStatuses } from "../status-helpers.js";
 import { downloadEmbeddedImages } from "./images.js";
 import { mergeSynced, saveSynced, sortByPriority } from "./merge.js";
 import { pushLocalStatuses } from "./push.js";
@@ -427,19 +424,19 @@ export async function syncLinear(
 			outputPath,
 		);
 
-		let localStatus: Task["localStatus"] = "pending";
+		let pulled: Task["localStatus"] = "pending";
 
 		// Preserve local status & sync completed tasks to Linear
 		const existing = existingTasksMap.get(issue.identifier);
 		if (existing) {
-			localStatus = resolveLocalStatus(
+			pulled = resolvePull(
 				existing.localStatus,
 				state?.name ?? "",
 				statusTransitions,
 				localConfig,
 			);
 
-			if (localStatus === "completed" && state && testingStateId) {
+			if (pulled === "completed" && state && testingStateId) {
 				// Skip if already in terminal states (done, testing, or cancelled type)
 				const terminalStates = [
 					statusTransitions.done,
@@ -466,14 +463,14 @@ export async function syncLinear(
 				}
 			}
 		} else if (state) {
-			localStatus = resolveLocalStatus(
+			pulled = resolvePull(
 				undefined,
 				state.name,
 				statusTransitions,
 				localConfig,
 			);
 			if (state.type === "completed") {
-				localStatus = "completed";
+				pulled = "completed";
 			}
 		}
 
@@ -484,7 +481,7 @@ export async function syncLinear(
 					linearId: issue.id,
 					title: issue.title,
 					status: state ? state.name : "Unknown",
-					localStatus: localStatus,
+					localStatus: pulled,
 					assignee: assigneeEmail,
 					priority: issue.priority,
 					labels: labelNames,

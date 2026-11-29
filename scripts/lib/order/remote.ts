@@ -18,6 +18,7 @@ import {
 	type TaskSourceAdapter,
 } from "../adapters/index.js";
 import { getStatusTransitions } from "../linear.js";
+import { applyLocalStatus, type LocalStatusEvent } from "../local-status.js";
 import { mapRemoteToLocalStatus } from "../status-helpers.js";
 import { OrderError } from "./types.js";
 
@@ -143,6 +144,13 @@ export async function moveToStatus(
 	return results;
 }
 
+/** The local status each order command records in local mode, by event. */
+const LOCAL_EVENT: Partial<Record<Task["localStatus"], LocalStatusEvent>> = {
+	"in-review": "review",
+	"in-progress": "rework",
+	completed: "complete",
+};
+
 /**
  * Mirror new statuses into cycle.toon for the tickets it holds. `statusName`
  * null means the source was not written (status_source: local): only the
@@ -163,13 +171,17 @@ export async function recordLocalStatuses(
 		const task = findTaskByIssueId(data.tasks, id);
 		if (!task) continue;
 		if (statusName === null) {
-			task.localStatus = localStatus;
+			applyLocalStatus(task, LOCAL_EVENT[localStatus] ?? "set", localStatus);
 		} else {
 			task.status = statusName;
-			task.localStatus = mapRemoteToLocalStatus(
-				statusName,
-				getStatusTransitions(config),
-				localConfig,
+			applyLocalStatus(
+				task,
+				"pull",
+				mapRemoteToLocalStatus(
+					statusName,
+					getStatusTransitions(config),
+					localConfig,
+				),
 			);
 		}
 		changed = true;

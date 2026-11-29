@@ -12,6 +12,7 @@ import {
 	type Task,
 } from "../../utils.js";
 import { getStatusTransitions } from "../linear.js";
+import { applyLocalStatus, carryLocalStatus } from "../local-status.js";
 import { mapRemoteToLocalStatus } from "../status-helpers.js";
 
 export interface FetchIssueOptions {
@@ -131,7 +132,7 @@ export async function syncSingleIssue(
 	if (preserveLocalStatus && existingData) {
 		const existingTask = existingData.tasks.find((t) => t.id === issueId);
 		if (existingTask) {
-			task.localStatus = existingTask.localStatus;
+			carryLocalStatus(task, existingTask);
 			task = preserveLocalTaskFields(task, existingTask);
 		}
 	}
@@ -139,10 +140,10 @@ export async function syncSingleIssue(
 	// Map remote status to local status if not preserving
 	if (!preserveLocalStatus) {
 		const transitions = getStatusTransitions(config);
-		task.localStatus = mapRemoteToLocalStatus(
-			task.status,
-			transitions,
-			localConfig,
+		applyLocalStatus(
+			task,
+			"pull",
+			mapRemoteToLocalStatus(task.status, transitions, localConfig),
 		);
 	}
 

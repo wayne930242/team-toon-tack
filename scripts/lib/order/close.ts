@@ -11,6 +11,7 @@
 import { type Config, getSourceType, type LocalConfig } from "../../utils.js";
 import { handleCompletion } from "../done/index.js";
 import { getStatusTransitions } from "../linear.js";
+import { applyLocalStatus } from "../local-status.js";
 import { sourceIssueToTask } from "../remote-task.js";
 import type { OrderRemote, TicketResult } from "./remote.js";
 import type { OrderTicket, WorkOrder } from "./types.js";
@@ -110,7 +111,7 @@ export async function closeTicket(
 		let status = issue.status;
 		if (!alreadyDone) {
 			const task = sourceIssueToTask(issue, getSourceType(config));
-			task.localStatus = "in-progress";
+			applyLocalStatus(task, "claim");
 			// No commit or message: the order's own comment follows below
 			const result = await handleCompletion({
 				task,

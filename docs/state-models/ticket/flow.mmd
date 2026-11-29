@@ -1,0 +1,32 @@
+%% Rendered from TRANSITIONS in scripts/lib/local-status.ts; local-status.test.ts checks it.
+stateDiagram-v2
+  direction LR
+  state "pending" as pending
+  state "in-progress" as in_progress
+  state "in-review" as in_review
+  state "completed" as completed
+  state "blocked" as blocked
+  [*] --> pending: pull (new ticket)
+  pending --> in_progress: claim, rework, advance
+  pending --> in_review: review
+  in_progress --> in_review: review
+  in_review --> in_review: review
+  completed --> in_review: review
+  blocked --> in_review: review
+  in_progress --> in_progress: rework
+  in_review --> in_progress: rework
+  completed --> in_progress: rework, back
+  blocked --> in_progress: rework
+  pending --> completed: complete
+  in_progress --> completed: complete, advance
+  in_review --> completed: complete
+  completed --> completed: complete
+  blocked --> completed: complete, back
+  in_review --> pending: advance, back
+  completed --> blocked: advance
+  blocked --> blocked: advance
+  pending --> pending: back
+  in_progress --> pending: back
+  note right of pending
+    set, pull: any status to the one named
+  end note

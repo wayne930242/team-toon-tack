@@ -17,6 +17,7 @@ import {
 } from "./lib/done/status-check.js";
 import { type CommitInfo, getLatestCommit } from "./lib/git.js";
 import { getStatusTransitions } from "./lib/linear.js";
+import { applyLocalStatus } from "./lib/local-status.js";
 import { sourceIssueToTask } from "./lib/remote-task.js";
 import { fetchIssueDetail, syncSingleIssue } from "./lib/sync/single.js";
 import {
@@ -153,7 +154,7 @@ async function resolveTask(
 		}
 
 		// Set localStatus to in-progress for --from-remote mode
-		remoteTask.localStatus = "in-progress";
+		applyLocalStatus(remoteTask, "claim");
 		console.log(`Fetched: ${remoteTask.id} - ${remoteTask.title}`);
 		return { task: remoteTask };
 	}
@@ -247,7 +248,7 @@ async function completeTask(task: Task, run: DoneRun): Promise<DoneOutcome> {
 	} else {
 		// For Trello, skip full sync (would require adapter-based syncSingleIssue)
 		// Just update local status
-		task.localStatus = "completed";
+		applyLocalStatus(task, "complete");
 		const existingData = await loadCycleData();
 		if (existingData) {
 			const existingTasks = existingData.tasks.filter((t) => t.id !== task.id);

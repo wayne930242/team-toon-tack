@@ -2,6 +2,11 @@
 import { createAdapter } from "./lib/adapters/index.js";
 import { displayTaskWithStatus, getStatusIcon } from "./lib/display.js";
 import { getStatusTransitions, mapLocalStatusToLinear } from "./lib/linear.js";
+import {
+	applyLocalStatus,
+	applySteps,
+	stepLocalStatus,
+} from "./lib/local-status.js";
 import { getFirstTodoStatus } from "./lib/status-helpers.js";
 import {
 	type Config,
@@ -14,13 +19,6 @@ import {
 	saveCycleData,
 	type Task,
 } from "./utils.js";
-
-const LOCAL_STATUS_ORDER: Task["localStatus"][] = [
-	"pending",
-	"in-progress",
-	"completed",
-	"blocked",
-];
 
 function parseArgs(args: string[]): { issueId?: string; setStatus?: string } {
 	let issueId: string | undefined;
@@ -159,29 +157,16 @@ Examples:
 
 	// If setting status
 	if (setStatus) {
-		const currentIndex = LOCAL_STATUS_ORDER.indexOf(task.localStatus);
 		let newLocalStatus: Task["localStatus"] | undefined;
 		let newLinearStatus: string | undefined;
+		// +n/-n walk the registered steps
+		const steps = ["+1", "-1", "+2", "-2"].includes(setStatus)
+			? Number(setStatus)
+			: 0;
 
 		// Parse status change
-		if (setStatus === "+1") {
-			const newIndex = Math.min(
-				currentIndex + 1,
-				LOCAL_STATUS_ORDER.length - 1,
-			);
-			newLocalStatus = LOCAL_STATUS_ORDER[newIndex];
-		} else if (setStatus === "-1") {
-			const newIndex = Math.max(currentIndex - 1, 0);
-			newLocalStatus = LOCAL_STATUS_ORDER[newIndex];
-		} else if (setStatus === "+2") {
-			const newIndex = Math.min(
-				currentIndex + 2,
-				LOCAL_STATUS_ORDER.length - 1,
-			);
-			newLocalStatus = LOCAL_STATUS_ORDER[newIndex];
-		} else if (setStatus === "-2") {
-			const newIndex = Math.max(currentIndex - 2, 0);
-			newLocalStatus = LOCAL_STATUS_ORDER[newIndex];
+		if (steps !== 0) {
+			newLocalStatus = stepLocalStatus(task.localStatus, steps);
 		} else if (
 			["pending", "in-progress", "completed", "blocked"].includes(setStatus)
 		) {
@@ -211,7 +196,8 @@ Examples:
 
 		// Update local status
 		if (newLocalStatus && newLocalStatus !== task.localStatus) {
-			task.localStatus = newLocalStatus;
+			if (steps !== 0) applySteps(task, steps);
+			else applyLocalStatus(task, "set", newLocalStatus);
 			needsSave = true;
 		}
 
