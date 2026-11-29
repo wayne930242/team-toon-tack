@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { findAncestorWithTtt, findTaskByIssueId, type Task } from "./utils.js";
+import {
+	findAncestorWithTtt,
+	findTaskByIssueId,
+	isTransientError,
+	type Task,
+} from "./utils.js";
 
 function task(id: string): Task {
 	return {
@@ -121,4 +126,17 @@ test("findAncestorWithTtt stops at the filesystem root when cwd is outside $HOME
 	if (found.dir === null) {
 		assert.equal(found.search.to, path.parse(deeper).root);
 	}
+});
+
+test("a network error is transient; an input error that echoes the query is not", () => {
+	assert.equal(isTransientError(new Error("read ECONNRESET")), true);
+	assert.equal(isTransientError({ message: "fetch failed" }), true);
+	assert.equal(isTransientError({ status: 503 }), true);
+	assert.equal(
+		isTransientError({
+			message: "Argument Validation Error",
+			raw: { message: "...fragment IssueConnection on IssueConnection..." },
+		}),
+		false,
+	);
 });
