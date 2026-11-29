@@ -1,4 +1,6 @@
 /** A remote-mode claim at the source: read it first, then move it, then store it. */
+
+import { NO_CLAIMER } from "../lib/adapters/types.js";
 import { type TicketWrite, writeTickets } from "../lib/cycle-cache.js";
 import { applyLocalStatus } from "../lib/local-status.js";
 import { assigneeFields } from "../lib/remote-task.js";
@@ -94,9 +96,7 @@ async function claimAtSource(
 ): Promise<boolean> {
 	const claimIssue = remote.adapter.claimIssue?.bind(remote.adapter);
 	if (!claimIssue || !me) {
-		console.error(
-			`❌ ${sourceName}: ${task.id} 未更新 (no current user to claim it for: set current_user in local.toon)`,
-		);
+		console.error(`❌ ${sourceName}: ${task.id} 未更新 (${NO_CLAIMER})`);
 		return false;
 	}
 	const sourceId = (task.sourceId ?? task.linearId) as string;

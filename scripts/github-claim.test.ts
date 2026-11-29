@@ -114,3 +114,28 @@ test("sync --update pushes a local claim through the claim protocol", async () =
 		writesOf(run.requests).map((r) => `${r.method} ${r.path.split("/").pop()}`),
 	).toEqual(["POST labels", "POST assignees"]);
 });
+
+test("sync --update with no current user refuses the claim push instead of a bare label (rv2-F002)", async () => {
+	const ws = makeGitHubWorkspace(
+		{ "1": {} },
+		{
+			labels: MAPPED,
+			localIds: ["SKALD-1"],
+			cached: { "SKALD-1": { status: "Open", localStatus: "in-progress" } },
+		},
+	);
+	const local = path.join(ws.dir, "local.toon");
+	writeFileSync(
+		local,
+		readFileSync(local, "utf8")
+			.replace("status_source: remote", "status_source: local")
+			.replace(/^current_user: .*\n/m, ""),
+	);
+	const run = await runCli(ws, "sync.ts", ["--update"]);
+	expect(run.stdout + run.stderr).toContain(
+		"no current user to claim it for: set current_user in local.toon",
+	);
+	expect(writesOf(run.requests)).toEqual([]);
+	expect(readForge(ws).issues["1"].labels ?? []).toEqual([]);
+	expect(cached(ws)?.localStatus).toBe("in-progress");
+});

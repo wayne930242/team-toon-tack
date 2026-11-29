@@ -15,6 +15,7 @@ import {
 	type TaskSourceType,
 } from "../../utils.js";
 import { createAdapter, type SourceIssue } from "../adapters/index.js";
+import { NO_CLAIMER } from "../adapters/types.js";
 import { clearAllOutput, clearIssueImages, ensureOutputDir } from "../files.js";
 import { MAX_FETCHED_ISSUES } from "../linear-paging.js";
 import { assigneeFields } from "../remote-task.js";
@@ -176,8 +177,12 @@ export async function syncThroughAdapter(
 			statusId: (name) => statusIdMap.get(name),
 			write: async (task, statusId) => {
 				const sourceId = task.sourceId ?? task.linearId;
-				if (!adapter.claimIssue || statusId !== claimId || !me) {
+				if (!adapter.claimIssue || statusId !== claimId) {
 					return adapter.updateIssueStatus(sourceId, statusId);
+				}
+				// A claim needs a claimer: a bare label would fake one
+				if (!me) {
+					return { success: false, error: NO_CLAIMER };
 				}
 				const claim = await adapter.claimIssue({ id: task.id, sourceId }, me);
 				return claim.kind === "claimed" || claim.kind === "reclaimed"

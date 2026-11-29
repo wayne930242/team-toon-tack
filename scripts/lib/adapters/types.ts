@@ -151,6 +151,10 @@ export type ClaimOutcome =
 	| { kind: "contested"; by: string }
 	| { kind: "refused"; reason: string };
 
+/** Why a source with its own claim write (claimIssue) cannot claim without a user. */
+export const NO_CLAIMER =
+	"no current user to claim it for: set current_user in local.toon";
+
 /**
  * What a user typed as a ticket, read by the source: the ticket id ttt
  * keeps it under, or why the input names no ticket of this workspace.
