@@ -17,9 +17,17 @@
 import fs from "node:fs/promises";
 import type { LinearClient } from "@linear/sdk";
 import type { Config, LocalConfig } from "../../utils.js";
+import { sourceCapabilities } from "../adapters/registry.js";
 import { withProcessLock } from "../file-lock.js";
 import { listIssues, localBoardDir, readBoard } from "../local/store.js";
 import type { LocalBoard, LocalIssue } from "../local/types.js";
+import {
+	asMigration,
+	type MigrationMarker,
+	markerPath,
+	readMarker,
+	removeMarker,
+} from "../migration-marker.js";
 import {
 	type IssueEntry,
 	lockPath,
@@ -65,10 +73,20 @@ export interface MigrateOptions {
 /**
  * A real run holds `.ttt/local/migration.lock` throughout: two runs that
  * both found no mapping would each create the whole board under their own
- * ids. A dry run only reads.
+ * ids. It runs as the migration, whose writes the switch's marker lets
+ * pass, and resumes the switch an earlier run left unfinished. A dry run
+ * only reads.
  */
 export async function migrateToLinear(options: MigrateOptions): Promise<void> {
-	if (options.dryRun) return runMigration(options);
+	if (options.dryRun) {
+		if (await readMarker()) {
+			options.log(
+				`An earlier run stopped while switching to Linear (${markerPath()}); 'ttt migrate --to linear' finishes it.`,
+			);
+			return;
+		}
+		return runMigration(options);
+	}
 	await fs.mkdir(localBoardDir(), { recursive: true });
 	return withProcessLock(
 		lockPath(),
@@ -76,8 +94,59 @@ export async function migrateToLinear(options: MigrateOptions): Promise<void> {
 			new MigrateBusyError(
 				`Another ttt migrate is running (${lockPath()}: ${holder}). Wait for it to finish; if no migrate runs on this machine, remove the file.`,
 			),
-		() => runMigration(options),
+		() =>
+			asMigration(async () => {
+				const marker = await readMarker();
+				return marker ? resumeSwitch(options, marker) : runMigration(options);
+			}),
 	);
+}
+
+/**
+ * Finish the switch an earlier run began: from its marker, with no plan and
+ * no create (every issue it moves exists in Linear). When config.toon
+ * already names Linear, only the marker is left to remove.
+ */
+async function resumeSwitch(
+	options: MigrateOptions,
+	marker: MigrationMarker,
+): Promise<void> {
+	const mapping = await readMapping();
+	if (!mapping) {
+		throw new MigrateError(
+			`${markerPath()} records a switch to Linear, but ${mappingPath()} is gone. Restore it from a backup to finish the migration.`,
+		);
+	}
+	options.log(
+		`Finishing the switch to Linear team ${marker.team} that an earlier run began at ${marker.marked_at}.`,
+	);
+	if (sourceCapabilities(options.config).localBoard) {
+		const board = await readBoard();
+		const target = await loadTarget(
+			options.client,
+			options.team,
+			mapping.target.team_id,
+		);
+		const states = mapStates(board.statuses, target);
+		const users = mapUsers(options.config, target);
+		await switchToLinear(
+			options,
+			target,
+			states,
+			users.map,
+			mapping,
+			board,
+			marker,
+		);
+	}
+	await finishSwitch(mapping);
+}
+
+/** The switch is done: the journal says so, then the marker goes. */
+async function finishSwitch(mapping: MigrationFile): Promise<void> {
+	mapping.finished_at = new Date().toISOString();
+	await writeMapping(mapping);
+	await removeMarker();
 }
 
 async function runMigration(options: MigrateOptions): Promise<void> {
@@ -165,6 +234,5 @@ async function runMigration(options: MigrateOptions): Promise<void> {
 	}
 
 	await switchToLinear(options, target, states, users.map, mapping, board);
-	mapping.finished_at = new Date().toISOString();
-	await run.save();
+	await finishSwitch(mapping);
 }

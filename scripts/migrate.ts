@@ -11,6 +11,7 @@ import {
 	mappingPath,
 	migrateToLinear,
 } from "./lib/migrate/linear.js";
+import { readMarker } from "./lib/migration-marker.js";
 import {
 	getPaths,
 	getSourceType,
@@ -42,8 +43,12 @@ with the id Linear will store, so a failed or interrupted run can be rerun:
 it continues where it stopped, never creates an issue twice, and sends
 issues edited since they were created as updates. config.toon switches to
 Linear only after everything succeeded; the board stays as the record of
-what was migrated. A run holds .ttt/local/migration.lock, so a second run
-started meanwhile is refused. Needs Linear credentials (LINEAR_API_KEY or OAuth).
+what was migrated. Before the switch writes cycle.toon, the work orders,
+and config.toon, it writes .ttt/migration.toon; until the switch finishes,
+every command that writes tickets, work orders, or the board refuses, and
+rerunning this command finishes the switch from that file. A run holds
+.ttt/local/migration.lock, so a second run started meanwhile is refused.
+Needs Linear credentials (LINEAR_API_KEY or OAuth).
 
 Examples:
   ttt migrate --to linear --dry-run
@@ -96,7 +101,9 @@ async function migrate(): Promise<void> {
 
 	const config = await loadConfig();
 	const sourceType = getSourceType(config);
-	if (!sourceCapabilities(config).localBoard) {
+	// A switch an earlier run left unfinished resumes whatever config.toon
+	// names by now
+	if (!sourceCapabilities(config).localBoard && !(await readMarker())) {
 		throw new MigrateError(
 			`This workspace's source is ${sourceType}; migrate moves a local board. (A finished migration leaves ${mappingPath()}.)`,
 		);

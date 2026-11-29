@@ -1,6 +1,10 @@
 /**
  * The last step of a migration: config.toon, local.toon, cycle.toon, and the
- * work orders switch to the Linear team and its ids.
+ * work orders switch to the Linear team and its ids. The marker
+ * (.ttt/migration.toon, see lib/migration-marker.ts) is written before the
+ * first of these writes, so until config.toon names Linear no other command
+ * writes tickets, work orders, or the board, and a rerun finishes the switch
+ * from the marker's moves.
  */
 import { encode } from "@toon-format/toon";
 import { type Config, type StatusTransitions, withRetry } from "../../utils.js";
@@ -12,6 +16,11 @@ import {
 	writeTickets,
 } from "../cycle-cache.js";
 import type { LocalBoard } from "../local/types.js";
+import {
+	type MigrationMarker,
+	removeMarker,
+	writeMarker,
+} from "../migration-marker.js";
 import { renameTickets, stampFor } from "../order/store.js";
 import type { MigrateOptions } from "./linear.js";
 import type { MigrationFile } from "./mapping.js";
@@ -24,6 +33,8 @@ export async function switchToLinear(
 	userMap: Map<string, string>,
 	mapping: MigrationFile,
 	board: LocalBoard,
+	/** The marker of an earlier run's switch, when this run resumes it */
+	resumed?: MigrationMarker,
 ): Promise<void> {
 	const { config, localConfig } = options;
 	const labels = await withRetry(() =>
@@ -87,6 +98,23 @@ export async function switchToLinear(
 		localConfig.linear_api_key_env,
 	);
 
+	// The marker before any write of the switch: from here until config.toon
+	// names Linear, other commands refuse to write, and a rerun resumes here
+	const marker: MigrationMarker = resumed ?? {
+		to: "linear",
+		team: target.team.key,
+		started_at: mapping.started_at,
+		marked_at: new Date().toISOString(),
+		tickets: mapping.issues.flatMap((e) =>
+			e.identifier
+				? [{ local: e.local, id: e.id, identifier: e.identifier }]
+				: [],
+		),
+	};
+	if (!resumed) await writeMarker(marker);
+	const moveOf = (local: string | undefined) =>
+		marker.tickets.find((m) => m.local === local);
+
 	// cycle.toon first: same tasks under their Linear ids; estimates and
 	// branches stay. A task already moved (a rerun after a crash) is left
 	// alone. It goes through the one cycle.toon write, under its lock, so a
@@ -94,25 +122,24 @@ export async function switchToLinear(
 	// take an id another ticket there holds refuses the write. A refusal
 	// stops the switch before any work order or config file changes (A-F017).
 	// No cycle.toon: nothing to move.
-	await moveCycleTickets(() =>
+	await moveCycleTickets(Boolean(resumed), () =>
 		writeTickets("migrate", (cycle) => {
 			if (!cycle) return null;
 			const tickets: TicketWrite<"migrate">[] = [];
 			for (const task of cycle.tasks) {
 				if (task.sourceType === "linear") continue;
-				const entry = mapping.issues.find((e) => e.local === task.id);
-				if (!entry?.identifier) continue;
+				const move = moveOf(task.id);
+				if (!move) continue;
 				tickets.push({
 					id: task.id,
 					fields: {
-						id: entry.identifier,
-						linearId: entry.id,
-						sourceId: entry.id,
+						id: move.identifier,
+						linearId: move.id,
+						sourceId: move.id,
 						sourceType: "linear",
 						status: states.get(task.status)?.name ?? task.status,
 						parentIssueId: task.parentIssueId
-							? (mapping.issues.find((e) => e.local === task.parentIssueId)
-									?.identifier ?? task.parentIssueId)
+							? (moveOf(task.parentIssueId)?.identifier ?? task.parentIssueId)
 							: undefined,
 						relations: undefined,
 						url: undefined,
@@ -132,14 +159,10 @@ export async function switchToLinear(
 	// Work orders next: once config.toon names Linear, `ttt order` looks
 	// each ticket up there, where a local id may name another team's issue.
 	// A rerun skips an order this migration already renamed
-	const ids = new Map(
-		mapping.issues
-			.filter((e) => e.identifier)
-			.map((e) => [e.local, e.identifier as string]),
-	);
+	const ids = new Map(marker.tickets.map((m) => [m.local, m.identifier]));
 	const renamed = await renameTickets(
 		ids,
-		`ttt migrate moved the tickets to Linear (${mapping.started_at})`,
+		`ttt migrate moved the tickets to Linear (${marker.started_at})`,
 		stampFor(localConfig),
 	);
 	if (renamed.length > 0) {
@@ -161,15 +184,25 @@ export async function switchToLinear(
 
 /**
  * Run the cycle.toon move; a ticket that would take a taken id names what
- * to do. Nothing else of the switch has been written then, and the Linear
- * issues created so far stay on record in the mapping, so a rerun creates
- * none of them again.
+ * to do. Nothing else of the switch has been written then, so the marker
+ * this run wrote goes too (one an earlier run left stays: its work orders
+ * may already hold the Linear ids), and the Linear issues created so far
+ * stay on record in the mapping, so a rerun creates none of them again.
  */
-async function moveCycleTickets(move: () => Promise<unknown>): Promise<void> {
+async function moveCycleTickets(
+	resumed: boolean,
+	move: () => Promise<unknown>,
+): Promise<void> {
 	try {
 		await move();
 	} catch (error) {
 		if (!(error instanceof TicketIdTakenError)) throw error;
+		if (resumed) {
+			throw new Error(
+				`${error.message} The switch an earlier run began stays unfinished, so commands still refuse to write. Remove or rename that other ticket in cycle.toon, then rerun 'ttt migrate --to linear'.`,
+			);
+		}
+		await removeMarker();
 		throw new Error(
 			`${error.message} The work orders, cycle.toon, and config.toon are unchanged, and the source is still the local board. Remove or rename that other ticket in cycle.toon, then rerun 'ttt migrate --to linear': the Linear issues created so far are reused.`,
 		);

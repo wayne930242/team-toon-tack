@@ -12,6 +12,7 @@ import path from "node:path";
 import { decode, encode } from "@toon-format/toon";
 import { getPaths, type LocalConfig } from "../../utils.js";
 import { withFileLock, withProcessLock } from "../file-lock.js";
+import { refuseDuringMigration } from "../migration-marker.js";
 import {
 	addTickets,
 	adoptCarried,
@@ -138,6 +139,8 @@ async function writeOrderFile(
 	order: WorkOrder,
 	options: { keepRev?: boolean } = {},
 ): Promise<WorkOrder> {
+	// A migration's unfinished switch: the ids may not agree (A-F018)
+	await refuseDuringMigration();
 	// validateOrder also puts the fields in one fixed order and drops unset ones
 	const next = validateOrder({
 		...order,

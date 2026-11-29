@@ -16,6 +16,7 @@ import { decode, encode } from "@toon-format/toon";
 import type { CycleData, Task } from "../utils.js";
 import { writeFileAtomic } from "./atomic-file.js";
 import { withFileLock } from "./file-lock.js";
+import { refuseDuringMigration } from "./migration-marker.js";
 import { getPaths } from "./paths.js";
 
 export async function loadCycleData(): Promise<CycleData | null> {
@@ -58,6 +59,8 @@ export async function updateCycleData(
 				`${cyclePath} is locked by ${holder}. Wait for that command to finish; if none runs, remove ${cyclePath}.lock.`,
 			),
 		async () => {
+			// A migration's unfinished switch: the ids may not agree (A-F018)
+			await refuseDuringMigration();
 			const current = await loadCycleData();
 			const next = change(current);
 			if (!next) return current;

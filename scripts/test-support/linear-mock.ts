@@ -20,6 +20,8 @@ import {
 	readFileSync,
 	writeFileSync,
 } from "node:fs";
+import fsp from "node:fs/promises";
+import path from "node:path";
 
 const STATES = [
 	{ id: "s-backlog", name: "Backlog", type: "backlog" },
@@ -118,6 +120,21 @@ class InputError extends Error {}
 class NotFound extends InputError {}
 
 const statePath = process.env.MOCK_LINEAR_STATE;
+
+// MOCK_CRASH_BEFORE_WRITE and MOCK_CRASH_AFTER_WRITE name files (base
+// names): the process dies right before, or right after, it moves a new copy
+// of one into place, as a crash between two writes would
+const crashBefore = envList("MOCK_CRASH_BEFORE_WRITE");
+const crashAfter = envList("MOCK_CRASH_AFTER_WRITE");
+if (crashBefore.length > 0 || crashAfter.length > 0) {
+	const rename = fsp.rename;
+	fsp.rename = (async (from, to) => {
+		const name = path.basename(String(to));
+		if (crashBefore.includes(name)) process.exit(137);
+		await rename(from, to);
+		if (crashAfter.includes(name)) process.exit(137);
+	}) as typeof fsp.rename;
+}
 
 function loadState(): MockState {
 	if (statePath) return JSON.parse(readFileSync(statePath, "utf8"));

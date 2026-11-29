@@ -7,6 +7,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { decode, encode } from "@toon-format/toon";
 import { withFileLock } from "../file-lock.js";
+import { refuseDuringMigration } from "../migration-marker.js";
 import { getPaths } from "../paths.js";
 import {
 	LOCAL_RELATION_TYPES,
@@ -48,6 +49,8 @@ function tempPath(file: string): string {
 }
 
 async function writeAtomic(file: string, value: unknown): Promise<void> {
+	// A migration's unfinished switch: the ids may not agree (A-F018)
+	await refuseDuringMigration();
 	const temp = tempPath(file);
 	try {
 		await fs.writeFile(temp, encode(value), "utf8");
@@ -63,6 +66,7 @@ async function writeAtomic(file: string, value: unknown): Promise<void> {
  * (refused with EEXIST when the name is taken, unlike rename).
  */
 async function writeNew(file: string, value: unknown): Promise<void> {
+	await refuseDuringMigration();
 	const temp = tempPath(file);
 	try {
 		await fs.writeFile(temp, encode(value), "utf8");

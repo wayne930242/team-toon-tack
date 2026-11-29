@@ -447,6 +447,8 @@ The plan reports what is not transferred: estimates off the team's scale, cycles
 Each step is journaled with its destination ID before it is sent, so interrupted runs can resume without duplicates and send local edits as updates.
 A lock prevents concurrent migrations.
 Only after success do configuration, cached tasks, and work orders switch to Linear IDs; the local board remains as a record.
+Before that switch writes anything it records `.ttt/migration.toon`; until `config.toon` names Linear, every command that writes tickets, work orders, or the board refuses, since they may name one ticket by two IDs, and rerunning `ttt migrate --to linear` finishes the switch from that file.
+Reading commands still run.
 An order still working a ticket missing from the board blocks migration rather than leaving an ambiguous ID.
 
 ### `ttt skills` / `ttt skill`

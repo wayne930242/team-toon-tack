@@ -584,6 +584,8 @@ describe("ttt migrate --to linear", () => {
 		);
 		expect(refused.stderr).toContain("rerun");
 		expect(files()).toEqual(before);
+		// Nor is any command blocked: the refused run left no marker
+		expect(existsSync(path.join(ws.dir, "migration.toon"))).toBe(false);
 
 		// With the stale ENG-3 gone, the rerun finishes on the issues it made
 		writeFileSync(cyclePath, encode(cycle));
@@ -602,6 +604,165 @@ describe("ttt migrate --to linear", () => {
 			["ENG-2", "One"],
 			["ENG-3", "Two"],
 		]);
+	}, 90_000);
+
+	test("a migration that stopped between the work orders and config.toon blocks every write until its rerun finishes it (A-F018)", async () => {
+		// Local ENG-1 (sealed in one order) and ENG-2 (in review in another)
+		// become Linear ENG-2 and ENG-3
+		const ws = await makeLocalWorkspace(["--team", "ENG"]);
+		writeFileSync(ws.statePath, JSON.stringify({ issues: {}, nextNumber: 2 }));
+		const order = "app/2026-11-12-a";
+		const other = "app/2026-11-12-b";
+		const steps: [string, string[]][] = [
+			["create.ts", ["-t", "One", "-a", "alice"]],
+			["create.ts", ["-t", "Two", "-a", "alice"]],
+			["order.ts", ["open", order]],
+			["claim.ts", ["ENG-1", "--order", order]],
+			[
+				"order.ts",
+				["set", order, "ENG-1", "--head", "abc1234", "--review", "P0/P1=0"],
+			],
+			["order.ts", ["review", order, "ENG-1"]],
+			["order.ts", ["seal", order, "--gated-head", "abc1234"]],
+			["order.ts", ["open", other]],
+			["claim.ts", ["ENG-2", "--order", other]],
+			["order.ts", ["review", other, "ENG-2"]],
+		];
+		for (const [script, args] of steps) {
+			const result = await runLocal(ws, script, args);
+			expect(result.exitCode, `${script}: ${result.stderr}`).toBe(0);
+		}
+		const issueStatus = (id: string) =>
+			readToonFile<{ state: string }>(
+				path.join(ws.dir, "local", "issues", `${id}.toon`),
+			).state;
+		expect([issueStatus("ENG-1"), issueStatus("ENG-2")]).toEqual([
+			"In Review",
+			"In Review",
+		]);
+		const orderFile = path.join(ws.dir, "orders", "app", "2026-11-12-a.toon");
+		const otherFile = path.join(ws.dir, "orders", "app", "2026-11-12-b.toon");
+		const ticketsOf = (file: string) =>
+			readToonFile<{ tickets: { id: string }[] }>(file).tickets.map(
+				(t) => t.id,
+			);
+		const sourceType = () =>
+			readToonFile<{ source: { type: string } }>(
+				path.join(ws.dir, "config.toon"),
+			).source.type;
+
+		// The run dies after the work orders took the Linear ids, before
+		// config.toon names Linear
+		const crashed = await migrate(ws, [], {
+			MOCK_CRASH_BEFORE_WRITE: "local.toon",
+		});
+		expect(crashed.exitCode).toBe(137);
+		expect([ticketsOf(orderFile), ticketsOf(otherFile)]).toEqual([
+			["ENG-2"],
+			["ENG-3"],
+		]);
+		expect(sourceType()).toBe("local");
+
+		const files = () => {
+			const list = (dir: string): string[] =>
+				readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+					e.isDirectory()
+						? list(path.join(dir, e.name))
+						: [path.join(dir, e.name)],
+				);
+			return Object.fromEntries(
+				list(ws.dir).map((f) => [
+					path.relative(ws.dir, f),
+					readFileSync(f, "utf8"),
+				]),
+			);
+		};
+		const before = files();
+		// order close would complete the board's own ENG-2 by the renamed id
+		const close = await runLocal(ws, "order.ts", [
+			"close",
+			order,
+			"--merged",
+			"def5678",
+		]);
+		expect(close.exitCode, close.stdout).not.toBe(0);
+		expect(close.stdout + close.stderr).toContain("ttt migrate --to linear");
+		for (const [script, args] of [
+			["estimate.ts", ["ENG-2", "1"]],
+			["create.ts", ["-t", "Three"]],
+			["order.ts", ["drop", order, "ENG-2", "--reason", "probe"]],
+		] as [string, string[]][]) {
+			const refused = await runLocal(ws, script, args);
+			expect(refused.exitCode, `${script}: ${refused.stdout}`).not.toBe(0);
+			expect(refused.stdout + refused.stderr).toContain(
+				"ttt migrate --to linear",
+			);
+		}
+		expect(files()).toEqual(before);
+		expect([issueStatus("ENG-1"), issueStatus("ENG-2")]).toEqual([
+			"In Review",
+			"In Review",
+		]);
+		// Reading still works (cycle.toon moved first: ENG-1 is ENG-2 there)
+		const show = await runLocal(ws, "show.ts", ["ENG-2"]);
+		expect(show.exitCode, show.stderr).toBe(0);
+
+		// The rerun finishes the switch from the marker and removes it; a new
+		// plan would refuse the order naming ENG-3, which the board lacks
+		const rerun = await migrate(ws, []);
+		expect(rerun.exitCode, rerun.stderr).toBe(0);
+		expect(rerun.requests.filter((r) => r.name === "createIssue")).toEqual([]);
+		expect(sourceType()).toBe("linear");
+		expect(existsSync(path.join(ws.dir, "migration.toon"))).toBe(false);
+		expect([ticketsOf(orderFile), ticketsOf(otherFile)]).toEqual([
+			["ENG-2"],
+			["ENG-3"],
+		]);
+		expect(
+			readToonFile<{ tasks: { id: string; title: string }[] }>(
+				path.join(ws.dir, "cycle.toon"),
+			)
+				.tasks.map((t) => [t.id, t.title])
+				.sort(),
+		).toEqual([
+			["ENG-2", "One"],
+			["ENG-3", "Two"],
+		]);
+	}, 120_000);
+
+	test("a migration that stopped after config.toon switched still blocks writes; its rerun only removes the marker (A-F018)", async () => {
+		const ws = await makeLocalWorkspace();
+		for (const title of ["One", "Two"]) {
+			const created = await runLocal(ws, "create.ts", ["-t", title]);
+			expect(created.exitCode, created.stderr).toBe(0);
+		}
+		const crashed = await migrate(ws, [], {
+			MOCK_CRASH_AFTER_WRITE: "config.toon",
+		});
+		expect(crashed.exitCode).toBe(137);
+		const config = readToonFile<{ source: { type: string } }>(
+			path.join(ws.dir, "config.toon"),
+		);
+		expect(config.source.type).toBe("linear");
+		const marker = path.join(ws.dir, "migration.toon");
+		expect(existsSync(marker)).toBe(true);
+		const linear = { LINEAR_API_KEY: "test-key" };
+		const estimate = await runLocal(ws, "estimate.ts", ["ENG-1", "2"], linear);
+		expect(estimate.exitCode).not.toBe(0);
+		expect(estimate.stdout + estimate.stderr).toContain(
+			"ttt migrate --to linear",
+		);
+
+		const rerun = await migrate(ws, []);
+		expect(rerun.exitCode, rerun.stderr).toBe(0);
+		expect(rerun.requests.filter((r) => MUTATIONS.test(r.name))).toEqual([]);
+		expect(existsSync(marker)).toBe(false);
+		const mapping = readToonFile<{ finished_at?: string }>(
+			path.join(ws.dir, "local", "migration-linear.toon"),
+		);
+		expect(mapping.finished_at).toBeDefined();
+		const after = await runLocal(ws, "estimate.ts", ["ENG-1", "2"], linear);
+		expect(after.exitCode, after.stderr).toBe(0);
 	}, 90_000);
 
 	test("an order still working a ticket that is not on the board refuses the migration", async () => {
