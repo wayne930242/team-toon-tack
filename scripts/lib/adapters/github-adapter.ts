@@ -6,6 +6,7 @@
  * issue is null, every other failure throws.
  */
 import type { UserConfig } from "../../utils.js";
+import { forgeIssueFilter } from "./forge/list.js";
 import {
 	type ForgeLabels,
 	forgeStatuses,
@@ -151,52 +152,22 @@ export class GitHubAdapter implements TaskSourceAdapter {
 	 * dropped. Every page is read, up to `limit` issues.
 	 */
 	async getIssues(options: GetIssuesOptions): Promise<SourceIssue[]> {
-		const statuses = forgeStatuses(this.labels);
-		const wanted = options.statusNames?.filter(Boolean);
-		const closedWanted =
-			!wanted ||
-			statuses.some(
-				(s) =>
-					wanted.includes(s.name) &&
-					(s.type === "completed" || s.type === "canceled"),
-			);
-		const lower = (values: string[] | undefined) =>
-			new Set((values ?? []).map((v) => v.toLowerCase()));
-		const labelNames = lower(options.labelNames);
-		const excluded = lower(options.excludeLabels);
-		const assignees = lower(options.assigneeEmails);
-		const limit = options.limit ?? Number.POSITIVE_INFINITY;
-
-		const keep = (issue: SourceIssue): boolean => {
-			if (issue.isPullRequest) return false;
-			if (wanted && !wanted.includes(issue.status)) return false;
-			const names = issue.labels.map((l) => l.toLowerCase());
-			if (labelNames.size > 0 && !names.some((n) => labelNames.has(n))) {
-				return false;
-			}
-			if (names.some((n) => excluded.has(n))) return false;
-			if (
-				assignees.size > 0 &&
-				!issue.assignees.some((a) => assignees.has(a.toLowerCase()))
-			) {
-				return false;
-			}
-			return true;
-		};
-
+		const { closedWanted, keep, onlyAssignee, limit } = forgeIssueFilter(
+			options,
+			forgeStatuses(this.labels),
+		);
 		const matching = (items: GhIssue[]) =>
 			items.map((raw) => this.toIssue(raw)).filter(keep);
-		// One login is asked of GitHub; several are matched here
-		const [only] = assignees.size === 1 ? [...assignees] : [];
-		const byAssignee = only ? `&assignee=${encodeURIComponent(only)}` : "";
+		const byAssignee = onlyAssignee
+			? `&assignee=${encodeURIComponent(onlyAssignee)}`
+			: "";
 		const raw = await fetchAllPages<GhIssue>(
 			this.transport,
 			`${this.base}/issues?state=${closedWanted ? "all" : "open"}${byAssignee}`,
 			"listing issues",
 			{ until: (items) => matching(items).length >= limit },
 		);
-		const found = matching(raw);
-		return found.slice(0, limit);
+		return matching(raw).slice(0, limit);
 	}
 
 	/**
