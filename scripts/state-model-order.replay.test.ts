@@ -12,6 +12,7 @@ import type { WorkOrder } from "./lib/order/types.js";
 import {
 	type LinearWorkspace,
 	makeLinearWorkspace,
+	readLocalStatuses,
 	readRemote,
 	runCli,
 } from "./test-support/linear-workspace.js";
@@ -249,6 +250,64 @@ test("OrderClose local mode: a ticket the source sent back after its review was 
 	);
 	assert.notEqual(readOrder(ws).stage, "closed");
 });
+
+test("OrderClose local mode: a send-back stays refused after a plain sync pulled it into cycle.toon (A-F008)", async () => {
+	const ws = await sealedWithTwo({ status_source: "local" });
+	const up = await runCli(ws, "sync.ts", ["--update"]);
+	assert.equal(up.exitCode, 0, up.stderr);
+	assert.equal(readRemote(ws)["MP-1"].status, "In Review");
+	const remote = JSON.parse(readFileSync(ws.statePath, "utf8"));
+	remote.issues["MP-1"].state = "s-progress";
+	writeFileSync(ws.statePath, JSON.stringify(remote));
+	// A read-only sync: cycle.toon now shows In Progress, as the source does
+	const pull = await runCli(ws, "sync.ts", []);
+	assert.equal(pull.exitCode, 0, pull.stderr);
+	assert.equal(readLocalStatuses(ws)["MP-1"], "in-progress");
+
+	const c = await order(ws, ["close", ORDER, "--merged", "bbbbbbb"]);
+	assert.equal(c.exitCode, 1, c.stdout);
+	assert.match(c.stdout + c.stderr, /MP-1.*In Progress at the source/);
+	assert.deepEqual(
+		[readRemote(ws)["MP-1"].status, readRemote(ws)["MP-2"].status],
+		["In Progress", "Done"],
+	);
+	assert.notEqual(readOrder(ws).stage, "closed");
+});
+
+test(
+	"OrderClose local mode: a ticket reviewed again here after a send-back closes, its new review not pushed yet (A-F008)",
+	{ timeout: 20000 },
+	async () => {
+		const ws = await sealedWithTwo({ status_source: "local" });
+		assert.equal((await runCli(ws, "sync.ts", ["--update"])).exitCode, 0);
+		const remote = JSON.parse(readFileSync(ws.statePath, "utf8"));
+		remote.issues["MP-1"].state = "s-progress";
+		writeFileSync(ws.statePath, JSON.stringify(remote));
+		assert.equal((await runCli(ws, "sync.ts", [])).exitCode, 0);
+		// Reworked and reviewed again on this machine, then gated and sealed
+		const rw = await order(ws, ["rework", ORDER, "MP-1", "--reason", "fix"]);
+		assert.equal(rw.exitCode, 0, rw.stdout + rw.stderr);
+		await order(ws, [
+			"set",
+			ORDER,
+			"MP-1",
+			"--head",
+			"3333333",
+			"--review",
+			"ok",
+		]);
+		assert.equal((await order(ws, ["review", ORDER, "MP-1"])).exitCode, 0);
+		const s = await order(ws, ["seal", ORDER, "--gated-head", "ccccccc"]);
+		assert.equal(s.exitCode, 0, s.stdout + s.stderr);
+
+		const c = await order(ws, ["close", ORDER, "--merged", "bbbbbbb"]);
+		assert.equal(c.exitCode, 0, c.stdout + c.stderr);
+		assert.deepEqual(
+			[readRemote(ws)["MP-1"].status, readRemote(ws)["MP-2"].status],
+			["Done", "Done"],
+		);
+	},
+);
 
 test(
 	"OrderClose#2 OneOrderComment: two close runs at once comment twice",

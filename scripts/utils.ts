@@ -268,6 +268,13 @@ export interface Task {
 	estimate?: TaskEstimate;
 	/** Estimate points at the source, where it has them */
 	points?: number;
+	/**
+	 * When `sync --update` last pushed this ticket's local review to the
+	 * source (status_source: local); a later local-only status change clears
+	 * it. Tells `ttt order close` a review the source sent back from one it
+	 * never saw. Kept across syncs.
+	 */
+	reviewPushedAt?: string;
 	relations?: { type: "blocks" | "blocked_by" | "related"; issueId: string }[];
 }
 
@@ -631,6 +638,7 @@ export function preserveLocalTaskFields(task: Task, existingTask?: Task): Task {
 		...task,
 		branch: existingTask.branch ?? task.branch,
 		estimate: existingTask.estimate ?? task.estimate,
+		reviewPushedAt: existingTask.reviewPushedAt ?? task.reviewPushedAt,
 	};
 }
 

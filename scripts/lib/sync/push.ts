@@ -54,6 +54,10 @@ export interface PushPlan {
 export interface PushResult {
 	pushed: number;
 	failed: string[];
+	/** Tickets whose local review this push moved to the testing status */
+	reviewed: string[];
+	/** When the push ran */
+	at: string;
 }
 
 /** The progress line a push starts with; the caller prints it before its queries. */
@@ -71,6 +75,8 @@ export async function pushLocalStatuses(
 ): Promise<PushResult> {
 	let pushCount = 0;
 	const failed: string[] = [];
+	const reviewed: string[] = [];
+	const at = new Date().toISOString();
 
 	for (const task of tasks) {
 		const targetName = plan.targetFor(task);
@@ -88,6 +94,7 @@ export async function pushLocalStatuses(
 		if (result.success) {
 			console.log(`  ${task.id} → ${targetName}`);
 			pushCount++;
+			if (task.localStatus === "in-review") reviewed.push(task.id);
 		} else {
 			console.error(`  Failed to update ${task.id}:`, result.error);
 			failed.push(task.id);
@@ -99,7 +106,7 @@ export async function pushLocalStatuses(
 	} else if (failed.length === 0) {
 		console.log("No local changes to push.");
 	}
-	return { pushed: pushCount, failed };
+	return { pushed: pushCount, failed, reviewed, at };
 }
 
 /**

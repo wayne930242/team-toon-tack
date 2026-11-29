@@ -92,7 +92,7 @@ ttt order carry MP-2 --to auto --project app --text notice.md
 每張審查中的票都走與 `ttt done` 相同的完成流程，因此會套用 `completion_mode` 和上層任務更新規則。
 每張完成的票會收到一則留言，記下該票的 MR、合併 commit、版本（若有提供）與工單 ID。
 已剔除或退回的票不會異動。
-`status_source: local` 時，`close` 一樣會在任務來源完成這些票。來源仍是 Todo 或 In Progress 的票，若與 `cycle.toon` 上次看到的狀態相同，表示審查從未推送，照常結案；若來源在那之後把它退回（例如 `sync --update` 已推送審查之後），則和 remote 模式一樣拒絕。
+`status_source: local` 時，`close` 一樣會在任務來源完成這些票。來源仍是 Todo 或 In Progress 的票，若與 `cycle.toon` 上次看到的狀態相同，表示審查從未推送，照常結案；若來源在那之後把它退回（例如 `sync --update` 已推送審查之後），則和 remote 模式一樣拒絕。`sync --update` 推送審查時會在 `cycle.toon` 記下時間，所以即使之後單純的 `sync` 把退回的狀態抄進 `cycle.toon`，仍會拒絕；之後在本機再跑 `order review` 或 `rework` 會清掉這筆紀錄，因為新的審查還沒推送。
 同一張工單一次只跑一個 `close`：第二次執行會等第一次結束，最多五分鐘，再略過已完成的票。
 
 若任務來源的票已取消，或封單後已移出審查狀態，須先剔除該票或把它送回審查，才能結案。

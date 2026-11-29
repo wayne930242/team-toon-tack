@@ -85,7 +85,7 @@ async function closeOrder(
 		: null;
 	const updates = new Map<string, string | null>();
 	const cached = localMode
-		? new Map((await loadCycleData())?.tasks.map((t) => [t.id, t.status]))
+		? new Map((await loadCycleData())?.tasks.map((t) => [t.id, t]))
 		: undefined;
 
 	for (const ticket of order.tickets) {
@@ -106,7 +106,9 @@ async function closeOrder(
 			remote,
 			dryRun,
 			localMode,
-			seenStatus: (ticketId) => cached?.get(ticketId),
+			seenStatus: (ticketId) => cached?.get(ticketId)?.status,
+			reviewPushed: (ticketId) =>
+				cached?.get(ticketId)?.reviewPushedAt !== undefined,
 		});
 		results.push(result);
 

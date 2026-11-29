@@ -57,6 +57,8 @@ export interface SaveSyncedOptions {
 	 * the fetch may have read the source, so it keeps that copy's statuses.
 	 */
 	startedFrom: Map<string, Task>;
+	/** The push this sync ran first: its reviews are recorded on the tickets */
+	pushed?: { reviewed: string[]; at: string };
 }
 
 /** True when another command changed the ticket's statuses since the sync started. */
@@ -96,6 +98,11 @@ export async function saveSynced(
 			}
 			return preserveLocalTaskFields(next, copy);
 		});
+		// A review this sync pushed is on record, so a later send-back shows
+		const reviewed = new Set(options.pushed?.reviewed);
+		for (const task of tasks) {
+			if (reviewed.has(task.id)) task.reviewPushedAt = options.pushed?.at;
+		}
 		if (!options.singleIssueId) {
 			const fetched = new Set(tasks.map((t) => t.id));
 			for (const copy of current?.tasks ?? []) {

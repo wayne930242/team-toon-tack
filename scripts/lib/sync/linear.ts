@@ -544,6 +544,7 @@ export async function syncLinear(
 		singleIssueId,
 		priorityOrder: config.priority_order,
 		startedFrom: existingTasksMap,
+		pushed,
 		pull: (task, cached) =>
 			resolvePull(
 				cached.localStatus,

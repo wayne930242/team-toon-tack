@@ -197,6 +197,9 @@ function applyStatusUpdates(
 		if (!task) continue;
 		if (statusName === null) {
 			applyLocalStatus(task, LOCAL_EVENT[localStatus] ?? "set", localStatus);
+			// The source has not seen this change: a review pushed before it
+			// is no longer the ticket's latest
+			delete task.reviewPushedAt;
 		} else {
 			task.status = statusName;
 			applyLocalStatus(
