@@ -281,6 +281,7 @@ export async function syncTrello(
 	await saveSynced({ cycleId: teamId, cycleName: boardName }, tasks, {
 		singleIssueId,
 		priorityOrder: config.priority_order,
+		startedFrom: existingTasksMap,
 		pull: (task, cached) =>
 			resolvePull(
 				cached.localStatus,

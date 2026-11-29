@@ -506,6 +506,7 @@ export async function syncLinear(
 	await saveSynced({ cycleId: cycleId ?? `team:${teamId}`, cycleName }, tasks, {
 		singleIssueId,
 		priorityOrder: config.priority_order,
+		startedFrom: existingTasksMap,
 		pull: (task, cached) =>
 			resolvePull(
 				cached.localStatus,

@@ -48,12 +48,27 @@ export interface SaveSyncedOptions {
 	 * sync fetched.
 	 */
 	pull: (synced: Task, cached: Task) => Task["localStatus"];
+	/**
+	 * cycle.toon's tickets as the sync read them before fetching. A ticket
+	 * whose cached copy changed since was written by another command after
+	 * the fetch may have read the source, so it keeps that copy's statuses.
+	 */
+	startedFrom: Map<string, Task>;
+}
+
+/** True when another command changed the ticket's statuses since the sync started. */
+function changedSince(cached: Task, started: Task | undefined): boolean {
+	return (
+		!started ||
+		started.localStatus !== cached.localStatus ||
+		started.status !== cached.status
+	);
 }
 
 /**
  * Write the synced tickets under one cycle. Each one is resolved against
  * cycle.toon as it is at the write, so a claim made while the sync fetched
- * is kept, with its local fields.
+ * is kept, with its local fields and the source status it wrote.
  */
 export async function saveSynced(
 	cycle: { cycleId: string; cycleName: string },
@@ -66,7 +81,13 @@ export async function saveSynced(
 			const copy = cached.get(task.id);
 			if (!copy) return task;
 			const next = { ...task };
-			applyLocalStatus(next, "pull", options.pull(task, copy));
+			if (changedSince(copy, options.startedFrom.get(task.id))) {
+				// Newer than this sync's read of the source: the next sync reads it
+				next.status = copy.status;
+				applyLocalStatus(next, "pull", copy.localStatus);
+			} else {
+				applyLocalStatus(next, "pull", options.pull(task, copy));
+			}
 			return preserveLocalTaskFields(next, copy);
 		});
 		sortByPriority(tasks, options.priorityOrder);

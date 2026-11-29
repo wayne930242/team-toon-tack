@@ -288,3 +288,23 @@ test("sync (Trello): a single-card sync whose lookup fails or misses changes not
 	assert.match(missing.stderr, /Card NoSuchCa not found/);
 	assert.equal(readFileSync(cyclePath, "utf8"), before);
 });
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+test("sync (Linear): a claim landing while a remote-mode sync fetches is not undone by its older read (A-F005)", async () => {
+	const ws = makeLinearWorkspace({ "MP-1": { state: "s-todo" } });
+	// The sync reads MP-1 as Todo, then is held before it writes cycle.toon
+	const s = runCli(ws, "sync.ts", [], {
+		MOCK_LINEAR_DELAY: "issue_comments=2500",
+	});
+	await sleep(1200);
+	const c = await runCli(ws, "claim.ts", ["MP-1"]);
+	assert.equal(c.exitCode, 0, c.stderr);
+	const rs = await s;
+	assert.equal(rs.exitCode, 0, rs.stderr);
+
+	assert.equal(readRemote(ws)["MP-1"].status, "In Progress");
+	const cached = readCycle(ws).tasks.find((t) => t.id === "MP-1");
+	assert.equal(cached?.localStatus, "in-progress");
+	assert.equal(cached?.status, "In Progress");
+});
