@@ -219,6 +219,7 @@ In remote mode each ticket takes its status from the source; in local mode a loc
 A ticket in progress or in review here stays in `cycle.toon` while it is open at the source, even when it left the filter.
 Only `--update` writes to the source: in-progress goes to the in-progress status, in-review to the testing status, and completed to the done status, where remote-mode `ttt done` leaves it.
 A ticket the source refuses keeps its local status and the other tickets still go; the sync then exits 1.
+`ttt sync <id> --update` looks the ticket up first and pushes only that ticket.
 A sync that fails, or a ticket the source does not have, exits 1 and leaves `cycle.toon` unchanged.
 A local board writes directly to disk and has nothing to sync.
 

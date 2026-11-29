@@ -39,7 +39,7 @@ Arguments:
   issue-id    Optional. Sync only this specific issue (e.g., MP-624; on
               Trello the card's shortLink, e.g., aB3dE5fG). A ticket the
               source does not have, or a failed lookup, exits 1 and
-              changes nothing.
+              changes nothing. With --update, only this ticket is pushed.
 
 Options:
   --all       Sync all issues regardless of status (default: only Todo/In Progress)

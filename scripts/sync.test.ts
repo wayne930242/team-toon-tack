@@ -333,3 +333,53 @@ test("sync (Linear): --update exits 1 when the source refuses a push, and still 
 		"MP-2": "in-progress",
 	});
 });
+
+test("sync (Trello): sync <shortLink> --update checks the card first and pushes only it (A-F007)", async () => {
+	const ws = makeTrelloWorkspace(
+		{ TodoCard: { list: "list-todo" }, WorkCard: { list: "list-todo" } },
+		{ localConfig: { status_source: "local" } },
+	);
+	editCycle(ws, (d) => {
+		for (const t of d.tasks) t.localStatus = "in-progress";
+	});
+	const missing = await runCli(ws, "sync.ts", ["NoSuchCa", "--update"]);
+	assert.equal(missing.exitCode, 1);
+	assert.match(missing.stderr, /Card NoSuchCa not found/);
+	assert.deepEqual(
+		[readBoard(ws).TodoCard.status, readBoard(ws).WorkCard.status],
+		["Todo", "Todo"],
+		"nothing moved at the source",
+	);
+
+	const one = await runCli(ws, "sync.ts", ["WorkCard", "--update"]);
+	assert.equal(one.exitCode, 0, one.stderr);
+	assert.deepEqual(
+		[readBoard(ws).TodoCard.status, readBoard(ws).WorkCard.status],
+		["Todo", "In Progress"],
+	);
+});
+
+test("sync (Linear): sync <id> --update checks the ticket first and pushes only it (A-F007)", async () => {
+	const ws = makeLinearWorkspace(
+		{ "MP-1": { state: "s-todo" }, "MP-2": { state: "s-todo" } },
+		{ localConfig: { status_source: "local" } },
+	);
+	editCycle(ws, (d) => {
+		for (const t of d.tasks) t.localStatus = "in-progress";
+	});
+	const missing = await runCli(ws, "sync.ts", ["MP-9", "--update"]);
+	assert.equal(missing.exitCode, 1);
+	assert.match(missing.stderr, /Issue MP-9 not found/);
+	assert.equal(
+		missing.requests.some((r) => r.name === "updateIssue"),
+		false,
+		"nothing moved at the source",
+	);
+
+	const one = await runCli(ws, "sync.ts", ["MP-2", "--update"]);
+	assert.equal(one.exitCode, 0, one.stderr);
+	assert.deepEqual(
+		[readRemote(ws)["MP-1"].status, readRemote(ws)["MP-2"].status],
+		["Todo", "In Progress"],
+	);
+});

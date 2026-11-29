@@ -119,7 +119,31 @@ async function resolveCycle(
 	return { cycleId, cycleName };
 }
 
-/** The issues to sync: one by id, or every one the filter matches. */
+/**
+ * The one issue a single-ticket sync names. One Linear lacks exits 1
+ * before anything is pushed or written.
+ */
+async function findSingleIssue(
+	client: LinearClient,
+	singleIssueId: string,
+): Promise<{ id: string; identifier: string }> {
+	console.log(`Fetching issue ${singleIssueId}...`);
+	const searchResult = await withRetry(
+		() => client.searchIssues(singleIssueId),
+		{ label: `search ${singleIssueId}` },
+	);
+	const matchingIssue = searchResult.nodes.find(
+		(i) => i.identifier === singleIssueId,
+	);
+
+	if (!matchingIssue) {
+		console.error(`Issue ${singleIssueId} not found.`);
+		process.exit(1);
+	}
+	return matchingIssue;
+}
+
+/** The issues to sync: every one the filter matches. */
 async function fetchIssues(
 	client: LinearClient,
 	filterParts: {
@@ -131,25 +155,7 @@ async function fetchIssues(
 		userEmails: string[];
 		description: string;
 	},
-	singleIssueId: string | undefined,
 ): Promise<Array<{ id: string; identifier: string }>> {
-	if (singleIssueId) {
-		console.log(`Fetching issue ${singleIssueId}...`);
-		const searchResult = await withRetry(
-			() => client.searchIssues(singleIssueId),
-			{ label: `search ${singleIssueId}` },
-		);
-		const matchingIssue = searchResult.nodes.find(
-			(i) => i.identifier === singleIssueId,
-		);
-
-		if (!matchingIssue) {
-			console.error(`Issue ${singleIssueId} not found.`);
-			process.exit(1);
-		}
-		return [matchingIssue];
-	}
-
 	const { teamId, cycleId, syncAll, syncStatuses, filterLabels, userEmails } =
 		filterParts;
 	console.log(`Fetching issues ${filterParts.description}...`);
@@ -371,10 +377,19 @@ export async function syncLinear(
 	const statusTransitions = config.status_transitions || DEFAULT_TRANSITIONS;
 	const pullMode = localConfig.status_source === "local" ? "local" : "remote";
 
-	// Phase 2.5: push local status changes (--update)
+	// A single-ticket sync looks the ticket up before anything is pushed
+	const single = singleIssueId
+		? await findSingleIssue(client, singleIssueId)
+		: undefined;
+
+	// Phase 2.5: push local status changes (--update; in a single-ticket
+	// sync, that ticket's only)
 	let pushed: PushResult | undefined;
 	if (shouldUpdate && existingData) {
-		pushed = await pushLocalStatuses(existingData.tasks, {
+		const toPush = single
+			? existingData.tasks.filter((t) => t.id === single.identifier)
+			: existingData.tasks;
+		pushed = await pushLocalStatuses(toPush, {
 			sourceName: "Linear",
 			targetFor: (task) => updateTarget(task, statusTransitions, localConfig),
 			statusId: (name) => stateMap.get(name),
@@ -412,19 +427,17 @@ export async function syncLinear(
 		? "all statuses"
 		: `${syncStatuses.join("/")} status`;
 
-	const fetched = await fetchIssues(
-		client,
-		{
-			teamId,
-			cycleId,
-			syncAll,
-			syncStatuses,
-			filterLabels,
-			userEmails,
-			description: `(${statusDesc})${assigneeDesc}${labelDesc}`,
-		},
-		singleIssueId,
-	);
+	const fetched = single
+		? [single]
+		: await fetchIssues(client, {
+				teamId,
+				cycleId,
+				syncAll,
+				syncStatuses,
+				filterLabels,
+				userEmails,
+				description: `(${statusDesc})${assigneeDesc}${labelDesc}`,
+			});
 	// A full sync keeps local work that left the filter but is still open
 	const kept = singleIssueId
 		? { nodes: [], asIs: [] }

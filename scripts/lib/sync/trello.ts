@@ -100,13 +100,34 @@ export async function syncTrello(
 	const existingData = await loadCycleData();
 	const existingTasksMap = new Map(existingData?.tasks.map((t) => [t.id, t]));
 
-	// Phase 1: Push local status changes if --update
+	// A single-card sync looks the card up before anything is pushed: one
+	// the board lacks, or a failed lookup, exits 1 and changes nothing
+	let singleIssue: Awaited<ReturnType<typeof adapter.searchIssue>> = null;
+	if (singleIssueId) {
+		console.log(`Fetching card ${singleIssueId}...`);
+		// A lookup that fails throws: the sync exits 1 and changes nothing
+		singleIssue = await adapter.searchIssue(singleIssueId);
+		if (!singleIssue) {
+			console.error(`Card ${singleIssueId} not found.`);
+			process.exit(1);
+		}
+	}
+
+	// Phase 1: Push local status changes if --update (in a single-card
+	// sync, that card's only)
 	let pushed: PushResult | undefined;
 	if (shouldUpdate && existingData) {
+		const toPush = singleIssue
+			? existingData.tasks.filter(
+					(t) =>
+						t.id === singleIssue.id ||
+						(t.sourceId ?? t.linearId) === singleIssue.sourceId,
+				)
+			: existingData.tasks;
 		// Statuses are lists; their ids come from the board
 		const statuses = await adapter.getStatuses(teamId);
 		const statusIdMap = new Map(statuses.map((s) => [s.name, s.id]));
-		pushed = await pushLocalStatuses(existingData.tasks, {
+		pushed = await pushLocalStatuses(toPush, {
 			sourceName: "Trello",
 			targetFor: (task) => updateTarget(task, statusTransitions, localConfig),
 			statusId: (name) => statusIdMap.get(name),
@@ -132,16 +153,13 @@ export async function syncTrello(
 	let issues: Awaited<ReturnType<typeof adapter.getIssues>>;
 	// Local work the lookup could not read: kept as it was
 	const keptAsIs: Task[] = [];
-	if (singleIssueId) {
-		// Sync single issue
-		console.log(`Fetching card ${singleIssueId}...`);
-		// A lookup that fails throws: the sync exits 1 and changes nothing
-		const issue = await adapter.searchIssue(singleIssueId);
-		if (!issue) {
-			console.error(`Card ${singleIssueId} not found.`);
-			process.exit(1);
-		}
-		issues = [issue];
+	if (singleIssue) {
+		// A card the push just moved is read again for its new list
+		const moved = pushed && pushed.pushed > 0;
+		issues = [
+			(moved ? await adapter.getIssue(singleIssue.sourceId) : null) ??
+				singleIssue,
+		];
 	} else {
 		issues = await adapter.getIssues({
 			teamId,
