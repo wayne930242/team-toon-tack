@@ -4,6 +4,8 @@
  * release; and `show --remote --toon` listing the handoffs.
  */
 import { expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { decode } from "@toon-format/toon";
 import { makeGitRemote } from "./test-support/git-remote.js";
 import {
@@ -211,4 +213,39 @@ test("show --remote --toon lists handoffs newest first", async () => {
 		"Second step",
 		"First step",
 	]);
+});
+
+const ORDER = "skald/2026-11-30-a";
+
+/** A work order on this machine that carries SKALD-3 in progress. */
+function writeOrder(ws: Ws): void {
+	mkdirSync(path.join(ws.dir, "orders/skald"), { recursive: true });
+	writeFileSync(
+		path.join(ws.dir, "orders", `${ORDER}.toon`),
+		`id: ${ORDER}
+owner: tester@box
+stage: open
+rev: 1
+train:
+tickets[1]:
+  - id: SKALD-3
+    state: in-progress
+    tests[0]:
+log[1]{at,by,event}:
+  "2026-11-30T01:00:00.000Z",tester@box,opened
+`,
+	);
+}
+
+test("--order names a local order holding the ticket; --release is refused for such a ticket", async () => {
+	const ws = workspace();
+	writeOrder(ws);
+	const shown = await preview(ws, ["--order", ORDER]);
+	expect(shown.body).toContain(`order: ${ORDER}`);
+	const release = await run(ws, [...base(["--release"]), "--dry-run"]);
+	expect(release.exitCode).toBe(1);
+	expect(release.stderr).toContain(
+		`work order ${ORDER} holds SKALD-3; hand the order off with 'ttt order export ${ORDER} --handoff'`,
+	);
+	expect(comments(ws)).toEqual([]);
 });
