@@ -162,21 +162,21 @@ Spec == Init /\ [][Next]_vars
 \* returned"). A sealed order holds no ticket in progress.
 SealedBatchReviewed == stage = "sealed" => \A t \in T : state[t] # "in-progress"
 
-\* Proposed. While sealed, every ticket in review still has the head the gate checked.
+\* Agreed 2026-11-29 (S1). While sealed, every ticket in review still has the head the gate checked.
 SealMatchesHeads ==
   stage = "sealed" => \A t \in T : state[t] = "in-review" => gated[t] = head[t]
 
-\* Proposed. While sealed, the gate checked exactly the tickets in review.
+\* Agreed 2026-11-29 (S2). While sealed, the gate checked exactly the tickets in review.
 SealMatchesBatch ==
   stage = "sealed" => \A t \in T : (gated[t] # "out") = (state[t] = "in-review")
 
-\* Proposed (today seal warns). From the seal on, every ticket in review or
+\* Agreed 2026-11-29 (S3: seal refuses, where main warned). From the seal on, every ticket in review or
 \* done was reviewed on the head the order records.
 ReviewFreshAfterSeal ==
   stage \in {"sealed", "merged", "closed"} =>
     \A t \in T : state[t] \in {"in-review", "done"} => ~Stale(t)
 
-\* Proposed. A ticket closed by the order is Done for the head the merge
+\* Agreed 2026-11-29 (S4). A ticket closed by the order is Done for the head the merge
 \* carried, and the merge carried code only of tickets it closes (or that
 \* the writer returned as not in the merge, as docs/work-orders.md has it).
 MergeMatchesTickets ==

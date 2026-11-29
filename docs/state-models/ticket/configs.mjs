@@ -72,7 +72,7 @@ export const configs = [
 			const [mode, source] = s.split("-");
 			return {
 				name: `fixed-${s}`,
-				note: "Every proposed fix on.",
+				note: "Every fix on: the code since fix/audit-2026-11-29.",
 				constants: { ...shape(mode, source), Fixes: set(ALL) },
 				expect: "holds",
 			};

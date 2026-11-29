@@ -141,7 +141,7 @@ Spec == Init /\ [][Next]_vars
 \* credentials). With valid credentials no request fails with an auth error.
 NoSpuriousAuthFailure == \A p \in Procs, i \in 1..2 : req[p][i] # "failed"
 
-\* Proposed. One revoked token costs each process one new token.
+\* Agreed 2026-11-29 (A1). One revoked token costs each process one new token.
 OneMintPerRevocation == \A p \in Procs : mints[p] <= 1
 
 \* Agreed (bf63d63). The hook never rewrites a request that carried another credential.

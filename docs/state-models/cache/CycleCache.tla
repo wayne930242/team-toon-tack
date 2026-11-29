@@ -15,7 +15,7 @@ CONSTANTS
   Source,        \* "linear" | "trello"
   Second,        \* BOOLEAN: a second machine claims t1 from its own stale cache
   Others,        \* BOOLEAN: someone moves t1 at the source once (to review)
-  Fixes          \* proposed fixes switched on; {} is the code today
+  Fixes          \* fixes switched on; all of them is the code since fix/audit-2026-11-29, {} is main d313895
 
 T == {"t1", "t2"}
 \* What each process on machine 1 runs: ttt claim t1, ttt claim t2, a full
@@ -198,10 +198,10 @@ Spec == Init /\ [][Next]_vars
 \* command changes that ticket: no write puts back a stale copy.
 NoLostLocalChange == ~lost
 
-\* Proposed. Two agents never both hold a successful claim of one ticket.
+\* Agreed 2026-11-29 (C2 narrows the window; fixed-second-machine still breaks it). Two agents never both hold a successful claim of one ticket.
 ExclusiveClaim == \A t \in T : Cardinality(holders[t]) <= 1
 
-\* Proposed. A full sync does not drop a ticket that is in progress or in
+\* Agreed 2026-11-29 (C3). A full sync does not drop a ticket that is in progress or in
 \* review here while it is still open at the source.
 SyncKeepsLocalWork == ~droppedWork
 

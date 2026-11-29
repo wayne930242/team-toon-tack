@@ -1,18 +1,18 @@
 # State models of ttt
 
-TLA+ models of the flows in `ttt` where two actors, a retry, or a failed request can interleave. Each model checks the code as it is on `main` (`Fixes = {}`) and the proposed fixes (`Fixes` switched on), so the refactor can reuse one spec for both. The audit that produced them is [docs/audit/2026-11-29.md](../audit/2026-11-29.md).
+TLA+ models of the flows in `ttt` where two actors, a retry, or a failed request can interleave. Each model checks the code as it was on `main` d313895 (`Fixes = {}`) and the code since `fix/audit-2026-11-29` (every fix in `Fixes` switched on), so one spec covers both. The configs named after a scenario (`burst`, `overlap`, `seal-races`) replay main; `fixed-*`, `fixed`, and the configs that already held model the code as it is now; `without/<fix>` shows the rule a fix restores breaking again without it. The audit that produced them is [docs/audit/2026-11-29.md](../audit/2026-11-29.md).
 
 ## Models
 
 | Directory | Spec | Lifecycle | Code it follows |
 | --- | --- | --- | --- |
-| `ticket/` | `TicketStatus.tla` | One ticket's local status in `cycle.toon` against its status at the source, in remote and `status_source: local` mode, on Linear and on an adapter source | `scripts/claim.ts`, `status.ts`, `done-job.ts`, `sync.ts`, `lib/done/*`, `lib/status-helpers.ts` |
-| `cache/` | `CycleCache.tla` | `cycle.toon` as a cache: two processes on one machine, a second machine with a stale copy, the sync filter, a failed single lookup | `scripts/utils.ts` `saveCycleData`, `claim.ts`, `sync.ts` |
+| `ticket/` | `TicketStatus.tla` | One ticket's local status in `cycle.toon` against its status at the source, in remote and `status_source: local` mode, on Linear and on an adapter source | `scripts/claim.ts`, `status.ts`, `done-job.ts`, `lib/sync/*`, `lib/done/*`, `lib/local-status.ts`, `lib/status-helpers.ts` |
+| `cache/` | `CycleCache.tla` | `cycle.toon` as a cache: two processes on one machine, a second machine with a stale copy, the sync filter, a failed single lookup | `scripts/utils.ts` `updateCycleData`, `claim.ts`, `lib/sync/*`, `lib/adapters/*` |
 | `auth/` | `AuthToken.tla` | The Linear OAuth client_credentials token: the cache file, refresh on a 401, two processes, two scopes | `scripts/lib/linear-auth.ts` |
 | `order-claim/` | `OrderClaim.tla` | `ttt claim --order` while another session seals the order | `scripts/claim.ts`, `lib/order/store.ts` |
-| `order-seal/` | `OrderSeal.tla` | One order from claim to close: heads, reviews, seal, drop, return, rework, merge | `lib/order/model.ts`, `scripts/order.ts` |
-| `order-transfer/` | `OrderTransfer.tla` | Who may write an order: export, `--handoff`, import, `--force`, reclaim, across two machines | `scripts/order.ts`, `lib/order/model.ts`, `lib/order/store.ts` |
-| `order-close/` | `OrderClose.tla` | `ttt order close --merged`: per-ticket completion, the marker comment, crashes, reruns, overlapping runs, local mode | `scripts/order.ts` `cmdClose`, `lib/order/close.ts` |
+| `order-seal/` | `OrderSeal.tla` | One order from claim to close: heads, reviews, seal, drop, return, rework, merge | `lib/order/model/*`, `scripts/order/*` |
+| `order-transfer/` | `OrderTransfer.tla` | Who may write an order: export, `--handoff`, import, `--force`, reclaim, across two machines | `scripts/order/transfer.ts`, `lib/order/model/handoff.ts`, `lib/order/store.ts` |
+| `order-close/` | `OrderClose.tla` | `ttt order close --merged`: per-ticket completion, the marker comment, crashes, reruns, overlapping runs, local mode | `scripts/order/close.ts` `cmdClose`, `lib/order/close.ts` |
 
 Each directory holds the spec, `configs.mjs` (every config's constants and the verdict it must give), `view.mjs` (the words the chart and the report use), the generated `cfg/*.cfg`, and `results/<config>/{chart.mmd,report.md}` with `results/SUMMARY.md`. `results/small/chart.mmd` is the chart to confirm: one of everything, no failures.
 
@@ -28,33 +28,33 @@ It needs the `statechart` skill (`~/.agents/skills/statechart/scripts/statechart
 
 ## Rules
 
-A rule marked *agreed* is one the code or the docs already promise; *proposed* rules are new and need the maintainer's yes before a fix changes behaviour.
+Every rule is *agreed*: the rules the code or the docs already promised, and those the maintainer accepted on 2026-11-29 with their fixes (marked "since 11/29"). `ExclusiveClaim` holds only in part: C2 narrows the window in which two machines both claim a ticket, but the source has no compare-and-set on status, so `fixed-second-machine` still breaks it. `NoSpuriousAuthFailure` holds only with one `LINEAR_OAUTH_SCOPE` per OAuth app; `two-scopes` breaks it, which is Linear's behaviour, documented in both READMEs and named in the error.
 
 | Model | Rule | Status | Meaning |
 | --- | --- | --- | --- |
-| ticket | `ClaimExitMeansShared` | proposed | When `ttt claim` or `ttt status --set` exits 0 in remote mode, the source took the change. |
+| ticket | `ClaimExitMeansShared` | agreed (since 11/29) | When `ttt claim` or `ttt status --set` exits 0 in remote mode, the source took the change. |
 | ticket | `DoneExitMeansRecorded` | agreed | When `ttt done` exits 0, the ticket is completed in `cycle.toon` or Done at the source. |
-| ticket | `DoneExitMeansEvidence` | proposed | When `ttt done -m` exits 0 in remote mode, the source holds the completion comment. |
-| ticket | `OneCompletionComment` | proposed | A completion that is retried still leaves one comment. |
-| ticket | `UpdateReachesDoneTarget` | proposed | After `ttt sync --update`, a locally completed ticket is where remote-mode `ttt done` would leave it. |
+| ticket | `DoneExitMeansEvidence` | agreed (since 11/29) | When `ttt done -m` exits 0 in remote mode, the source holds the completion comment. |
+| ticket | `OneCompletionComment` | agreed (since 11/29) | A completion that is retried still leaves one comment. |
+| ticket | `UpdateReachesDoneTarget` | agreed (since 11/29) | After `ttt sync --update`, a locally completed ticket is where remote-mode `ttt done` would leave it. |
 | ticket | `LocalModeSyncReadOnly` | agreed | With `status_source: local`, a plain `ttt sync` writes nothing to the source. |
 | ticket | `LocalModeKeepsUnpushed` | agreed | In local mode a pull never undoes a local change that still waits for `--update`. |
 | ticket | `SyncFailureExits` | agreed | A sync that failed does not exit 0. |
-| ticket | `SyncShowsSource` | proposed | In remote mode, after a sync exits 0, `cycle.toon` shows the source's status. |
+| ticket | `SyncShowsSource` | agreed (since 11/29) | In remote mode, after a sync exits 0, `cycle.toon` shows the source's status. |
 | cache | `NoLostLocalChange` | agreed | No write of `cycle.toon` puts back a stale copy of a ticket another command changed. |
-| cache | `ExclusiveClaim` | proposed | Two agents never both hold a successful claim of one ticket. |
-| cache | `SyncKeepsLocalWork` | proposed | A full sync does not drop a ticket in progress or in review here while it is open at the source. |
+| cache | `ExclusiveClaim` | agreed (since 11/29) | Two agents never both hold a successful claim of one ticket. |
+| cache | `SyncKeepsLocalWork` | agreed (since 11/29) | A full sync does not drop a ticket in progress or in review here while it is open at the source. |
 | cache | `LookupFailureKeepsCache` | agreed | A lookup that fails removes nothing from `cycle.toon`. |
 | auth | `NoSpuriousAuthFailure` | agreed | With valid credentials no request fails with an auth error. |
-| auth | `OneMintPerRevocation` | proposed | One revoked token costs each process one new token. |
+| auth | `OneMintPerRevocation` | agreed (since 11/29) | One revoked token costs each process one new token. |
 | auth | `HookLeavesForeign` | agreed | The 401 hook never rewrites a request that carried another credential. |
 | order-claim | `RefusedClaimTouchesNothing` | agreed | A claim into an order that cannot take the ticket fails before anything is claimed. |
 | order-claim | `ClaimedIntoOrder` | agreed | A claim that reports success put the ticket in the order. |
 | order-seal | `SealedBatchReviewed` | agreed | A sealed order holds no ticket in progress. |
-| order-seal | `SealMatchesHeads` | proposed | While sealed, every ticket in review still has the head the gate checked. |
-| order-seal | `SealMatchesBatch` | proposed | While sealed, the gate checked exactly the tickets in review. |
-| order-seal | `ReviewFreshAfterSeal` | proposed | From the seal on, every ticket in review or done was reviewed on its recorded head. |
-| order-seal | `MergeMatchesTickets` | proposed | A ticket the order closes is Done for the head the merge carried, and the merge carried only tickets it closes or returned. |
+| order-seal | `SealMatchesHeads` | agreed (since 11/29) | While sealed, every ticket in review still has the head the gate checked. |
+| order-seal | `SealMatchesBatch` | agreed (since 11/29) | While sealed, the gate checked exactly the tickets in review. |
+| order-seal | `ReviewFreshAfterSeal` | agreed (since 11/29) | From the seal on, every ticket in review or done was reviewed on its recorded head. |
+| order-seal | `MergeMatchesTickets` | agreed (since 11/29) | A ticket the order closes is Done for the head the merge carried, and the merge carried only tickets it closes or returned. |
 | order-transfer | `SingleWriter` | agreed | Only one copy of an order accepts writes at a time. |
 | order-transfer | `NoLostWrite` | agreed | An import never drops a write the replaced copy held. |
 | order-close | `DoneInOrderIsDoneAtSource` | agreed | A ticket the order marks done is Done at the source. |
@@ -62,34 +62,34 @@ A rule marked *agreed* is one the code or the docs already promise; *proposed* r
 | order-close | `ReturnedUntouched` | agreed | Dropped and returned tickets are untouched by close. |
 | order-close | `CleanRunCloses` | agreed | A close run that ends with no failed ticket leaves the order closed. |
 
-## Proposed fixes
+## Fixes
 
-Each fix is a member of the model's `Fixes` constant. The `without/<fix>` configs leave one out and show the rule it restores breaking again, so no fix is decoration.
+Each fix is a member of the model's `Fixes` constant, and each landed on `fix/audit-2026-11-29` in the commit named here, with a replay test that was red before it (`scripts/*.replay.test.ts`). The `without/<fix>` configs leave one out and show the rule it restores breaking again, so no fix is decoration.
 
-| Fix | Model | Change | Restores |
-| --- | --- | --- | --- |
-| F1 | ticket | A claim or `status --set` the source refuses changes nothing and exits 1. | `ClaimExitMeansShared` |
-| F2 | ticket | `ttt done` fails with "done, comment missing" when the comment fails, and a rerun posts the comment only when the ticket lacks it. | `DoneExitMeansEvidence`, `OneCompletionComment` |
-| F3 | ticket | Local-mode `ttt done` on Linear records `completed` instead of copying the source status back. | `DoneExitMeansRecorded` |
-| F4 | ticket | `sync --update` pushes `completed` to the done status and `in-review` to testing on every source. | `UpdateReachesDoneTarget` |
-| F5 | ticket | A plain `ttt sync` never writes to the source. | `LocalModeSyncReadOnly` |
-| F6 | ticket | In local mode an unpushed local status wins a pull unless the source moved since the cache saw it. | `LocalModeKeepsUnpushed` |
-| F7 | ticket | In remote mode the source status wins a pull. | `SyncShowsSource` |
-| F8 | ticket | A sync that throws exits 1. | `SyncFailureExits` |
-| C1 | cache | Every `cycle.toon` write takes a file lock and re-reads the file, changing only its own tickets. | `NoLostLocalChange` |
-| C2 | cache | Claim reads the ticket at the source and refuses one already In Progress. It narrows the window; it does not close it (`fixed-second-machine` still breaks). | `ExclusiveClaim` (partly) |
-| C3 | cache | A full sync keeps a ticket in progress or in review here while it is open at the source. | `SyncKeepsLocalWork` |
-| C4 | cache | A failed single lookup on Trello leaves `cycle.toon` alone, as on Linear. | `LookupFailureKeepsCache` |
-| A1 | auth | A 401 for a token older than the active one replays with the active token instead of minting again. | `OneMintPerRevocation` |
-| O1 | order-claim | The ticket joins the order under the project lock before the source write. | `RefusedClaimTouchesNothing` |
-| S1 | order-seal | `set --head` or `--review` on a sealed order reopens it. | `SealMatchesHeads` |
-| S2 | order-seal | `drop` or `return` on a sealed order reopens it. | `SealMatchesBatch` |
-| S3 | order-seal | `seal` refuses a ticket whose review is missing or stale. | `ReviewFreshAfterSeal` |
-| S4 | order-seal | A merged order refuses `set` and `drop`. | `MergeMatchesTickets` |
-| W1 | order-transfer | `import` refuses a block that was not exported with `--handoff`, unless `--force`. | `SingleWriter` |
-| W2 | order-transfer | A handed-off copy is replaced only by a strictly newer block. | `SingleWriter`, `NoLostWrite` |
-| K1 | order-close | `close` holds a process lock for the order. | `OneOrderComment` |
-| K2 | order-close | `close` completes tickets at the source in local mode too. | `DoneInOrderIsDoneAtSource` |
+| Fix | Model | Change | Restores | Commit |
+| --- | --- | --- | --- | --- |
+| F1 | ticket | A claim or `status --set` the source refuses changes nothing and exits 1. | `ClaimExitMeansShared` | b17c5ae |
+| F2 | ticket | `ttt done` fails with "done, comment missing" when the comment fails, and a rerun posts the comment only when the ticket lacks it. | `DoneExitMeansEvidence`, `OneCompletionComment` | 1448d6b |
+| F3 | ticket | Local-mode `ttt done` on Linear records `completed` instead of copying the source status back. | `DoneExitMeansRecorded` | 0208e90 |
+| F4 | ticket | `sync --update` pushes `completed` to the done status and `in-review` to testing on every source. | `UpdateReachesDoneTarget` | 674daef |
+| F5 | ticket | A plain `ttt sync` never writes to the source. | `LocalModeSyncReadOnly` | 098f416 |
+| F6 | ticket | In local mode an unpushed local status wins a pull unless the source moved since the cache saw it. | `LocalModeKeepsUnpushed` | 674daef |
+| F7 | ticket | In remote mode the source status wins a pull. | `SyncShowsSource` | 674daef |
+| F8 | ticket | A sync that throws exits 1. | `SyncFailureExits` | 03a8a3a |
+| C1 | cache | Every `cycle.toon` write takes a file lock and re-reads the file, changing only its own tickets. | `NoLostLocalChange` | 3023771 |
+| C2 | cache | Claim reads the ticket at the source and refuses one already In Progress. It narrows the window; it does not close it (`fixed-second-machine` still breaks). | `ExclusiveClaim` (partly) | 6c9cf62 |
+| C3 | cache | A full sync keeps a ticket in progress or in review here while it is open at the source. | `SyncKeepsLocalWork` | 7a461e4 |
+| C4 | cache | A failed single lookup on Trello leaves `cycle.toon` alone, as on Linear. | `LookupFailureKeepsCache` | c3846fa, d490798 |
+| A1 | auth | A 401 for a token older than the active one replays with the active token instead of minting again. | `OneMintPerRevocation` | b668b6d |
+| O1 | order-claim | The ticket joins the order under the project lock before the source write. | `RefusedClaimTouchesNothing` | 471074c |
+| S1 | order-seal | `set --head` or `--review` on a sealed order reopens it. | `SealMatchesHeads` | 424e266 |
+| S2 | order-seal | `drop` or `return` on a sealed order reopens it. | `SealMatchesBatch` | 424e266 |
+| S3 | order-seal | `seal` refuses a ticket whose review is missing or stale. | `ReviewFreshAfterSeal` | 161297d |
+| S4 | order-seal | A merged order refuses `set` and `drop`. | `MergeMatchesTickets` | 424e266 |
+| W1 | order-transfer | `import` refuses a block that was not exported with `--handoff`, unless `--force`. | `SingleWriter` | 65e72fd |
+| W2 | order-transfer | A handed-off copy is replaced only by a strictly newer block (the code also requires the block to carry this copy's handoff in its log). | `SingleWriter`, `NoLostWrite` | 65e72fd |
+| K1 | order-close | `close` holds a process lock for the order. | `OneOrderComment` | 6194c17 |
+| K2 | order-close | `close` completes tickets at the source in local mode too. | `DoneInOrderIsDoneAtSource` | a5918ad |
 
 `mutation/*` configs run deliberately wrong code (for example `close-takes-returned`, `hook-takes-all`) to show that a rule which holds can break; a rule no change breaks would not have been checked.
 

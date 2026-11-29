@@ -81,7 +81,7 @@ export const configs = [
 		.filter((f) => f.name !== "small")
 		.map((f) => ({
 			name: `fixed-${f.name}`,
-			note: `${f.note} Every proposed fix on.`,
+			note: `${f.note} Every fix on: the code since fix/audit-2026-11-29.`,
 			constants: { ...f.constants, Fixes: set(ALL) },
 			expect: f.fixed ?? "holds",
 		})),

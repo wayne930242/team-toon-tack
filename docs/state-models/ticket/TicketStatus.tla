@@ -17,7 +17,7 @@ CONSTANTS
   Failures,      \* BOOLEAN: the source can refuse a status write or a read
   CommentFails,  \* BOOLEAN: the completion comment can fail
   Others,        \* BOOLEAN: another actor can move the ticket at the source once
-  Fixes          \* proposed fixes switched on (see README); {} is the code today
+  Fixes          \* fixes switched on (see README); all of them is the code since fix/audit-2026-11-29, {} is main d313895
 
 Statuses == {"Todo", "InProgress", "Testing", "Done"}
 Locals   == {"pending", "in-progress", "in-review", "completed"}
@@ -301,7 +301,7 @@ Spec == Init /\ [][Next]_vars
 
 \* --- rules ------------------------------------------------------------------------
 
-\* Proposed. When `ttt claim` or `ttt status --set` exits 0 in remote mode, the
+\* Agreed 2026-11-29 (F1). When `ttt claim` or `ttt status --set` exits 0 in remote mode, the
 \* source took the change (claim: In Progress).
 ClaimExitMeansShared ==
   (report.cmd \in {"claim", "status"} /\ report.exit = 0 /\ Mode = "remote") => report.shared
@@ -311,14 +311,14 @@ ClaimExitMeansShared ==
 DoneExitMeansRecorded ==
   (report.cmd = "done" /\ report.exit = 0) => report.recorded
 
-\* Proposed. When `ttt done -m` exits 0 in remote mode, the source holds the completion comment.
+\* Agreed 2026-11-29 (F2). When `ttt done -m` exits 0 in remote mode, the source holds the completion comment.
 DoneExitMeansEvidence ==
   (report.cmd = "done" /\ report.exit = 0 /\ Mode = "remote") => report.evidence
 
-\* Proposed. A completion that is retried still leaves one comment.
+\* Agreed 2026-11-29 (F2). A completion that is retried still leaves one comment.
 OneCompletionComment == comments <= 1
 
-\* Proposed. After `ttt sync --update` exits 0, a ticket completed locally is
+\* Agreed 2026-11-29 (F4). After `ttt sync --update` exits 0, a ticket completed locally is
 \* where remote-mode `ttt done` would leave it (Done, completion_mode simple).
 \* (Not when someone moved the ticket at the source since the cache saw it.)
 UpdateReachesDoneTarget ==
@@ -341,7 +341,7 @@ LocalModeKeepsUnpushed ==
 SyncFailureExits ==
   (report.cmd \in {"sync", "sync-update"} /\ report.failed) => report.exit # 0
 
-\* Proposed. In remote mode, after a sync exits 0, cycle.toon shows the source's status.
+\* Agreed 2026-11-29 (F7). In remote mode, after a sync exits 0, cycle.toon shows the source's status.
 SyncShowsSource ==
   (Mode = "remote" /\ report.cmd \in {"sync", "sync-update"} /\ ~report.failed)
     => report.after = MapRemote(report.remoteAfter)
