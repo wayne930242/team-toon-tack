@@ -8,7 +8,7 @@ export const invariants = [
 	"LookupFailureKeepsCache",
 ];
 
-const ALL = ["C1", "C2", "C3", "C4", "G1"];
+const ALL = ["C1", "C2", "C3", "C4", "G1", "G3"];
 const set = (fixes) => `{${fixes.map((f) => `"${f}"`).join(", ")}}`;
 const shape = (name) => `"${name}"`;
 
@@ -19,6 +19,7 @@ export const base = {
 	Second: "FALSE",
 	Others: "FALSE",
 	PreAssigned: "FALSE",
+	SingleAssignee: "FALSE",
 	Fixes: "{}",
 };
 
@@ -82,7 +83,7 @@ export const configs = [
 		.filter((f) => f.name !== "small")
 		.map((f) => ({
 			name: `fixed-${f.name}`,
-			note: `${f.note} Every fix on: the code since fix/audit-2026-11-29 (G1 does not apply here).`,
+			note: `${f.note} Every fix on: the code since fix/audit-2026-11-29 (G1 and G3 do not apply here).`,
 			constants: { ...f.constants, Fixes: set(ALL) },
 			expect: f.fixed ?? "holds",
 		})),
@@ -110,6 +111,28 @@ export const configs = [
 			Second: "TRUE",
 			Source: '"forge"',
 			Fixes: set(ALL.filter((x) => x !== "G1")),
+		},
+		expect: "breaks ExclusiveClaim",
+	},
+	{
+		name: "forge-single-assignee",
+		note: "GitLab Free: as forge-second-machine, but an issue keeps one assignee, so a claim's assignee write replaces it. Every fix on: the code since feat/gitlab-issues.",
+		constants: {
+			Second: "TRUE",
+			Source: '"forge"',
+			SingleAssignee: "TRUE",
+			Fixes: set(ALL),
+		},
+		expect: "holds",
+	},
+	{
+		name: "without/G3",
+		note: "Every fix but G3, family forge-single-assignee: a claim writes itself over the other claimer's assignment, and both re-reads see only themselves.",
+		constants: {
+			Second: "TRUE",
+			Source: '"forge"',
+			SingleAssignee: "TRUE",
+			Fixes: set(ALL.filter((x) => x !== "G3")),
 		},
 		expect: "breaks ExclusiveClaim",
 	},

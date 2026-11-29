@@ -3,10 +3,13 @@
 \* share it (two agent sessions under one .ttt), a second machine with its own
 \* stale copy, and the sync filter that decides what stays cached
 \* (scripts/lib/cycle-cache.ts saveCycleData, claim.ts, sync.ts, lib/status-helpers.ts).
-\* Source "forge" is GitHub's claim protocol (lib/adapters/forge/claim.ts):
+\* Source "forge" is the claim protocol of GitHub and GitLab (lib/adapters/forge/claim.ts):
 \* the status is a label, so a claim reads the issue, adds the label and its
 \* claimer as an assignee, then reads it again; G1 refuses the claim when the
-\* second read shows another new assignee.
+\* second read shows another new assignee. With SingleAssignee (GitLab Free)
+\* the assignee write replaces the assignees (assignee_ids keeps one); G3
+\* refuses before writing over another assignee. The model takes the
+\* assignee write's read of the assignees and its PUT as one step.
 \*
 \* Each process runs one command once. A command reads cycle.toon when it
 \* starts and writes the whole file when it ends; between the two it talks to
@@ -20,7 +23,8 @@ CONSTANTS
   Second,        \* BOOLEAN: a second machine claims t1 from its own stale cache
   Others,        \* BOOLEAN: someone moves t1 at the source once (to review)
   PreAssigned,   \* BOOLEAN: on a forge, t1 is already assigned to machine 2's user
-  Fixes          \* fixes switched on; all of them is the code since fix/audit-2026-11-29 (G1: feat/github-write), {} is main d313895
+  SingleAssignee, \* BOOLEAN: on a forge, an issue keeps one assignee, and the claim's write replaces it (GitLab Free)
+  Fixes          \* fixes switched on; all of them is the code since fix/audit-2026-11-29 (G1: feat/github-write, G3: feat/gitlab-issues), {} is main d313895
 
 T == {"t1", "t2"}
 \* What each process on machine 1 runs: ttt claim t1, ttt claim t2, a full
@@ -136,6 +140,14 @@ ClaimCheck(p) ==
   /\ a0' = [a0 EXCEPT ![p] = asg[t]]
   /\ UNCHANGED <<cache, remote, snap, fetched, cache2, holders, lost, droppedWork, deletedOnFailure, moved, asg, pc2, chk2>>
 
+\* The assignees after claimer c's assignee write: c added to them, or on a
+\* single-assignee forge c alone.
+Assigned(c, t) == IF SingleAssignee THEN {c} ELSE asg[t] \cup {c}
+
+\* G3: on a single-assignee forge, the claim refuses before it would write
+\* over another assignee (read at the assignee write).
+OverOther(c, t) == SingleAssignee /\ "G3" \in Fixes /\ asg[t] \ {c} # {}
+
 \* ttt claim, then: push In Progress (remote mode) and write cycle.toon.
 \* C2: refuse a ticket the check saw In Progress already. On a forge the
 \* push adds the label and the claimer; ClaimVerify decides the claim.
@@ -143,6 +155,7 @@ ClaimWrite(p) ==
   LET t == ClaimTicket(p)
       refuse == \/ snap[p][t] # "pending"
                 \/ "C2" \in Fixes /\ Mode = "remote" /\ chk[p] = "InProgress"
+                \/ Forge /\ OverOther(p, t)
       new == [Base(p) EXCEPT ![t] = "in-progress"]
       correct == [cache EXCEPT ![t] = "in-progress"]
   IN /\ Roles[p] \in {"claim1", "claim2"} /\ pc[p] = "checked"
@@ -152,7 +165,7 @@ ClaimWrite(p) ==
           ELSE IF Forge
           THEN /\ pc' = [pc EXCEPT ![p] = "wrote"]
                /\ remote' = [remote EXCEPT ![t] = "InProgress"]
-               /\ asg' = [asg EXCEPT ![t] = @ \cup {p}]
+               /\ asg' = [asg EXCEPT ![t] = Assigned(p, t)]
                /\ UNCHANGED <<cache, holders, lost>>
           ELSE /\ pc' = [pc EXCEPT ![p] = "done"]
                /\ cache' = new
@@ -240,13 +253,15 @@ SecondCheck ==
   /\ a0' = [a0 EXCEPT !["m2"] = asg["t1"]]
   /\ UNCHANGED <<cache, remote, pc, snap, fetched, chk, cache2, holders, lost, droppedWork, deletedOnFailure, moved, asg>>
 
-\* ... add the label and itself (C2 refuses what the read saw In Progress) ...
+\* ... add the label and itself (C2 refuses what the read saw In Progress,
+\* G3 an issue assigned to someone else on a single-assignee forge) ...
 SecondWrite ==
-  LET refuse == "C2" \in Fixes /\ chk2 = "InProgress"
+  LET refuse == \/ "C2" \in Fixes /\ chk2 = "InProgress"
+                \/ OverOther("m2", "t1")
   IN /\ pc2 = "checked"
      /\ pc2' = IF refuse THEN "done" ELSE "wrote"
      /\ remote' = IF refuse THEN remote ELSE [remote EXCEPT !["t1"] = "InProgress"]
-     /\ asg' = IF refuse THEN asg ELSE [asg EXCEPT !["t1"] = @ \cup {"m2"}]
+     /\ asg' = IF refuse THEN asg ELSE [asg EXCEPT !["t1"] = Assigned("m2", "t1")]
   /\ UNCHANGED <<cache, pc, snap, fetched, chk, cache2, holders, lost, droppedWork, deletedOnFailure, moved, a0, chk2>>
 
 \* ... and read it again.
@@ -284,8 +299,9 @@ Spec == Init /\ [][Next]_vars
 NoLostLocalChange == ~lost
 
 \* Agreed 2026-11-29 (C2 narrows the window; fixed-second-machine still breaks it on Linear
-\* and Trello; on a forge, G1 closes it: forge-second-machine holds). Two agents never both
-\* hold a successful claim of one ticket.
+\* and Trello; on a forge, G1 closes it: forge-second-machine holds, and on a single-assignee
+\* forge G3 with it: forge-single-assignee holds). Two agents never both hold a successful
+\* claim of one ticket.
 ExclusiveClaim == \A t \in T : Cardinality(holders[t]) <= 1
 
 \* Agreed 2026-11-29 (C3). A full sync does not drop a ticket that is in progress or in
