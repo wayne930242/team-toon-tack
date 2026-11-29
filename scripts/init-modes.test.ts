@@ -4,7 +4,7 @@
  */
 import { expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { readFileSync, rmSync, statSync } from "node:fs";
+import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { makeGitHubWorkspace } from "./test-support/github-workspace.js";
 import { makeGitLabWorkspace } from "./test-support/gitlab-workspace.js";
@@ -317,4 +317,37 @@ test("ttt init --source github --user skips the logged-in user read, which an in
 	expect(run.exitCode, run.stdout + run.stderr).toBe(0);
 	expect(run.requests.map((r) => r.path)).not.toContain("user");
 	expect(readAll(ws.dir)).toContain("login: wayne930242");
+});
+
+test("with auth cli, gh never gets a token .ttt/.env loaded or local.toon names", async () => {
+	const ws = makeGitHubWorkspace({ "1": {} });
+	writeFileSync(path.join(ws.dir, ".env"), "GH_TOKEN=from-dotenv\n");
+	writeFileSync(
+		path.join(ws.dir, "local.toon"),
+		"current_user: wayne930242\nteam: skald\nstatus_source: remote\nauth: cli\ntoken_env: TTT_STALE_TOKEN\n",
+	);
+	const envLog = path.join(ws.dir, "gh-env.log");
+	writeFileSync(envLog, "");
+	const run = await runCli(ws, "sync.ts", [], {
+		// As bin/cli.ts leaves them after loading .ttt/.env
+		GH_TOKEN: "from-dotenv",
+		TTT_STALE_TOKEN: "stale",
+		MOCK_GH_ENV_LOG: envLog,
+	});
+	expect(run.exitCode, run.stdout + run.stderr).toBe(0);
+	const seen = readFileSync(envLog, "utf8").split("\n").filter(Boolean);
+	expect(seen.length).toBeGreaterThan(0);
+	for (const line of seen) {
+		expect(JSON.parse(line)).not.toContain("GH_TOKEN");
+		expect(JSON.parse(line)).not.toContain("TTT_STALE_TOKEN");
+	}
+
+	// A GH_TOKEN of the user's own shell (not from .ttt/.env) is gh's to use
+	const own = await runCli(ws, "sync.ts", [], {
+		GH_TOKEN: "the-shell-one",
+		MOCK_GH_ENV_LOG: envLog,
+	});
+	expect(own.exitCode, own.stdout + own.stderr).toBe(0);
+	const last = readFileSync(envLog, "utf8").split("\n").filter(Boolean).at(-1);
+	expect(JSON.parse(last ?? "[]")).toContain("GH_TOKEN");
 });

@@ -2,8 +2,10 @@
  * The fake `gh` (test-support/bin/gh runs it): answers `gh api` from the
  * forge mock (forge-mock.ts) as `gh api --include` does, headers then the
  * body; exits 1 on an HTTP error, as gh does. MOCK_GH_LOGGED_OUT=1 answers
- * as gh does with no login.
+ * as gh does with no login. MOCK_GH_ENV_LOG names a file each run appends
+ * the token variables it was started with to.
  */
+import { appendFileSync } from "node:fs";
 import { answerFromFile } from "./forge-mock.js";
 
 const STATUS_TEXT: Record<number, string> = {
@@ -23,6 +25,12 @@ const STATUS_TEXT: Record<number, string> = {
 
 async function main(): Promise<number> {
 	const [command, ...args] = process.argv.slice(2);
+	// MOCK_GH_ENV_LOG: the names of the token variables gh was started with
+	const envLog = process.env.MOCK_GH_ENV_LOG;
+	if (envLog) {
+		const names = Object.keys(process.env).filter((k) => /TOKEN/.test(k));
+		appendFileSync(envLog, `${JSON.stringify(names.sort())}\n`);
+	}
 	if (command !== "api") {
 		process.stderr.write(`fake gh: unmocked command ${command}\n`);
 		return 1;
