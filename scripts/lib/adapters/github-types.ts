@@ -1,0 +1,43 @@
+/** What the GitHub REST API answers, as far as the adapter reads it. */
+
+export interface GhUser {
+	id: number;
+	login: string;
+}
+
+export interface GhLabel {
+	id: number;
+	name: string;
+	color?: string;
+}
+
+export interface GhIssue {
+	/** The issue's global id (sub-issue links take it), not its number */
+	id: number;
+	number: number;
+	title: string;
+	body?: string | null;
+	state: string;
+	state_reason?: string | null;
+	html_url: string;
+	labels: (GhLabel | string)[];
+	assignees?: GhUser[] | null;
+	assignee?: GhUser | null;
+	pull_request?: unknown;
+}
+
+export interface GhComment {
+	id: number;
+	body?: string | null;
+	created_at: string;
+	user?: GhUser | null;
+}
+
+export const labelName = (label: GhLabel | string) =>
+	typeof label === "string" ? label : label.name;
+
+/** The logins an issue is assigned to. */
+export function assigneeLogins(issue: GhIssue): string[] {
+	const assignees = issue.assignees ?? (issue.assignee ? [issue.assignee] : []);
+	return assignees.map((a) => a.login);
+}

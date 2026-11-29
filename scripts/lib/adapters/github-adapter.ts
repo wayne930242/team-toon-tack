@@ -21,6 +21,14 @@ import {
 	type ForgeTransport,
 	fetchAllPages,
 } from "./forge/transport.js";
+import {
+	assigneeLogins,
+	type GhComment,
+	type GhIssue,
+	type GhLabel,
+	type GhUser,
+	labelName,
+} from "./github-types.js";
 import type {
 	CreateIssueOptions,
 	GetIssuesOptions,
@@ -38,40 +46,6 @@ import type {
 
 /** Why every write is refused in this release. */
 export const GITHUB_READ_ONLY = "GitHub writes arrive in the next release";
-
-interface GhUser {
-	id: number;
-	login: string;
-}
-
-interface GhLabel {
-	id: number;
-	name: string;
-	color?: string;
-}
-
-interface GhIssue {
-	number: number;
-	title: string;
-	body?: string | null;
-	state: string;
-	state_reason?: string | null;
-	html_url: string;
-	labels: (GhLabel | string)[];
-	assignees?: GhUser[] | null;
-	assignee?: GhUser | null;
-	pull_request?: unknown;
-}
-
-interface GhComment {
-	id: number;
-	body?: string | null;
-	created_at: string;
-	user?: GhUser | null;
-}
-
-const labelName = (label: GhLabel | string) =>
-	typeof label === "string" ? label : label.name;
 
 export class GitHubAdapter implements TaskSourceAdapter {
 	readonly type = "github" as const;
@@ -206,17 +180,9 @@ export class GitHubAdapter implements TaskSourceAdapter {
 	 */
 	async getIssue(issueId: string): Promise<SourceIssue | null> {
 		const number = this.numberOf(issueId);
-		const response = await this.transport.request(
-			"GET",
-			`${this.base}/issues/${number}`,
-		);
-		if (response.status === 404 || response.status === 410) return null;
-		const issue = this.toIssue(
-			expectOk(response, `reading issue #${number}`) as GhIssue,
-		);
-		if (issue.isPullRequest) {
-			throw new Error(`${issue.id} is a pull request; ttt tickets are issues.`);
-		}
+		const raw = await this.readRaw(number);
+		if (!raw) return null;
+		const issue = this.toIssue(raw);
 		const comments = await fetchAllPages<GhComment>(
 			this.transport,
 			`${this.base}/issues/${number}/comments`,
@@ -231,6 +197,25 @@ export class GitHubAdapter implements TaskSourceAdapter {
 			}),
 		);
 		return issue;
+	}
+
+	/**
+	 * The issue without its comments, as GitHub has it now; null when the
+	 * repo has no such issue. A pull request's number throws.
+	 */
+	async readRaw(number: number): Promise<GhIssue | null> {
+		const response = await this.transport.request(
+			"GET",
+			`${this.base}/issues/${number}`,
+		);
+		if (response.status === 404 || response.status === 410) return null;
+		const raw = expectOk(response, `reading issue #${number}`) as GhIssue;
+		if (raw.pull_request) {
+			throw new Error(
+				`${this.repo.key}-${number} is a pull request; ttt tickets are issues.`,
+			);
+		}
+		return raw;
 	}
 
 	/** An issue by its ticket id (SKALD-42) or number; never the search API. */
@@ -305,7 +290,7 @@ export class GitHubAdapter implements TaskSourceAdapter {
 			status: status.name,
 			statusId: status.id,
 			assigneeId: assignees[0] ? String(assignees[0].id) : undefined,
-			assignees: assignees.map((a) => a.login),
+			assignees: assigneeLogins(raw),
 			ref: {
 				provider: "github",
 				host: this.repo.host,
