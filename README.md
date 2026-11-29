@@ -2,7 +2,7 @@
 
 [繁體中文](./README.zh-TW.md) | English
 
-`ttt` is a task CLI for Linear, Trello, or a local board, built for coding agents such as Claude Code and Codex.
+`ttt` is a task CLI for Linear, Trello, a local board, or GitHub issues (read-only preview), built for coding agents such as Claude Code and Codex.
 Agents can read cycle data from a local TOON cache instead of making repeated API or MCP calls.
 
 ## Why ttt
@@ -142,6 +142,25 @@ Both issues record each blocks, blocked-by, or related link.
 Issue numbers are allocated under a lock and never reused.
 The board lives outside Git in `.ttt`; back it up or [migrate it to Linear](#ttt-migrate).
 
+### GitHub (read-only preview)
+
+A GitHub workspace reads the issues of one repository through the logged-in [GitHub CLI](https://cli.github.com); ttt runs `gh api` and never reads the token.
+This release reads only: `claim`, `done`, `comment`, `create`, `assign`, `edit`, `cancel`, `status --set`, `sync --update`, and the order steps that move tickets refuse on GitHub before any request.
+
+```bash
+gh auth login --hostname github.com
+ttt init --source github --repo wayne930242/skald -y
+ttt init --source github --repo owner/name --in-progress-label "status: in progress" --in-review-label "status: in review" -y
+```
+
+`--key` sets the ticket key; the default is the repo name upper-cased without punctuation, so tickets are `SKALD-42`.
+`--in-progress-label` and `--in-review-label` name labels the repo already has; init never creates a label and refuses one the repo lacks.
+Users are matched by GitHub login, not email; `--user` defaults to gh's logged-in login.
+
+Every command takes a ticket as `42`, `'#42'` (quoted, since `#` starts a shell comment), `SKALD-42` in any case, `wayne930242/skald#42`, or the issue URL.
+Another repo or host, and a pull request (its URL, `!42`, or a number GitHub answers as a pull request), are refused.
+Statuses come from the issue: `Open`, the mapped labels (in review wins over in progress), `Closed`, and `Not planned` (closed as not planned or duplicate).
+
 ### Completion modes
 
 These modes apply to Linear only.
@@ -196,11 +215,13 @@ ttt init --help                                     # List setup options
 ttt init --source linear --team ENG --user alice@example.com --labels Frontend,Backend
 ttt init --source trello --team 'Product Board'      # Select a Trello board
 ttt init --source local --team MP --yes              # Create a local board without prompts
+ttt init --source github --repo owner/name -y        # Read a GitHub repo's issues through gh
 ttt init --force                                    # Replace existing configuration
 ```
 
 Use environment variables for credentials; the equivalent flags are `--api-key`, `--trello-key`, and `--trello-token`.
 The local source also accepts `--email`, `--members`, `--team-name`, and `--statuses`.
+The GitHub source takes `--repo`, `--host`, `--key`, `--in-progress-label`, and `--in-review-label`.
 A new `config.toon` and `local.toon` are created readable by you only (`0600`); a rewritten one keeps its mode.
 
 ### `ttt sync`
@@ -210,7 +231,7 @@ Refresh `cycle.toon` from the configured source.
 ```bash
 ttt sync                 # Fetch Todo and In Progress issues
 ttt sync --all           # Include other statuses
-ttt sync MP-123          # Fetch a specific issue (on Trello, the card's shortLink)
+ttt sync MP-123          # Fetch a specific issue (on Trello, the card's shortLink; on GitHub, 42 or SKALD-42)
 ttt sync --update        # Push local status changes before fetching
 ```
 
@@ -508,17 +529,17 @@ Keep `.ttt` out of Git.
 | `TTT_ACTOR` | Work-order writer; default: `<current_user>@<hostname>`. |
 | `--dir` / `-d` | Override `TOON_DIR`; use `--dir` with `create`, `edit`, and `comment`, where the global `-d` is not recognized. |
 
-### Linear, Trello, and local board concepts
+### Linear, Trello, local board, and GitHub concepts
 
-| Concept | Linear | Trello | Local board |
-| --- | --- | --- | --- |
-| Container | Team | Board | Team key in `board.toon` |
-| Task | Issue | Card | `issues/<KEY>-<n>.toon` |
-| Status | Workflow state | List | Status with a type |
-| Tag | Label | Label | Label |
-| Sprint | Cycle | Not supported | `current_cycle` (optional) |
-| Parent | Parent issue | Not supported | `parent` |
-| Relations | Blocks / related | Not supported | `relations` |
+| Concept | Linear | Trello | Local board | GitHub |
+| --- | --- | --- | --- | --- |
+| Container | Team | Board | Team key in `board.toon` | One repository |
+| Task | Issue | Card | `issues/<KEY>-<n>.toon` | Issue (`<KEY>-<number>`; pull requests refused) |
+| Status | Workflow state | List | Status with a type | Open/closed and mapped labels |
+| Tag | Label | Label | Label | Label |
+| Sprint | Cycle | Not supported | `current_cycle` (optional) | Not supported |
+| Parent | Parent issue | Not supported | `parent` | Not supported yet |
+| Relations | Blocks / related | Not supported | `relations` | Not supported |
 
 ## License
 

@@ -2,7 +2,7 @@
 
 繁體中文 | [English](./README.md)
 
-`ttt` 是給 Claude Code、Codex 等程式開發代理使用的任務指令工具，支援 Linear、Trello 和本機看板。
+`ttt` 是給 Claude Code、Codex 等程式開發代理使用的任務指令工具，支援 Linear、Trello、本機看板和 GitHub issue（唯讀預覽）。
 代理可以直接從本機的 TOON 快取讀取週期資料，不必反覆呼叫 API 或 MCP。
 
 ## 為什麼用 ttt
@@ -142,6 +142,25 @@ ttt init --source local --team MP --statuses 'Todo,In Progress,Review:started,Sh
 分配任務編號時會上鎖，已分配的編號不會重複使用。
 看板留在 Git 不追蹤的 `.ttt` 裡；請備份或 [移轉到 Linear](#ttt-migrate)。
 
+### GitHub（唯讀預覽）
+
+GitHub 工作區透過已登入的 [GitHub CLI](https://cli.github.com) 讀取單一儲存庫的 issue；ttt 執行 `gh api`，從不讀取權杖。
+這一版只能讀：`claim`、`done`、`comment`、`create`、`assign`、`edit`、`cancel`、`status --set`、`sync --update`，以及會移動票的工單步驟，在 GitHub 上都會在送出任何請求前拒絕執行。
+
+```bash
+gh auth login --hostname github.com
+ttt init --source github --repo wayne930242/skald -y
+ttt init --source github --repo owner/name --in-progress-label "status: in progress" --in-review-label "status: in review" -y
+```
+
+`--key` 指定票號代碼；預設為儲存庫名稱轉大寫並去掉標點，票號因此是 `SKALD-42`。
+`--in-progress-label` 與 `--in-review-label` 指定儲存庫既有的標籤；初始化從不建立標籤，指定了儲存庫沒有的標籤就拒絕執行。
+使用者以 GitHub 帳號比對，不用電子郵件；`--user` 預設為 gh 目前登入的帳號。
+
+每個指令都接受 `42`、`'#42'`（要加引號，`#` 在 shell 會開始註解）、大小寫皆可的 `SKALD-42`、`wayne930242/skald#42` 或 issue 網址。
+其他儲存庫或主機的票，以及 pull request（其網址、`!42`，或 GitHub 回報為 pull request 的編號）都會被拒絕。
+狀態由 issue 推得：`Open`、對應的標籤（審查中優先於進行中）、`Closed`，以及 `Not planned`（以不處理或重複關閉）。
+
 ### 完成模式
 
 下列模式只適用於 Linear。
@@ -196,11 +215,13 @@ ttt init --help                                     # 列出設定參數
 ttt init --source linear --team ENG --user alice@example.com --labels Frontend,Backend
 ttt init --source trello --team 'Product Board'      # 選擇 Trello 看板
 ttt init --source local --team MP --yes              # 不經提示直接建立本機看板
+ttt init --source github --repo owner/name -y        # 透過 gh 讀取 GitHub 儲存庫的 issue
 ttt init --force                                    # 覆寫既有設定
 ```
 
 請用環境變數提供憑證；對應的參數為 `--api-key`、`--trello-key` 和 `--trello-token`。
 本機來源另支援 `--email`、`--members`、`--team-name` 和 `--statuses`。
+GitHub 來源接受 `--repo`、`--host`、`--key`、`--in-progress-label` 和 `--in-review-label`。
 新建的 `config.toon` 與 `local.toon` 權限為 `0600`，只有你能讀取；覆寫既有檔案時保留原本的權限。
 
 ### `ttt sync`
@@ -210,7 +231,7 @@ ttt init --force                                    # 覆寫既有設定
 ```bash
 ttt sync                 # 抓取 Todo 與 In Progress 的票
 ttt sync --all           # 連其他狀態一起抓
-ttt sync MP-123          # 只抓指定的票（Trello 用卡片的 shortLink）
+ttt sync MP-123          # 只抓指定的票（Trello 用卡片的 shortLink；GitHub 用 42 或 SKALD-42）
 ttt sync --update        # 先推送本機的狀態變更再抓取
 ```
 
@@ -508,17 +529,17 @@ ttt config teams     # 選擇團隊
 | `TTT_ACTOR` | 工單寫入者的名稱；預設為 `<current_user>@<hostname>`。 |
 | `--dir` / `-d` | 優先於 `TOON_DIR`；`create`、`edit` 和 `comment` 不認得全域的 `-d`，請用 `--dir`。 |
 
-### Linear、Trello 與本機看板用語對照
+### Linear、Trello、本機看板與 GitHub 用語對照
 
-| 概念 | Linear | Trello | 本機看板 |
-| --- | --- | --- | --- |
-| 任務集合 | 團隊 | 看板 | `board.toon` 內的團隊代碼 |
-| 任務 | Issue | 卡片 | `issues/<KEY>-<n>.toon` |
-| 狀態 | 工作流程狀態 | 清單 | 附有類型的狀態 |
-| 標籤 | 標籤 | 標籤 | 標籤 |
-| 衝刺週期 | Cycle | 不支援 | `current_cycle`（選用） |
-| 上層 | 上層任務 | 不支援 | `parent` |
-| 關聯 | 阻擋／相關 | 不支援 | `relations` |
+| 概念 | Linear | Trello | 本機看板 | GitHub |
+| --- | --- | --- | --- | --- |
+| 任務集合 | 團隊 | 看板 | `board.toon` 內的團隊代碼 | 單一儲存庫 |
+| 任務 | Issue | 卡片 | `issues/<KEY>-<n>.toon` | Issue（`<KEY>-<編號>`；拒絕 pull request） |
+| 狀態 | 工作流程狀態 | 清單 | 附有類型的狀態 | 開啟／關閉與對應的標籤 |
+| 標籤 | 標籤 | 標籤 | 標籤 | 標籤 |
+| 衝刺週期 | Cycle | 不支援 | `current_cycle`（選用） | 不支援 |
+| 上層 | 上層任務 | 不支援 | `parent` | 尚未支援 |
+| 關聯 | 阻擋／相關 | 不支援 | `relations` | 不支援 |
 
 ## 授權
 

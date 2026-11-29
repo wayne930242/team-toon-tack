@@ -1,6 +1,6 @@
 # team-toon-tack
 
-`ttt` syncs Linear, Trello, or a local board into `.ttt/cycle.toon` and carries train batches in work orders. See README.md for commands and configuration.
+`ttt` syncs Linear, Trello, a local board, or GitHub issues (read-only) into `.ttt/cycle.toon` and carries train batches in work orders. See README.md for commands and configuration.
 
 ## Check before a commit
 
@@ -12,7 +12,9 @@
 |------|---------|
 | `bin/cli.ts` | CLI entry point |
 | `scripts/*.ts` | Command implementations |
-| `scripts/lib/adapters/` | The source seam (Linear, Trello, local board); a provider rule goes here, not in a command |
+| `scripts/lib/adapters/` | The source seam (Linear, Trello, local board, GitHub); a provider rule goes here, not in a command |
+| `scripts/lib/adapters/forge/` | What the forges share: the `gh api` transport, ticket id parsing and refusals, statuses from labels |
+| `live/` | Live checks against real GitHub (`bun live/github.live.ts --slice <n>`); not shipped, checked by `bunx tsc -p live` |
 | `scripts/lib/order/` | Work orders: model, store, transfer, close |
 | `bundled-skills/` | Skill text printed by `ttt skill <name>`; `skills/` holds only stubs |
 | `docs/state-models/` | TLA+ models of the ticket, cache, auth, and order lifecycles |
