@@ -237,3 +237,32 @@ test("ttt init has no flag that takes a token", async () => {
 	expect(run.stdout).toContain("--token-env <NAME>");
 	expect(run.stdout).not.toMatch(/--token[ =]<(?!NAME)/);
 });
+
+test("ttt init --source gitlab --auth token reads GitLab with the token only", async () => {
+	const ws = makeGitLabWorkspace({}, { bare: true });
+	const run = await runCli(
+		ws,
+		"init.ts",
+		[
+			"--source",
+			"gitlab",
+			"--project",
+			"wayne930242/games/skald",
+			"--auth",
+			"token",
+			"-y",
+		],
+		{
+			GITLAB_TOKEN: TOKEN,
+			MOCK_FORGE_TOKEN_API: "1",
+			MOCK_GLAB_LOGGED_OUT: "1",
+		},
+		undefined,
+		ws.dir,
+	);
+	expect(run.exitCode, run.stdout + run.stderr).toBe(0);
+	const files = readAll(ws.dir);
+	expect(files).toContain("auth: token");
+	expect(files).toContain("token_env: GITLAB_TOKEN");
+	expect(files + run.stdout + run.stderr).not.toContain(TOKEN);
+});
