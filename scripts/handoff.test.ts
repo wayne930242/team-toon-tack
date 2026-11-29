@@ -13,6 +13,7 @@ import {
 	makeGitHubWorkspace,
 	readForge,
 } from "./test-support/github-workspace.js";
+import { makeGitLabWorkspace } from "./test-support/gitlab-workspace.js";
 import { runCli } from "./test-support/linear-workspace.js";
 
 const repo = makeGitRemote();
@@ -248,4 +249,35 @@ test("--order names a local order holding the ticket; --release is refused for s
 		`work order ${ORDER} holds SKALD-3; hand the order off with 'ttt order export ${ORDER} --handoff'`,
 	);
 	expect(comments(ws)).toEqual([]);
+});
+
+test("on GitLab, --pr is an open merge request of the branch, and --release takes back the claim", async () => {
+	const ws = makeGitLabWorkspace(
+		{
+			"3": { labels: [LABEL], assignees: ["wayne930242", "octocat"] },
+			"7": { pull: true, head: repo.branch },
+			"8": { pull: true, head: "other" },
+		},
+		{
+			labels: { in_progress: LABEL },
+			state: { assignable: ["wayne930242", "octocat"] },
+		},
+	);
+	const wrong = await run(ws, [...base(["--pr", "8"]), "--dry-run"]);
+	expect(wrong.exitCode).toBe(1);
+	expect(wrong.stderr).toContain("--pr 8 is the pull request of other");
+	const shown = await preview(ws, ["--pr", "!7", "--release"]);
+	expect(shown.body).toContain("pr: 7");
+	const posted = await run(ws, [
+		...base(["--pr", "!7", "--release"]),
+		"--digest",
+		shown.digest,
+		"--at",
+		shown.at,
+	]);
+	expect(posted.exitCode, posted.stderr).toBe(0);
+	const issue = readForge(ws).issues["3"];
+	expect(issue.assignees).toEqual(["octocat"]);
+	expect(issue.labels).toEqual([LABEL]);
+	expect(posted.stderr).toContain("still assigned to octocat, label kept");
 });

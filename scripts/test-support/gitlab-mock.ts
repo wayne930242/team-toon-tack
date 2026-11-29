@@ -234,6 +234,19 @@ function answerRead(
 			.map(([iid, seed]) => issueNode(state, iid, seed));
 		return { status: 200, body: page(all, query) };
 	}
+	const mergeRequest = /^\/merge_requests\/(\d+)$/.exec(rest);
+	if (mergeRequest) {
+		const seed = state.issues[mergeRequest[1]];
+		if (!seed?.pull) return { status: 404, body: { message: "404 Not Found" } };
+		return {
+			status: 200,
+			body: {
+				iid: Number(mergeRequest[1]),
+				state: (seed.state ?? "open") === "open" ? "opened" : "closed",
+				source_branch: seed.head ?? "",
+			},
+		};
+	}
 	const issuePath = /^\/issues\/(\d+)(\/notes)?$/.exec(rest);
 	if (!issuePath) return { status: 404, body: { message: "404 Not Found" } };
 	const [, iid, notes] = issuePath;
