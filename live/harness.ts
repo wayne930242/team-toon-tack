@@ -84,7 +84,13 @@ export function loggingGuard(
 export function workspace(
 	scratch: string,
 	guard: { bin: string },
-	options: { git?: boolean } = {},
+	options: {
+		git?: boolean;
+		/** Extra variables for the child only (a token passes this way) */
+		env?: Record<string, string>;
+		/** stdin is /dev/null, as an unattended run has */
+		noStdin?: boolean;
+	} = {},
 ) {
 	const dir = mkdtempSync(path.join(scratch, "ws-"));
 	if (options.git) {
@@ -104,12 +110,16 @@ export function workspace(
 		}
 	}
 	env.PATH = `${guard.bin}${path.delimiter}${process.env.PATH ?? ""}`;
+	Object.assign(env, options.env);
 	const ttt = (...args: string[]): Run => {
 		const run = spawnSync("bun", [cli, ...args], {
 			cwd: dir,
 			env,
 			encoding: "utf8",
 			timeout: 180_000,
+			...(options.noStdin
+				? { stdio: ["ignore", "pipe", "pipe"] as const }
+				: {}),
 		});
 		return { status: run.status, stdout: run.stdout, stderr: run.stderr };
 	};
