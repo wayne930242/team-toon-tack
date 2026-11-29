@@ -1137,10 +1137,14 @@ test("an order file written by 3.13 loads, shows, and takes the new commands", a
 	});
 	assert.equal(ticketOf(after, "MP-1").mr, "!812");
 
-	// The same text, exported by 3.13 as a block, still imports elsewhere
+	// The same text, exported by 3.13 as a block (not handed off), imports
+	// elsewhere with --force
 	const mac = makeLinearWorkspace({}, { sameRemoteAs: box });
 	const block = `\`\`\`toon ttt-order\n${ORDER_FILE_3_13.trimEnd()}\n\`\`\``;
-	const imported = await order(mac, ["import", "-"], asMac, block);
+	const plain = await order(mac, ["import", "-"], asMac, block);
+	assert.equal(plain.exitCode, 1);
+	assert.match(plain.stderr, /not handed off/);
+	const imported = await order(mac, ["import", "-", "--force"], asMac, block);
 	assert.equal(imported.exitCode, 0, imported.stderr);
 	assert.match(
 		imported.stdout,

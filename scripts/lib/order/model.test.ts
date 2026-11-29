@@ -225,8 +225,42 @@ test("the importer becomes the writer; a writable or newer local copy is kept", 
 	handOff(newerLocal, box);
 	assert.throws(
 		() => adoptImported(exported, newerLocal, mac, false),
-		/rev 7\) is older than the local one \(rev 9\)/,
+		/rev 7\) is not newer than the one this machine handed off \(rev 9\)/,
 	);
+});
+
+test("import takes only a handoff, and a handed-off copy only a newer one written after it", () => {
+	// A plain export leaves its sender writing: refused unless --force
+	const plain = { ...sealedOrder(), rev: 4 };
+	assert.throws(
+		() => adoptImported(plain, undefined, mac, false),
+		/not handed off.*export app\/2026-11-11-a --handoff.*--force/,
+	);
+	assert.equal(adoptImported(plain, undefined, mac, true).owner, "integ@mac");
+
+	// The sender's own block back: same revision, refused
+	const local = { ...sealedOrder(), rev: 4 };
+	handOff(local, box);
+	const block = structuredClone(local);
+	assert.throws(
+		() => adoptImported(block, local, box, false),
+		/not newer than the one this machine handed off/,
+	);
+
+	// The receiver's later handoff descends from ours: taken
+	const back = adoptImported(structuredClone(block), undefined, mac, false);
+	back.rev = 6;
+	handOff(back, mac);
+	assert.equal(adoptImported(back, local, box, false).owner, "coord@box");
+
+	// A copy forked before the handoff, however high its rev: refused
+	const fork = { ...sealedOrder(), rev: 9 };
+	handOff(fork, mac);
+	assert.throws(
+		() => adoptImported(fork, local, box, false),
+		/not newer than the one this machine handed off/,
+	);
+	adoptImported(fork, local, box, true);
 });
 
 test("merge is recorded once: a rerun is a no-op, another commit is refused", () => {

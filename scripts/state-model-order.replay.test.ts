@@ -101,8 +101,7 @@ test("control: after export --handoff and import, only the receiver writes", asy
 	assert.deepEqual([await writable(box), await writable(mac)], [false, true]);
 });
 
-// Red until W1/W2.
-test.skip("OrderTransfer#1 SingleWriter: importing a block exported without --handoff leaves two writers", async () => {
+test("OrderTransfer#1 SingleWriter: importing a block exported without --handoff leaves two writers", async () => {
 	const box = makeLinearWorkspace({ "MP-1": { state: "s-todo" } });
 	await openWith(box, ["MP-1"]);
 	const block = await order(box, ["export", ORDER]);
@@ -111,7 +110,9 @@ test.skip("OrderTransfer#1 SingleWriter: importing a block exported without --ha
 		{ sameRemoteAs: box },
 	);
 	const imported = await order(mac, ["import", "-"], {}, block.stdout);
-	assert.equal(imported.exitCode, 0, imported.stderr);
+	// W1: a block exported without --handoff is refused (--force aside)
+	assert.notEqual(imported.exitCode, 0, "the plain export was imported");
+	assert.match(imported.stderr, /not handed off/);
 	// Rule: only one side writes the order at a time
 	assert.deepEqual(
 		[await writable(box), await writable(mac)].filter(Boolean).length,
@@ -120,8 +121,7 @@ test.skip("OrderTransfer#1 SingleWriter: importing a block exported without --ha
 	);
 });
 
-// Red until W1/W2.
-test.skip("OrderTransfer#2 SingleWriter: the sender importing its own handoff block becomes a second writer", async () => {
+test("OrderTransfer#2 SingleWriter: the sender importing its own handoff block becomes a second writer", async () => {
 	const box = makeLinearWorkspace({ "MP-1": { state: "s-todo" } });
 	await openWith(box, ["MP-1"]);
 	const block = await order(box, ["export", ORDER, "--handoff"]);
@@ -132,7 +132,8 @@ test.skip("OrderTransfer#2 SingleWriter: the sender importing its own handoff bl
 	await order(mac, ["import", "-"], {}, block.stdout);
 	// The box imports the block it pasted into the MR description
 	const self = await order(box, ["import", "-"], {}, block.stdout);
-	assert.equal(self.exitCode, 0, self.stderr);
+	// W2: a handed-off copy takes only a newer version, not its own block
+	assert.notEqual(self.exitCode, 0, "the sender took its own block back");
 	assert.equal(
 		[await writable(box), await writable(mac)].filter(Boolean).length,
 		1,
@@ -142,8 +143,7 @@ test.skip("OrderTransfer#2 SingleWriter: the sender importing its own handoff bl
 
 // --- OrderTransfer: NoLostWrite -----------------------------------------------------
 
-// Red until W1/W2.
-test.skip("OrderTransfer#3 NoLostWrite: an old block from the MR description comes back and erases a recorded head", async () => {
+test("OrderTransfer#3 NoLostWrite: an old block from the MR description comes back and erases a recorded head", async () => {
 	const box = makeLinearWorkspace({ "MP-1": { state: "s-todo" } });
 	await openWith(box, ["MP-1"]);
 	const old = await order(box, ["export", ORDER]); // pasted into the MR description
@@ -153,10 +153,18 @@ test.skip("OrderTransfer#3 NoLostWrite: an old block from the MR description com
 		{ "MP-1": { state: "s-todo" } },
 		{ sameRemoteAs: box },
 	);
-	await order(mac, ["import", "-"], {}, old.stdout); // the integrator takes the MR's block
+	// the integrator takes the MR's block; W1 refuses it, so it forces it
+	const plain = await order(mac, ["import", "-"], {}, old.stdout);
+	assert.notEqual(plain.exitCode, 0, "the plain export was imported");
+	await order(mac, ["import", "-", "--force"], {}, old.stdout);
 	const back = await order(mac, ["export", ORDER, "--handoff"]);
 	const imported = await order(box, ["import", "-"], {}, back.stdout);
-	assert.equal(imported.exitCode, 0, imported.stderr);
+	// W2: the box's handed-off copy refuses a copy forked before its handoff
+	assert.notEqual(
+		imported.exitCode,
+		0,
+		"the fork replaced the handed-off copy",
+	);
 	// Rule: an import never drops a write the replaced copy held
 	assert.equal(readOrder(box).tickets[0].head, "1234567");
 });

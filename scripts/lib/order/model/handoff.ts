@@ -23,9 +23,29 @@ export function reclaim(order: WorkOrder, stamp: Stamp): void {
 }
 
 /**
- * Take an imported copy as this machine's writable order. A local copy is
- * replaced only when it was handed off (or with `force`), and never by an
- * older revision.
+ * True when `incoming` carries the handoff of `local`: it was written after
+ * this copy was handed off, so it holds every write this copy holds.
+ */
+function descendsFromHandoff(incoming: WorkOrder, local: WorkOrder): boolean {
+	const handoff = local.handed_off;
+	if (!handoff) return false;
+	return incoming.log.some(
+		(entry) =>
+			entry.event === "handed off" &&
+			entry.at === handoff.at &&
+			entry.by === handoff.by,
+	);
+}
+
+/**
+ * Take an imported copy as this machine's writable order; only one side
+ * writes an order at a time, and an import never drops a write. Without
+ * `force`:
+ * - the block must be a handoff (`export --handoff`): a plain export leaves
+ *   its sender writing too;
+ * - a local writable copy is never replaced;
+ * - a handed-off local copy takes only a newer version written after its
+ *   handoff, not its own block back nor a block older than the handoff.
  */
 export function adoptImported(
 	incoming: WorkOrder,
@@ -33,17 +53,27 @@ export function adoptImported(
 	stamp: Stamp,
 	force: boolean,
 ): WorkOrder {
-	if (local && !force) {
-		if (!local.handed_off) {
+	if (!force) {
+		if (!incoming.handed_off) {
+			throw new OrderError(
+				`This export of ${incoming.id} was not handed off: ${incoming.owner} can still write to their copy, and importing it would make two writers. ` +
+					`Ask ${incoming.owner} for 'ttt order export ${incoming.id} --handoff', or pass --force to import it anyway.`,
+			);
+		}
+		if (local && !local.handed_off) {
 			throw new OrderError(
 				`Order ${incoming.id} already exists here as a writable copy (owner ${local.owner}, rev ${local.rev}). ` +
 					`Importing would overwrite it; pass --force to replace it.`,
 			);
 		}
-		if (incoming.rev < local.rev) {
+		if (
+			local &&
+			(incoming.rev <= local.rev || !descendsFromHandoff(incoming, local))
+		) {
 			throw new OrderError(
-				`The imported copy of ${incoming.id} (rev ${incoming.rev}) is older than the local one (rev ${local.rev}). ` +
-					`Import a newer export, take the local copy back with 'ttt order reclaim ${incoming.id}', or pass --force.`,
+				`The imported copy of ${incoming.id} (rev ${incoming.rev}) is not newer than the one this machine handed off (rev ${local.rev}): ` +
+					`it is that copy itself, or older than the handoff, and importing it would drop writes. ` +
+					`Import the receiver's handoff export, take the local copy back with 'ttt order reclaim ${incoming.id}', or pass --force.`,
 			);
 		}
 	}

@@ -120,7 +120,7 @@ export async function cmdImport(args: string[]): Promise<void> {
 	}
 	const incoming = pickOrderBlock(text, id);
 	const stamp = stampFor(await loadLocalConfig());
-	if (!incoming.handed_off) {
+	if (!incoming.handed_off && parsed.switches.has("--force")) {
 		console.error(
 			`⚠️ This export of ${incoming.id} was not handed off: ${incoming.owner} can still write to their copy.`,
 		);
