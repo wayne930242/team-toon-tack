@@ -84,10 +84,13 @@ export async function claimOnForge(
 		};
 	}
 
-	// Take back what this claim added and is still there (G2)
+	// Take back what this claim added and is still there (G2). The label
+	// stays when another claimer was assigned meanwhile: it is theirs now
+	const newcomerIn = (read: ClaimRead | null) =>
+		read?.assignees.find((a) => !same(a, me) && !has(before.assignees, a));
 	const undo = async (current: ClaimRead | null) => {
 		if (!current || has(current.labels, label)) {
-			await issue.removeLabel(label);
+			if (!newcomerIn(await issue.read())) await issue.removeLabel(label);
 		}
 		if (!mine && (!current || has(current.assignees, me))) {
 			await issue.removeAssignee(me);
@@ -117,9 +120,7 @@ export async function claimOnForge(
 
 	const after = await issue.read();
 	if (!after) return { kind: "refused", reason: "it is gone at the source" };
-	const newcomer = after.assignees.find(
-		(a) => !same(a, me) && !has(before.assignees, a),
-	);
+	const newcomer = newcomerIn(after);
 	if (newcomer) {
 		if (!mine) await issue.removeAssignee(me);
 		return { kind: "contested", by: newcomer };

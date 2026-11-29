@@ -9,6 +9,7 @@ import {
 	type ForgeState,
 } from "../../../test-support/forge-mock.js";
 import { GitHubAdapter } from "../github-adapter.js";
+import { type ClaimRead, claimOnForge, type ForgeClaimIssue } from "./claim.js";
 import type { ForgeTransport } from "./transport.js";
 
 const LABEL = "status: in progress";
@@ -155,4 +156,38 @@ test("refused: someone took the label off before the re-read; my assignment is t
 		`the "${LABEL}" label is gone`,
 	);
 	expect(gh.issue().assignees ?? []).toEqual([]);
+});
+
+test("a refused claim leaves the label when another claimer was assigned meanwhile (G2's undo)", async () => {
+	// The re-read shows the label without me (dropped); by the undo another
+	// claimer is assigned: the label is theirs now
+	const reads: ClaimRead[] = [
+		{ open: true, labels: [], assignees: [] },
+		{ open: true, labels: [LABEL], assignees: [] },
+		{ open: true, labels: [LABEL], assignees: ["octocat"] },
+	];
+	const calls: string[] = [];
+	const issue: ForgeClaimIssue = {
+		read: async () => reads.shift() ?? null,
+		addLabel: async () => {
+			calls.push("addLabel");
+		},
+		removeLabel: async () => {
+			calls.push("removeLabel");
+		},
+		addAssignee: async () => {
+			calls.push("addAssignee");
+		},
+		removeAssignee: async () => {
+			calls.push("removeAssignee");
+		},
+	};
+	const outcome = await claimOnForge(issue, {
+		forge: "GitHub",
+		label: LABEL,
+		me: "wayne930242",
+		pastLabels: [],
+	});
+	expect(outcome.kind).toBe("refused");
+	expect(calls).toEqual(["addLabel", "addAssignee"]);
 });
