@@ -64,6 +64,10 @@ A ticket already in progress and assigned to you is a re-claim: nothing is writt
 | `the "<label>" label is gone` | Someone took the label off meanwhile; your assignment was taken back | Check the issue at GitHub before claiming again |
 | `no label stands for In Progress` | No label mapped | See the previous section |
 
+The proof tells claimers apart only when they are different logins and neither was assigned before the claim.
+A ticket already assigned to someone else, or one login on two machines, can give two exit-0 claims, as on Linear: before claiming one that is assigned to another person, ask the user.
+A partial claim's undo can, in a short window, remove the label of a claimer assigned after its last read; if a ticket you hold loses its label, run `ttt claim` again.
+
 ## Writing
 
 - `ttt create -t "..." -a <login> -l bug` matches `gh issue create -a <login> -l bug`; a login the repo cannot assign is refused, since GitHub would drop it silently. `--parent SKALD-1` makes a sub-issue, refused where sub-issues are unavailable.

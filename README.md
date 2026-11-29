@@ -174,7 +174,10 @@ A re-claim of a ticket already in progress and assigned to you writes nothing.
 It refuses in two ways after writing, and takes back its own part each time:
 
 - **Contested:** someone else was assigned between your write and your read, so another machine claimed the ticket at the same time. The claim removes only your assignment and exits 1 with `contested by <login>`; the label stays, since the other claimer added it too.
-- **Partial:** the label landed but you are not an assignee (GitHub drops a login without access to the repo silently, or the write failed), or someone took the label off. The claim removes the label it added and your assignment, and exits 1.
+- **Partial:** the label landed but you are not an assignee (GitHub drops a login without access to the repo silently, or the write failed), or someone took the label off. The claim removes the label it added, unless another claimer was assigned meanwhile, and your assignment, and exits 1.
+
+The proof has limits, since GitHub has no compare-and-set. It tells two claimers apart only when they are different logins and neither was assigned before the claim. When one of them was already assigned, or the same login claims from two machines, that claim adds no assignee for the other to see, and both can exit 0. In those cases a GitHub claim is no safer than a Linear one, which reads the ticket first and can still race.
+A short window also remains in which a partial claim's undo can remove the label of a claimer who was assigned after the undo's last read.
 
 ### Completion modes
 
