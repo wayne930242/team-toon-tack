@@ -43,8 +43,7 @@ test("control: a claim the source accepts exits 0 with the ticket In Progress at
 	assert.equal(readRemote(ws)["MP-1"].status, "In Progress");
 });
 
-// Red until B2.
-test.skip("TicketStatus#1 ClaimExitMeansShared: a claim the source refuses must not exit 0", async () => {
+test("TicketStatus#1 ClaimExitMeansShared: a claim the source refuses must not exit 0", async () => {
 	const ws = makeLinearWorkspace({ "MP-1": { state: "s-todo" } });
 	const run = await runCli(ws, "claim.ts", ["MP-1"], {
 		MOCK_LINEAR_FAIL_UPDATE: "MP-1",
@@ -53,11 +52,11 @@ test.skip("TicketStatus#1 ClaimExitMeansShared: a claim the source refuses must 
 	assert.ok(
 		run.exitCode !== 0 || readRemote(ws)["MP-1"].status === "In Progress",
 		`claim exited ${run.exitCode}; source ${readRemote(ws)["MP-1"].status}; cache ${readLocalStatuses(ws)["MP-1"]}`,
-	);
+	);	// and a refused claim changes nothing here
+	assert.equal(readLocalStatuses(ws)["MP-1"], "pending");
 });
 
-// Red until B2.
-test.skip("TicketStatus#1b ClaimExitMeansShared: an in-progress status name the source lacks must not claim silently", async () => {
+test("TicketStatus#1b ClaimExitMeansShared: an in-progress status name the source lacks must not claim silently", async () => {
 	const ws = makeLinearWorkspace({ "MP-1": { state: "s-todo" } });
 	const config = path.join(ws.dir, "config.toon");
 	writeFileSync(
@@ -68,7 +67,7 @@ test.skip("TicketStatus#1b ClaimExitMeansShared: an in-progress status name the 
 	assert.ok(
 		run.exitCode !== 0 || readRemote(ws)["MP-1"].status === "In Progress",
 		`claim exited ${run.exitCode}; source ${readRemote(ws)["MP-1"].status}; cache ${readLocalStatuses(ws)["MP-1"]}; stdout: ${run.stdout.trim().split("\n").slice(0, 2).join(" | ")}`,
-	);
+	);	assert.equal(readLocalStatuses(ws)["MP-1"], "pending");
 });
 
 // --- TicketStatus: DoneExitMeansRecorded (status_source: local, Linear) -----
@@ -285,8 +284,7 @@ test("TicketStatus#3b DoneExitMeansRecorded: done after a local-mode claim turns
 	);
 });
 
-// Red until B2.
-test.skip("TicketStatus#1c ClaimExitMeansShared: status --set completed the source refuses must not exit 0", async () => {
+test("TicketStatus#1c ClaimExitMeansShared: status --set completed the source refuses must not exit 0", async () => {
 	const ws = makeLinearWorkspace({ "MP-1": { state: "s-progress" } });
 	const run = await runCli(ws, "status.ts", ["MP-1", "--set", "completed"], {
 		MOCK_LINEAR_FAIL_UPDATE: "MP-1",
@@ -294,7 +292,7 @@ test.skip("TicketStatus#1c ClaimExitMeansShared: status --set completed the sour
 	assert.ok(
 		run.exitCode !== 0 || readRemote(ws)["MP-1"].status === "Done",
 		`status exited ${run.exitCode}; source ${readRemote(ws)["MP-1"].status}; cache ${readLocalStatuses(ws)["MP-1"]}`,
-	);
+	);	assert.equal(readLocalStatuses(ws)["MP-1"], "in-progress");
 });
 
 test("static: status --set +1 on an in-review ticket moves it forward, not to pending", async () => {

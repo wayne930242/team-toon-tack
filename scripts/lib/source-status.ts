@@ -1,0 +1,71 @@
+/**
+ * Move tickets to a named status at the source, with every way it can fail
+ * reported as a reason instead of thrown or swallowed. `ttt claim` and
+ * `ttt status --set` change cycle.toon only after the source took the move.
+ */
+import type { Config, LocalConfig } from "../utils.js";
+import {
+	createAdapter,
+	type SourceStatus,
+	type TaskSourceAdapter,
+} from "./adapters/index.js";
+
+export interface SourceTarget {
+	adapter: TaskSourceAdapter;
+	status: SourceStatus;
+}
+
+export type Outcome<T> = { ok: true; value: T } | { ok: false; reason: string };
+
+const reasonOf = (error: unknown) =>
+	error instanceof Error ? error.message : String(error);
+
+/** Find `statusName` among the team's statuses at the source. */
+export async function resolveSourceTarget(
+	config: Config,
+	localConfig: LocalConfig,
+	statusName: string,
+): Promise<Outcome<SourceTarget>> {
+	const teamId = config.teams[localConfig.team]?.id;
+	if (!teamId) {
+		return {
+			ok: false,
+			reason: `team "${localConfig.team}" from local.toon is not in config.toon`,
+		};
+	}
+	try {
+		const adapter = createAdapter(config);
+		const statuses = await adapter.getStatuses(teamId);
+		const status = statuses.find((s) => s.name === statusName);
+		if (!status) {
+			return {
+				ok: false,
+				reason: `the source has no status "${statusName}" (it has ${statuses.map((s) => s.name).join(", ") || "none"})`,
+			};
+		}
+		return { ok: true, value: { adapter, status } };
+	} catch (error) {
+		return {
+			ok: false,
+			reason: `cannot read the statuses: ${reasonOf(error)}`,
+		};
+	}
+}
+
+/** Move one ticket to the target status. */
+export async function writeSourceStatus(
+	target: SourceTarget,
+	sourceId: string,
+): Promise<Outcome<void>> {
+	try {
+		const result = await target.adapter.updateIssueStatus(
+			sourceId,
+			target.status.id,
+		);
+		return result.success
+			? { ok: true, value: undefined }
+			: { ok: false, reason: result.error ?? "the source refused the move" };
+	} catch (error) {
+		return { ok: false, reason: reasonOf(error) };
+	}
+}

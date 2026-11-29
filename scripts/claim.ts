@@ -1,5 +1,4 @@
 import { checkbox } from "@inquirer/prompts";
-import type { SourceStatus, TaskSourceAdapter } from "./lib/adapters/index.js";
 import { createAdapter, sourceCapabilities } from "./lib/adapters/index.js";
 import { displayTaskFull, PRIORITY_LABELS } from "./lib/display.js";
 import { getStatusTransitions } from "./lib/linear.js";
@@ -11,6 +10,12 @@ import {
 	stampFor,
 } from "./lib/order/store.js";
 import { sourceIssueToTask } from "./lib/remote-task.js";
+import {
+	type Outcome,
+	resolveSourceTarget,
+	type SourceTarget,
+	writeSourceStatus,
+} from "./lib/source-status.js";
 import { mapRemoteToLocalStatus } from "./lib/status-helpers.js";
 import {
 	appActorUserEmails,
@@ -35,6 +40,8 @@ const NO_PENDING_MESSAGE = "✅ 沒有待處理的任務，所有工作已完成
 const HELP = `Usage: ttt claim [issue-id...] [options]
 
 Claim ticket(s): move them to in-progress locally and on the remote source.
+In remote mode the source moves first: a ticket it refuses stays as it was,
+and claim exits 1.
 Alias: ttt work-on
 
 Arguments:
@@ -262,90 +269,86 @@ function decide(task: Task): ClaimOutcome {
 }
 
 /**
- * Resolve the remote target status once for the whole batch.
- * Returns null when the source is unreachable or not configured, which keeps
- * claiming local-only (e.g. no API key).
- */
-async function resolveRemoteTarget(
-	config: Config,
-	teamId: string | undefined,
-	inProgressStatus: string,
-): Promise<{ adapter: TaskSourceAdapter; status: SourceStatus } | null> {
-	if (!teamId) return null;
-	try {
-		const adapter = createAdapter(config);
-		const statuses = await adapter.getStatuses(teamId);
-		const status = statuses.find((s) => s.name === inProgressStatus);
-		return status ? { adapter, status } : null;
-	} catch {
-		return null;
-	}
-}
-
-/**
- * Push one ticket to the remote in-progress status. One failing ticket must not
- * abort the batch, and a local/remote divergence has to stay visible.
+ * Push one ticket to the in-progress status at the source. One refused
+ * ticket does not stop the batch; it stays as it was. Returns whether the
+ * source took it.
  */
 async function pushRemoteStatus(
-	remote: { adapter: TaskSourceAdapter; status: SourceStatus },
+	remote: SourceTarget,
 	task: Task,
 	statusName: string,
 	sourceName: string,
-): Promise<void> {
+): Promise<boolean> {
 	const sourceId = task.sourceId ?? task.linearId;
-	if (!sourceId) return;
-
-	try {
-		const result = await remote.adapter.updateIssueStatus(
-			sourceId,
-			remote.status.id,
-		);
-		if (result.success) {
-			task.status = statusName;
-			console.log(`${sourceName}: ${task.id} → ${statusName}`);
-		} else {
-			console.log(
-				`⚠️ ${sourceName}: ${task.id} 未更新 (${result.error ?? "unknown error"})`,
-			);
-		}
-	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		console.log(`⚠️ ${sourceName}: ${task.id} 未更新 (${message})`);
+	const moved: Outcome<void> = sourceId
+		? await writeSourceStatus(remote, sourceId)
+		: { ok: false, reason: "no source id" };
+	if (!moved.ok) {
+		console.error(`❌ ${sourceName}: ${task.id} 未更新 (${moved.reason})`);
+		return false;
 	}
+	task.status = statusName;
+	console.log(`${sourceName}: ${task.id} → ${statusName}`);
+	return true;
 }
 
+/**
+ * Claim the tickets: at the source first in remote mode, then in
+ * cycle.toon. A ticket the source refused is left as it was. Returns the
+ * tickets claimed.
+ */
 async function applyClaims(
 	toClaim: Task[],
 	config: Config,
 	localConfig: LocalConfig,
-): Promise<void> {
+): Promise<Task[]> {
 	const statusSource = localConfig.status_source || "remote";
 	const sourceName = getSourceName(config);
 	const transitions = getStatusTransitions(config);
-	const remote =
-		statusSource === "remote"
-			? await resolveRemoteTarget(
-					config,
-					config.teams[localConfig.team]?.id,
-					transitions.in_progress,
-				)
-			: null;
+	let remote: SourceTarget | null = null;
+	if (statusSource === "remote") {
+		const target = await resolveSourceTarget(
+			config,
+			localConfig,
+			transitions.in_progress,
+		);
+		if (!target.ok) {
+			console.error(
+				`❌ ${sourceName}: cannot claim (${target.reason}). No ticket claimed.`,
+			);
+			return [];
+		}
+		remote = target.value;
+	}
 
+	const claimed: Task[] = [];
 	for (const task of toClaim) {
-		if (remote) {
-			await pushRemoteStatus(remote, task, transitions.in_progress, sourceName);
+		if (
+			remote &&
+			!(await pushRemoteStatus(
+				remote,
+				task,
+				transitions.in_progress,
+				sourceName,
+			))
+		) {
+			continue;
 		}
 		applyLocalStatus(task, "claim");
+		claimed.push(task);
 		console.log(`Local: ${task.id} → in-progress`);
 	}
 
-	await updateCycleData((current) => current && putTasks(current, toClaim));
+	if (claimed.length > 0) {
+		await updateCycleData((current) => current && putTasks(current, claimed));
+	}
 
 	if (statusSource === "local") {
 		console.log(
 			`(${sourceName} status not updated - use 'sync --update' to push)`,
 		);
 	}
+	return claimed;
 }
 
 async function resolveIssueIds(
@@ -438,24 +441,31 @@ async function claim() {
 		? await checkClaimTarget(target, orderTicketIds)
 		: undefined;
 
-	// Fetched tickets are stored when they are claimed or already in progress,
-	// so a later `ttt done` finds them; a dry run or a skipped ticket leaves
-	// local data untouched.
+	let refused: Task[] = [];
+	// Fetched tickets are stored when they are claimed (applyClaims) or
+	// already in progress, so a later `ttt done` finds them; a dry run, a
+	// skipped ticket, or one the source refused leaves local data untouched.
 	if (!dryRun) {
 		const toStore = outcomes
-			.filter((o) => resolved.fetched.has(o.task) && o.action !== "skip")
+			.filter(
+				(o) =>
+					resolved.fetched.has(o.task) && o.action === "already-in-progress",
+			)
 			.map((o) => o.task);
 		if (toStore.length > 0) {
 			await updateCycleData((current) => current && putTasks(current, toStore));
 		}
-		if (toClaim.length > 0) {
-			await applyClaims(toClaim, config, localConfig);
-		}
+		const claimed =
+			toClaim.length > 0 ? await applyClaims(toClaim, config, localConfig) : [];
+		refused = toClaim.filter((t) => !claimed.includes(t));
+		const held = orderTicketIds.filter(
+			(id) => !refused.some((t) => t.id === id),
+		);
 
-		if (target) {
+		if (target && held.length > 0) {
 			const { order, added, created } = await addClaimedTickets(
 				target,
-				orderTicketIds,
+				held,
 				stampFor(localConfig),
 			);
 			console.log(
@@ -470,12 +480,17 @@ async function claim() {
 
 	// Display task info
 	const icon = dryRun ? "🔍" : "👷";
-	for (const task of toDisplay) {
+	for (const task of toDisplay.filter((t) => !refused.includes(t))) {
 		displayTaskFull(task, icon);
 	}
 
 	if (dryRun) {
 		console.log("(dry-run: no changes made)");
+	} else if (refused.length > 0) {
+		console.error(
+			`Not claimed: ${refused.map((t) => t.id).join(", ")} (the source did not take the change; they are unchanged).`,
+		);
+		process.exitCode = 1;
 	} else {
 		console.log("Next: bun type-check && bun lint");
 	}

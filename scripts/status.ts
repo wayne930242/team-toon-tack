@@ -7,6 +7,7 @@ import {
 	applySteps,
 	stepLocalStatus,
 } from "./lib/local-status.js";
+import { resolveSourceTarget, writeSourceStatus } from "./lib/source-status.js";
 import { getFirstTodoStatus } from "./lib/status-helpers.js";
 import {
 	type Config,
@@ -216,32 +217,25 @@ Examples:
 			}
 
 			if (targetStateName) {
-				try {
-					const adapter = createAdapter(config);
-					const teamId = config.teams[localConfig.team]?.id;
-
-					if (teamId) {
-						const statuses = await adapter.getStatuses(teamId);
-						const targetStatus = statuses.find(
-							(s) => s.name === targetStateName,
-						);
-
-						if (targetStatus) {
-							const result = await adapter.updateIssueStatus(
-								sourceId,
-								targetStatus.id,
-							);
-							if (result.success) {
-								task.status = targetStateName;
-								needsSave = true;
-								const sourceName = getSourceName(config);
-								console.log(`${sourceName}: ${task.id} → ${targetStateName}`);
-							}
-						}
-					}
-				} catch (_error) {
-					// Silently fail if adapter not available
+				// The source must take the move before cycle.toon changes
+				const sourceName = getSourceName(config);
+				const target = await resolveSourceTarget(
+					config,
+					localConfig,
+					targetStateName,
+				);
+				const moved = target.ok
+					? await writeSourceStatus(target.value, sourceId)
+					: target;
+				if (!moved.ok) {
+					console.error(
+						`❌ ${sourceName}: ${task.id} not moved to ${targetStateName} (${moved.reason}). Nothing changed.`,
+					);
+					process.exit(1);
 				}
+				task.status = targetStateName;
+				needsSave = true;
+				console.log(`${sourceName}: ${task.id} → ${targetStateName}`);
 			}
 		} else if (
 			statusSource === "local" &&
