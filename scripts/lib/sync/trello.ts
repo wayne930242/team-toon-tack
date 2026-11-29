@@ -27,6 +27,7 @@ import { isLocalWork, type SyncOptions } from "./linear.js";
 import { saveSynced } from "./merge.js";
 import {
 	announcePush,
+	awaitsPush,
 	type PushResult,
 	pushLocalStatuses,
 	reportPushFailures,
@@ -171,11 +172,14 @@ export async function syncTrello(
 			excludeLabels: localConfig.exclude_labels,
 			limit: MAX_FETCHED_ISSUES,
 		});
-		// Local work that left the filter (sent to review) stays while the
-		// card is open
+		// Local work that left the filter (sent to review), or a card whose
+		// local status waits for a push, stays while the card is open
 		const have = new Set(issues.map((i) => i.id));
 		for (const task of existingData?.tasks ?? []) {
-			if (have.has(task.id) || !isLocalWork(task)) continue;
+			const keep =
+				isLocalWork(task) ||
+				awaitsPush(task, statusTransitions, localConfig, pushed?.failed);
+			if (have.has(task.id) || !keep) continue;
 			try {
 				const card = await adapter.getIssue(task.sourceId ?? task.linearId);
 				if (card && card.status !== statusTransitions.done) issues.push(card);

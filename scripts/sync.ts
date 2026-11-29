@@ -34,7 +34,8 @@ What it does:
   - Remote mode: takes each ticket's status from the source
   - Local mode: keeps a local status until the source moves the ticket
   - Keeps tickets in progress or in review here while they are open at
-    the source, even when they left the filter
+    the source, even when they left the filter; so too a ticket whose push
+    failed, or a local completion --update has not pushed yet
   - Updates config with new cycle info
 
 Examples:

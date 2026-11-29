@@ -102,6 +102,26 @@ export async function pushLocalStatuses(
 	return { pushed: pushCount, failed };
 }
 
+/**
+ * A ticket whose local status still waits for `sync --update`: its push in
+ * this run failed, or, in local mode, it holds a change the source lacks (a
+ * local completion while the source has it in review). A full sync keeps it
+ * while it is open at the source, though it left the filter, so the next
+ * `sync --update` can still push it.
+ */
+export function awaitsPush(
+	task: Task,
+	transitions: StatusTransitions,
+	localConfig: LocalConfig,
+	failed: readonly string[] = [],
+): boolean {
+	if (failed.includes(task.id)) return true;
+	return (
+		localConfig.status_source === "local" &&
+		updateTarget(task, transitions, localConfig) !== undefined
+	);
+}
+
 /** After the sync: a push that failed makes the command exit non-zero. */
 export function reportPushFailures(
 	result: PushResult | undefined,

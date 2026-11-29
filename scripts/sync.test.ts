@@ -357,6 +357,58 @@ test("sync (Linear): --update exits 1 when the source refuses a push, and still 
 	});
 });
 
+test("sync (Linear): a local completion whose push fails stays cached for the rerun, though the source has it in review (A-F006)", async () => {
+	const ws = makeLinearWorkspace(
+		{ "MP-1": { state: "s-review" }, "MP-2": { state: "s-todo" } },
+		{ localConfig: { status_source: "local" } },
+	);
+	editCycle(ws, (d) => {
+		d.tasks[0].localStatus = "completed";
+	});
+	const failed = await runCli(ws, "sync.ts", ["--update"], {
+		MOCK_LINEAR_FAIL_UPDATE: "MP-1",
+	});
+	assert.equal(failed.exitCode, 1, failed.stdout);
+	assert.equal(readRemote(ws)["MP-1"].status, "In Review");
+	assert.deepEqual(readLocalStatuses(ws), {
+		"MP-1": "completed",
+		"MP-2": "pending",
+	});
+
+	// A plain sync, which pushes nothing, keeps it too
+	const plain = await runCli(ws, "sync.ts", []);
+	assert.equal(plain.exitCode, 0, plain.stderr);
+	assert.equal(readLocalStatuses(ws)["MP-1"], "completed");
+
+	// The rerun pushes it; Done at the source, it then leaves the cache
+	const rerun = await runCli(ws, "sync.ts", ["--update"]);
+	assert.equal(rerun.exitCode, 0, rerun.stderr);
+	assert.equal(readRemote(ws)["MP-1"].status, "Done");
+	assert.deepEqual(readLocalStatuses(ws), { "MP-2": "pending" });
+});
+
+test("sync (Trello): a local completion whose push fails stays cached for the rerun, though the board has it in review (A-F006)", async () => {
+	const ws = makeTrelloWorkspace(
+		{ ReviewCa: { list: "list-review" }, TodoCard: { list: "list-todo" } },
+		{ localConfig: { status_source: "local" } },
+	);
+	editCycle(ws, (d) => {
+		const card = d.tasks.find((t) => t.id === "ReviewCa");
+		if (card) card.localStatus = "completed";
+	});
+	const failed = await runCli(ws, "sync.ts", ["--update"], {
+		MOCK_TRELLO_FAIL_UPDATE: "ReviewCa",
+	});
+	assert.equal(failed.exitCode, 1, failed.stdout);
+	assert.equal(readBoard(ws).ReviewCa.status, "Review");
+	assert.equal(readLocalStatuses(ws).ReviewCa, "completed");
+
+	const rerun = await runCli(ws, "sync.ts", ["--update"]);
+	assert.equal(rerun.exitCode, 0, rerun.stderr);
+	assert.equal(readBoard(ws).ReviewCa.status, "Done");
+	assert.equal(readLocalStatuses(ws).ReviewCa, undefined);
+});
+
 test("sync (Trello): sync <shortLink> --update checks the card first and pushes only it (A-F007)", async () => {
 	const ws = makeTrelloWorkspace(
 		{ TodoCard: { list: "list-todo" }, WorkCard: { list: "list-todo" } },

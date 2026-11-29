@@ -217,6 +217,7 @@ Sync filters by `current_user` in `local.toon` and by any configured labels; lea
 Effort estimates are preserved.
 In remote mode each ticket takes its status from the source; in local mode a local status stays until the source moves the ticket.
 A ticket in progress or in review here stays in `cycle.toon` while it is open at the source, even when it left the filter.
+So does a ticket whose push failed, or, in local mode, a completion `--update` has not pushed yet, so a later `sync --update` can still push it.
 A ticket another command added or changed while the sync was fetching, such as a claim, also stays: the sync writes what it fetched around it.
 Only `--update` writes to the source: in-progress goes to the in-progress status, in-review to the testing status, and completed to the done status, where remote-mode `ttt done` leaves it.
 A ticket the source refuses keeps its local status and the other tickets still go; the sync then exits 1.

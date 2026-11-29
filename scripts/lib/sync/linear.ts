@@ -35,6 +35,7 @@ import { downloadEmbeddedImages } from "./images.js";
 import { saveSynced } from "./merge.js";
 import {
 	announcePush,
+	awaitsPush,
 	type PushResult,
 	pushLocalStatuses,
 	reportPushFailures,
@@ -207,19 +208,21 @@ export function isLocalWork(task: Task): boolean {
 /**
  * Local work a full sync's filter missed (sent to review, reassigned, moved
  * out of the cycle) that is still open at the source: it stays in
- * cycle.toon with its local fields. A ticket the lookup cannot read stays
- * as it is; one closed at the source, or gone, leaves.
+ * cycle.toon with its local fields, as does a ticket whose local status
+ * waits for a push (`keep`). A ticket the lookup cannot read stays as it
+ * is; one closed at the source, or gone, leaves.
  */
 async function openLocalWork(
 	client: LinearClient,
 	existing: CycleData | null,
 	fetched: Array<{ identifier: string }>,
+	keep: (task: Task) => boolean,
 ): Promise<{ nodes: Array<{ id: string; identifier: string }>; asIs: Task[] }> {
 	const have = new Set(fetched.map((n) => n.identifier));
 	const nodes: Array<{ id: string; identifier: string }> = [];
 	const asIs: Task[] = [];
 	for (const task of existing?.tasks ?? []) {
-		if (have.has(task.id) || !isLocalWork(task)) continue;
+		if (have.has(task.id) || !(isLocalWork(task) || keep(task))) continue;
 		try {
 			const issue = await withRetry(() => client.issue(task.linearId), {
 				label: `fetch ${task.id}`,
@@ -454,7 +457,9 @@ export async function syncLinear(
 	// A full sync keeps local work that left the filter but is still open
 	const kept = singleIssueId
 		? { nodes: [], asIs: [] }
-		: await openLocalWork(client, existingData, fetched);
+		: await openLocalWork(client, existingData, fetched, (task) =>
+				awaitsPush(task, statusTransitions, localConfig, pushed?.failed),
+			);
 	const nodes = [...fetched, ...kept.nodes];
 
 	if (nodes.length === 0) {
