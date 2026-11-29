@@ -187,7 +187,8 @@ test("ttt init --auth token with an empty variable fails naming it, before any r
 		ws.dir,
 	);
 	expect(run.exitCode).toBe(1);
-	expect(run.stderr).toContain("TTT_TEST_TOKEN is empty");
+	expect(run.stderr).toContain("the variable --token-env names is empty");
+	expect(run.stderr).not.toContain("TTT_TEST_TOKEN");
 	expect(run.requests).toEqual([]);
 });
 
@@ -265,4 +266,32 @@ test("ttt init --source gitlab --auth token reads GitLab with the token only", a
 	expect(files).toContain("auth: token");
 	expect(files).toContain("token_env: GITLAB_TOKEN");
 	expect(files + run.stdout + run.stderr).not.toContain(TOKEN);
+});
+
+test("ttt init never echoes a token passed by mistake to --token-env or --auth", async () => {
+	const ws = makeGitHubWorkspace({}, { bare: true });
+	const base = ["--source", "github", "--repo", "wayne930242/skald", "-y"];
+	const mistakes = [
+		["--token-env", "ghp_FAKEtoken1234567890"],
+		["--token-env=github_pat_FAKE1234567890"],
+		["--token-env", "glpat-FAKE1234567890"],
+		["--token-env", "GHO_FAKE1234567890"],
+		["--token-env", "my_token"],
+		["--auth", "ghp_FAKEtoken1234567890"],
+		["--auth=gloas-FAKE1234567890"],
+	];
+	for (const mistake of mistakes) {
+		const run = await runCli(
+			ws,
+			"init.ts",
+			[...base, ...mistake],
+			{},
+			undefined,
+			ws.dir,
+		);
+		const value = (mistake.at(-1) ?? "").split("=").at(-1) ?? "";
+		expect(run.exitCode, mistake.join(" ")).toBe(1);
+		expect(run.stdout + run.stderr, mistake.join(" ")).not.toContain(value);
+		expect(run.requests).toEqual([]);
+	}
 });
