@@ -321,3 +321,56 @@ test("a login is matched case-insensitively among several assignees", async () =
 	const three = cycle(ws).tasks.find((t) => t.id === "SKALD-3");
 	expect(three?.assignee).toBe("WAYNE930242");
 });
+
+test("ttt estimate 42 3 sets 3 hours on SKALD-42, not 42 hours on the current ticket (rv1-F003)", async () => {
+	const ws = makeGitHubWorkspace(
+		{ "1": {}, "42": {} },
+		{
+			localIds: ["SKALD-1", "SKALD-42"],
+			cached: { "SKALD-1": { localStatus: "in-progress" } },
+		},
+	);
+	const run = await runCli(ws, "estimate.ts", ["42", "3"]);
+	expect(run.exitCode, run.stderr).toBe(0);
+	expect(run.stdout).toContain("Local: SKALD-42 estimate → 3h");
+	const estimates = Object.fromEntries(
+		(
+			decode(readCycleText(ws), { strict: false }) as unknown as {
+				tasks: { id: string; estimate?: { hours: number } }[];
+			}
+		).tasks.map((t) => [t.id, t.estimate?.hours]),
+	);
+	expect(estimates).toEqual({ "SKALD-1": undefined, "SKALD-42": 3 });
+	// One number alone is still the current ticket's hours
+	const alone = await runCli(ws, "estimate.ts", ["2.5"]);
+	expect(alone.exitCode, alone.stderr).toBe(0);
+	expect(alone.stdout).toContain("Local: SKALD-1 estimate → 2.5h");
+});
+
+test("ttt estimate 42 --clear clears SKALD-42, not the current ticket (rv1-F003)", async () => {
+	const ws = makeGitHubWorkspace(
+		{ "1": {}, "42": {} },
+		{
+			localIds: ["SKALD-1", "SKALD-42"],
+			cached: { "SKALD-1": { localStatus: "in-progress" } },
+		},
+	);
+	for (const args of [
+		["1", "4"],
+		["42", "3"],
+		["42", "--clear"],
+	]) {
+		const run = await runCli(ws, "estimate.ts", args);
+		expect(run.exitCode, run.stderr).toBe(0);
+	}
+	const text = readCycleText(ws);
+	const tasks = (
+		decode(text, { strict: false }) as unknown as {
+			tasks: { id: string; estimate?: { hours: number } }[];
+		}
+	).tasks;
+	expect(tasks.map((t) => [t.id, t.estimate?.hours])).toEqual([
+		["SKALD-1", 4],
+		["SKALD-42", undefined],
+	]);
+});

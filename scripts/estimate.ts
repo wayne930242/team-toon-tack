@@ -30,8 +30,21 @@ interface EstimateArgs {
 	clear: boolean;
 }
 
+const NUMBER = /^\d+(\.\d+)?$/;
+
 function parseEstimateArgs(args: string[]): EstimateArgs {
 	const parsed: EstimateArgs = { clear: false };
+	// Two numbers are a ticket and its hours (`ttt estimate 42 3`), and so
+	// is a number with --clear, which takes no hours; one number alone is
+	// the current ticket's hours
+	const positional = args.filter(
+		(arg, i) =>
+			!arg.startsWith("-") && args[i - 1] !== "--note" && args[i - 1] !== "-n",
+	);
+	const ticketFirst =
+		NUMBER.test(positional[0] ?? "") &&
+		(NUMBER.test(positional[1] ?? "") ||
+			(args.includes("--clear") && positional.length === 1));
 
 	for (let i = 0; i < args.length; i++) {
 		const arg = args[i];
@@ -47,7 +60,7 @@ function parseEstimateArgs(args: string[]): EstimateArgs {
 			continue;
 		}
 
-		if (!parsed.issueId && !/^\d+(\.\d+)?$/.test(arg)) {
+		if (!parsed.issueId && (ticketFirst || !NUMBER.test(arg))) {
 			parsed.issueId = arg;
 			continue;
 		}
@@ -141,7 +154,7 @@ async function estimate() {
 Store a local human-effort estimate in cycle.toon.
 
 Arguments:
-  issue-id              Optional. Issue ID (e.g., MP-624). Defaults to current in-progress task.
+  issue-id              Optional. Issue ID (e.g., MP-624, or 42 when hours follow). Defaults to current in-progress task.
   hours                 Estimated hours as a human engineer (supports decimals)
 
 Options:
