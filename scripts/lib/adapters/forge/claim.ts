@@ -6,6 +6,10 @@
  * and nobody else who was not assigned before (G1). Another new assignee is
  * a second claimer: this claimer takes back its own assignment and the
  * claim is contested; the label stays, since the other claimer added it too.
+ * A claim the forge kept only in part (the label without the claimer: GitHub
+ * drops an assignee without access silently, or the write failed) takes
+ * back what it added and is refused (G2), so a claim that exits 0 is one the
+ * forge holds.
  * With reads that see completed writes, two claimers that interleave both
  * see each other and both back off, or the later one sees the earlier one.
  */
@@ -28,6 +32,8 @@ export interface ForgeClaimIssue {
 }
 
 export interface ClaimRules {
+	/** The forge's name in messages */
+	forge: string;
 	/** The in-progress label, as the repo spells it */
 	label: string;
 	/** The claimer's login */
@@ -78,11 +84,35 @@ export async function claimOnForge(
 		};
 	}
 
+	// Take back what this claim added and is still there (G2)
+	const undo = async (current: ClaimRead | null) => {
+		if (!current || has(current.labels, label)) {
+			await issue.removeLabel(label);
+		}
+		if (!mine && (!current || has(current.assignees, me))) {
+			await issue.removeAssignee(me);
+		}
+	};
+	const refuse = async (reason: string, current: ClaimRead | null) => {
+		try {
+			await undo(current);
+		} catch (error) {
+			return {
+				kind: "refused" as const,
+				reason: `${reason}; taking the claim back failed too (${reasonOf(error)}): check the issue's label and assignees`,
+			};
+		}
+		return { kind: "refused" as const, reason };
+	};
+
+	let labelled = false;
 	try {
 		await issue.addLabel(label);
+		labelled = true;
 		if (!mine) await issue.addAssignee(me);
 	} catch (error) {
-		return { kind: "refused", reason: reasonOf(error) };
+		if (!labelled) return { kind: "refused", reason: reasonOf(error) };
+		return refuse(reasonOf(error), await issue.read().catch(() => null));
 	}
 
 	const after = await issue.read();
@@ -93,6 +123,18 @@ export async function claimOnForge(
 	if (newcomer) {
 		if (!mine) await issue.removeAssignee(me);
 		return { kind: "contested", by: newcomer };
+	}
+	if (!has(after.assignees, me)) {
+		return refuse(
+			`${rules.forge} did not keep ${me} as an assignee (a login without access to the repo is dropped silently)`,
+			after,
+		);
+	}
+	if (!has(after.labels, label)) {
+		return refuse(
+			`the "${label}" label is gone from the issue (someone took it off)`,
+			after,
+		);
 	}
 	return { kind: "claimed", assignees: after.assignees };
 }

@@ -13,7 +13,9 @@
  * unassign, comments, sub_issues) with that status and changes nothing;
  * MOCK_FORGE_CONTEST="<number>:<login>" adds that login as an assignee of
  * the issue right after the first label or assignee write to it, as a
- * second claimer would; MOCK_FORGE_NO_SUB_ISSUES=1 answers the sub-issue
+ * second claimer would; MOCK_FORGE_UNLABEL="<number>" takes every label
+ * off the issue right after an assignee write to it, as someone at GitHub
+ * would; MOCK_FORGE_NO_SUB_ISSUES=1 answers the sub-issue
  * endpoints with 404. As on GitHub, an assignee the repo cannot assign
  * (outside `assignable`) is dropped silently, and adding a label the repo
  * lacks creates it.
@@ -209,6 +211,7 @@ function issueWrite(
 		}
 		seed.assignees = assignees;
 		contest(number, seed);
+		if (process.env.MOCK_FORGE_UNLABEL === number) seed.labels = [];
 		return { status: 201, body: issueNode(state, number, seed) };
 	}
 	if (route === "/assignees" && method === "DELETE") {

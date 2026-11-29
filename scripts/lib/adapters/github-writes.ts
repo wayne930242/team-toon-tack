@@ -440,6 +440,7 @@ export async function claimIssue(
 			"source.github.labels.in_progress",
 		);
 		return await claimOnForge(claimTarget(ctx, Number(issue.sourceId)), {
+			forge: "GitHub",
 			label: name,
 			me,
 			pastLabels: ctx.labels.in_review ? [ctx.labels.in_review] : [],

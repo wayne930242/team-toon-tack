@@ -23,6 +23,7 @@ const REPO = {
 afterEach(() => {
 	delete process.env.MOCK_FORGE_CONTEST;
 	delete process.env.MOCK_FORGE_FAIL_WRITE;
+	delete process.env.MOCK_FORGE_UNLABEL;
 });
 
 function github(seed: ForgeIssueSeed, extra: Partial<ForgeState> = {}) {
@@ -116,4 +117,42 @@ test("an assignee who was there before is no second claimer", async () => {
 	process.env.MOCK_FORGE_CONTEST = "1:octocat";
 	const gh = github({ assignees: ["octocat"] });
 	expect((await gh.claim()).kind).toBe("claimed");
+});
+
+test("refused: GitHub dropped the assignee silently; the label added is taken back (G2)", async () => {
+	const gh = github({ labels: ["bug"] }, { assignable: ["octocat"] });
+	const outcome = await gh.claim();
+	expect(outcome.kind).toBe("refused");
+	expect(outcome.kind === "refused" && outcome.reason).toContain(
+		"GitHub did not keep wayne930242 as an assignee",
+	);
+	expect(gh.issue().labels).toEqual(["bug"]);
+});
+
+test("refused: the assignee write failed after the label landed; the label is taken back (G2)", async () => {
+	process.env.MOCK_FORGE_FAIL_WRITE = "assignees:500";
+	const gh = github({});
+	const outcome = await gh.claim();
+	expect(outcome.kind).toBe("refused");
+	expect(outcome.kind === "refused" && outcome.reason).toContain("500");
+	expect(gh.issue().labels ?? []).toEqual([]);
+});
+
+test("refused: the label write failed; nothing is left behind (G2)", async () => {
+	process.env.MOCK_FORGE_FAIL_WRITE = "labels:502";
+	const gh = github({});
+	expect((await gh.claim()).kind).toBe("refused");
+	expect(gh.issue().labels ?? []).toEqual([]);
+	expect(gh.issue().assignees ?? []).toEqual([]);
+});
+
+test("refused: someone took the label off before the re-read; my assignment is taken back (G2)", async () => {
+	process.env.MOCK_FORGE_UNLABEL = "1";
+	const gh = github({});
+	const outcome = await gh.claim();
+	expect(outcome.kind).toBe("refused");
+	expect(outcome.kind === "refused" && outcome.reason).toContain(
+		`the "${LABEL}" label is gone`,
+	);
+	expect(gh.issue().assignees ?? []).toEqual([]);
 });

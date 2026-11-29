@@ -69,7 +69,7 @@ test("CycleCache#G1 ExclusiveClaim: a claim another claimer joined between its w
 
 // --- TicketStatus: ClaimExitMeansShared (config remote-forge, fix G2) -------
 
-test.skip("TicketStatus#G2 ClaimExitMeansShared: a claim GitHub dropped the assignee of must not exit 0, and takes its label back", async () => {
+test("TicketStatus#G2 ClaimExitMeansShared: a claim GitHub dropped the assignee of must not exit 0, and takes its label back", async () => {
 	// GitHub drops an assignee without access silently: the write answers 201
 	const ws = workspace(["octocat"]);
 	const run = await runCli(ws, "claim.ts", ["SKALD-1"]);
@@ -84,7 +84,7 @@ test.skip("TicketStatus#G2 ClaimExitMeansShared: a claim GitHub dropped the assi
 	assert.equal(localStatus(ws), "pending");
 });
 
-test.skip("TicketStatus#G2b ClaimExitMeansShared: a claim whose assignee write failed takes its label back", async () => {
+test("TicketStatus#G2b ClaimExitMeansShared: a claim whose assignee write failed takes its label back", async () => {
 	const ws = workspace();
 	const run = await runCli(ws, "claim.ts", ["SKALD-1"], {
 		MOCK_FORGE_FAIL_WRITE: "assignees:500",
