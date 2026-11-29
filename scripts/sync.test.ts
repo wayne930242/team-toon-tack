@@ -409,3 +409,30 @@ test("sync (Trello): an error that echoes the request URL does not print the key
 	assert.doesNotMatch(output, /key-sekrit-1234/);
 	assert.doesNotMatch(output, /token-sekrit-5678/);
 });
+
+test("sync (Linear): --update reads cycle.toon after the cycle query, so a completion undone meanwhile is not pushed (B-F002)", async () => {
+	const ws = makeLinearWorkspace(
+		{ "MP-1": { state: "s-progress" } },
+		{ localConfig: { status_source: "local" } },
+	);
+	editCycle(ws, (d) => {
+		d.tasks[0].localStatus = "completed";
+	});
+	// The sync is held on the active cycle query ...
+	const s = runCli(ws, "sync.ts", ["--update"], {
+		MOCK_LINEAR_CYCLE: "1",
+		MOCK_LINEAR_DELAY: "cycle=2000",
+	});
+	await sleep(1000);
+	// ... while another session takes the completion back
+	editCycle(ws, (d) => {
+		d.tasks[0].localStatus = "in-progress";
+	});
+	const rs = await s;
+	assert.equal(rs.exitCode, 0, rs.stderr);
+	assert.equal(readRemote(ws)["MP-1"].status, "In Progress");
+	assert.equal(
+		rs.requests.some((r) => r.name === "updateIssue"),
+		false,
+	);
+});

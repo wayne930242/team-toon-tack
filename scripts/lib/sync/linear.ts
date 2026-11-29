@@ -54,26 +54,34 @@ const DEFAULT_TRANSITIONS: StatusTransitions = {
 	testing: "Testing",
 };
 
+type ActiveCycle = Awaited<
+	Awaited<ReturnType<LinearClient["team"]>>["activeCycle"]
+>;
+
+/** The team's active cycle, or undefined for a team without cycles. */
+async function fetchActiveCycle(
+	client: LinearClient,
+	teamId: string,
+): Promise<ActiveCycle> {
+	console.log("Fetching latest cycle...");
+	const team = await withRetry(() => client.team(teamId), {
+		label: "fetch team",
+	});
+	return withRetry(async () => team.activeCycle ?? undefined, {
+		label: "fetch active cycle",
+	});
+}
+
 /**
  * Record the team's active cycle in config.toon, moving a changed one to
  * the history. Returns the cycle id and name, or none for a team without
  * cycles.
  */
 async function resolveCycle(
-	client: LinearClient,
-	teamId: string,
+	activeCycle: ActiveCycle,
 	config: Config,
 	existingData: CycleData | null,
 ): Promise<{ cycleId?: string; cycleName: string }> {
-	console.log("Fetching latest cycle...");
-	const team = await withRetry(() => client.team(teamId), {
-		label: "fetch team",
-	});
-	const activeCycle = await withRetry(
-		async () => team.activeCycle ?? undefined,
-		{ label: "fetch active cycle" },
-	);
-
 	if (!activeCycle) {
 		console.log("No active cycle on this team — syncing without cycle filter.");
 		return { cycleName: "No Cycle" };
@@ -355,12 +363,15 @@ export async function syncLinear(
 	}
 
 	const excludedLabels = new Set(localConfig.exclude_labels ?? []);
-	const existingData = await loadCycleData();
 
-	// Phase 1: the active cycle, if the team uses cycles
+	// Phase 1: the active cycle, if the team uses cycles. cycle.toon is read
+	// after the cycle query, as before the sync was split by source: a change
+	// another command made meanwhile (a completion taken back) is what
+	// --update pushes
+	const activeCycle = await fetchActiveCycle(client, teamId);
+	const existingData = await loadCycleData();
 	const { cycleId, cycleName } = await resolveCycle(
-		client,
-		teamId,
+		activeCycle,
 		config,
 		existingData,
 	);
