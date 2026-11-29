@@ -11,7 +11,8 @@
  *
  * Failure switches, each a comma-separated list of shortLinks:
  * MOCK_TRELLO_FAIL_UPDATE refuses a card move, MOCK_TRELLO_FAIL_COMMENT a
- * comment, MOCK_TRELLO_FAIL_GET answers a card read with a 500.
+ * comment, MOCK_TRELLO_FAIL_GET answers a card read with a 500,
+ * MOCK_TRELLO_LOSE_UPDATE answers a card move as done and leaves the card.
  * MOCK_TRELLO_FAIL_LISTS=1 answers the board's list query with a 500.
  * MOCK_TRELLO_GATEWAY_ECHO=1 answers every request with a 502 whose body
  * echoes the request URL, key and token included, as some gateways do.
@@ -169,7 +170,8 @@ function respond(
 			if (envList("MOCK_TRELLO_FAIL_UPDATE").includes(shortLink)) {
 				return fail(503, "Board busy");
 			}
-			if (typeof body?.idList === "string") card.list = body.idList;
+			const lost = envList("MOCK_TRELLO_LOSE_UPDATE").includes(shortLink);
+			if (typeof body?.idList === "string" && !lost) card.list = body.idList;
 			save(board);
 			return json(cardNode(shortLink, card));
 		}

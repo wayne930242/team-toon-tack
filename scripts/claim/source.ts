@@ -47,9 +47,41 @@ export async function pushRemoteStatus(
 		console.error(`❌ ${sourceName}: ${task.id} 未更新 (${moved.reason})`);
 		return false;
 	}
+	// The claim holds only when the source shows it: read it back
+	const shown = await readBackStatus(remote, task, statusName);
+	if (shown !== statusName) {
+		console.error(
+			`❌ ${sourceName}: ${task.id} 未更新 (${shown === undefined ? "cannot read it back after the write" : `the source shows ${shown} after the write`}; check the ticket at the source)`,
+		);
+		return false;
+	}
 	task.status = statusName;
 	console.log(`${sourceName}: ${task.id} → ${statusName}`);
 	return true;
+}
+
+/**
+ * The ticket's status at the source after a claim wrote `expected`; a read
+ * that lags the write is retried a few times. Undefined when it cannot be
+ * read.
+ */
+async function readBackStatus(
+	remote: SourceTarget,
+	task: Task,
+	expected: string,
+	attempts = 3,
+): Promise<string | undefined> {
+	let shown: string | undefined;
+	for (let attempt = 1; attempt <= attempts; attempt++) {
+		try {
+			shown = (await remote.adapter.searchIssue(task.id))?.status;
+		} catch {
+			shown = undefined;
+		}
+		if (shown === expected || attempt === attempts) return shown;
+		await new Promise((resolve) => setTimeout(resolve, 300 * attempt));
+	}
+	return shown;
 }
 
 /** The claim through the source's own claim write (claimIssue). */

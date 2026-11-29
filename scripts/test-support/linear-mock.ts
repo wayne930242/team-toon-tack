@@ -588,10 +588,15 @@ function respond(
 		const refused = (process.env.MOCK_LINEAR_FAIL_UPDATE ?? "")
 			.split(",")
 			.includes(identifier);
+		// MOCK_LINEAR_LOSE_UPDATE names tickets whose status update answers
+		// success while the state stays (an automation moved it straight back)
+		const lost = (process.env.MOCK_LINEAR_LOSE_UPDATE ?? "")
+			.split(",")
+			.includes(identifier);
 		const input = variables.input ?? {};
 		checkEstimate(input.estimate);
 		if (!refused) {
-			if (input.stateId) issue.state = input.stateId;
+			if (input.stateId && !lost) issue.state = input.stateId;
 			if (input.parentId !== undefined) {
 				issue.parent =
 					input.parentId === null

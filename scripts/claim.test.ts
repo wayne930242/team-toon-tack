@@ -11,6 +11,7 @@ import {
 	readLocalStatuses,
 	runCli,
 } from "./test-support/linear-workspace.js";
+import { makeTrelloWorkspace } from "./test-support/trello-workspace.js";
 
 interface StoredTask {
 	id: string;
@@ -176,6 +177,19 @@ function makeRemoteWorkspace(): string {
 async function runClaimRemote(dir: string, args: string[]) {
 	const log = path.join(dir, "requests.jsonl");
 	writeFileSync(log, "");
+	// The fake MP-7 keeps what the claim writes, so the claim can read it back
+	const state = path.join(dir, "mock-linear.json");
+	writeFileSync(
+		state,
+		JSON.stringify({
+			issues: {
+				"MP-7": {
+					state: process.env.MOCK_LINEAR_ISSUE_STATE ?? "s-backlog",
+					assigneeId: process.env.MOCK_LINEAR_ISSUE_ASSIGNEE,
+				},
+			},
+		}),
+	);
 	const proc = Bun.spawn(
 		[
 			"bun",
@@ -190,6 +204,7 @@ async function runClaimRemote(dir: string, args: string[]) {
 				TOON_DIR: dir,
 				LINEAR_API_KEY: "test-key",
 				MOCK_LINEAR_LOG: log,
+				MOCK_LINEAR_STATE: state,
 			},
 			stdout: "pipe",
 			stderr: "pipe",
@@ -427,4 +442,24 @@ test("ttt claim: a re-claim keeps the estimate another command wrote during its 
 	const mp1 = stored.tasks.find((t) => t.id === "MP-1");
 	assert.equal(mp1?.localStatus, "in-progress");
 	assert.equal(mp1?.estimate?.hours, 5, "the estimate written meanwhile");
+});
+
+test("ttt claim on Linear exits 1 when the re-read does not show In Progress, though the write answered success", async () => {
+	const ws = makeLinearWorkspace({ "MP-1": { state: "s-todo" } });
+	const r = await runCli(ws, "claim.ts", ["MP-1"], {
+		MOCK_LINEAR_LOSE_UPDATE: "MP-1",
+	});
+	assert.equal(r.exitCode, 1, r.stdout);
+	assert.match(r.stderr, /MP-1 .*the source shows Todo after the write/);
+	assert.equal(readLocalStatuses(ws)["MP-1"], "pending");
+});
+
+test("ttt claim on Trello exits 1 when the re-read does not show In Progress, though the move answered success", async () => {
+	const ws = makeTrelloWorkspace({ abcdEFGH: { list: "list-todo" } });
+	const r = await runCli(ws, "claim.ts", ["abcdEFGH"], {
+		MOCK_TRELLO_LOSE_UPDATE: "abcdEFGH",
+	});
+	assert.equal(r.exitCode, 1, r.stdout);
+	assert.match(r.stderr, /the source shows Todo after the write/);
+	assert.equal(readLocalStatuses(ws).abcdEFGH, "pending");
 });
