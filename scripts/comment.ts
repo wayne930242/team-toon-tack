@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 
+import { readFileSync } from "node:fs";
 import { createAdapter } from "./lib/adapters/index.js";
 import { assigneeFields } from "./lib/remote-task.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
@@ -13,20 +14,48 @@ import {
 	type Task,
 } from "./utils.js";
 
-function parseArgs(args: string[]): { issueId?: string; message?: string } {
+function parseArgs(args: string[]): {
+	issueId?: string;
+	message?: string;
+	file?: string;
+} {
 	let issueId: string | undefined;
 	let message: string | undefined;
+	let file: string | undefined;
 
 	for (let i = 0; i < args.length; i++) {
 		const arg = args[i];
 		if (arg === "-m" || arg === "--message") {
 			message = args[++i];
+		} else if (arg === "--file") {
+			file = args[++i];
 		} else if (!arg.startsWith("-")) {
 			issueId = arg;
 		}
 	}
 
-	return { issueId, message };
+	return { issueId, message, file };
+}
+
+/** The body of `--file`: a path, or `-` for stdin, read as bytes and decoded once. */
+function readBody(file: string): string {
+	let bytes: Buffer;
+	try {
+		bytes = readFileSync(file === "-" ? 0 : file);
+	} catch (error) {
+		console.error(
+			`Error: cannot read ${file === "-" ? "stdin" : file}: ${(error as Error).message}`,
+		);
+		process.exit(1);
+	}
+	const body = bytes.toString("utf8");
+	if (!body.trim()) {
+		console.error(
+			`Error: ${file === "-" ? "stdin" : file} is empty; nothing to post.`,
+		);
+		process.exit(1);
+	}
+	return body;
 }
 
 async function fetchTaskFromRemote(
@@ -59,7 +88,7 @@ async function comment() {
 	const args = process.argv.slice(2);
 
 	if (args.includes("--help") || args.includes("-h")) {
-		console.log(`Usage: ttt comment [issue-id] -m <message>
+		console.log(`Usage: ttt comment [issue-id] -m <message> | --file <path|->
 
 Add a comment to a Linear, Trello, GitHub, or GitLab issue.
 
@@ -67,7 +96,9 @@ Arguments:
   issue-id              Issue ID (e.g., MP-624). If omitted, uses current in-progress task.
 
 Options:
-  -m, --message <text>  Comment message (required)
+  -m, --message <text>  Comment message
+  --file <path|->       Comment body from a file, or stdin with -, kept
+                        exactly (newlines, code fences); one of -m or --file
 
 Examples:
   ttt comment MP-624 -m "Fixed the layout bug"
@@ -75,10 +106,15 @@ Examples:
 		process.exit(0);
 	}
 
-	const { issueId: argIssueId, message } = parseArgs(args);
+	const { issueId: argIssueId, message: flagMessage, file } = parseArgs(args);
 
+	if (flagMessage !== undefined && file !== undefined) {
+		console.error("Error: give the body with -m or --file, not both.");
+		process.exit(1);
+	}
+	const message = file !== undefined ? readBody(file) : flagMessage;
 	if (!message) {
-		console.error("Message is required. Use -m <message>");
+		console.error("Message is required. Use -m <message> or --file <path|->");
 		process.exit(1);
 	}
 
