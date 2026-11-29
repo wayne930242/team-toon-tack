@@ -8,6 +8,7 @@ import {
 	type ClaimTarget,
 	checkClaimTarget,
 	stampFor,
+	withdrawClaimedTickets,
 } from "./lib/order/store.js";
 import { sourceIssueToTask } from "./lib/remote-task.js";
 import {
@@ -452,25 +453,41 @@ async function claim() {
 					resolved.fetched.has(o.task) && o.action === "already-in-progress",
 			)
 			.map((o) => o.task);
+		// The order takes the tickets before the source moves: a seal that
+		// lands meanwhile refuses this claim before anything is claimed, or
+		// is itself refused because the tickets are in progress in the order
+		const stamp = stampFor(localConfig);
+		const joined = target
+			? await addClaimedTickets(target, orderTicketIds, stamp)
+			: undefined;
+		if (joined) {
+			const { order, added, created } = joined;
+			console.log(
+				`Order ${order.id}${created ? " (new)" : ""}: ${added.length > 0 ? `+ ${added.join(", ")}` : "no new tickets"} (${order.tickets.length} in the order)`,
+			);
+		}
+
 		if (toStore.length > 0) {
 			await updateCycleData((current) => current && putTasks(current, toStore));
 		}
 		const claimed =
 			toClaim.length > 0 ? await applyClaims(toClaim, config, localConfig) : [];
 		refused = toClaim.filter((t) => !claimed.includes(t));
-		const held = orderTicketIds.filter(
-			(id) => !refused.some((t) => t.id === id),
-		);
 
-		if (target && held.length > 0) {
-			const { order, added, created } = await addClaimedTickets(
-				target,
-				held,
-				stampFor(localConfig),
+		if (joined && refused.length > 0) {
+			const priors = new Map(
+				[...joined.priors].filter(([id]) => refused.some((t) => t.id === id)),
 			);
-			console.log(
-				`Order ${order.id}${created ? " (new)" : ""}: ${added.length > 0 ? `+ ${added.join(", ")}` : "no new tickets"} (${order.tickets.length} in the order)`,
+			const withdrawn = await withdrawClaimedTickets(
+				joined.order.id,
+				priors,
+				stamp,
 			);
+			if (withdrawn.length > 0) {
+				console.error(
+					`Order ${joined.order.id}: withdrew ${withdrawn.join(", ")} (not claimed)`,
+				);
+			}
 		}
 	} else if (target) {
 		console.log(

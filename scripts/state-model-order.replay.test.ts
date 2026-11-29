@@ -236,8 +236,7 @@ test(
 
 // --- OrderClaim -------------------------------------------------------------------------
 
-// Red until B9.
-test.skip(
+test(
 	"OrderClaim#1 RefusedClaimTouchesNothing: a seal landing during claim --order leaves the ticket claimed outside the order",
 	{ timeout: 20000 },
 	async () => {
@@ -247,16 +246,46 @@ test.skip(
 		});
 		await openWith(ws, ["MP-1"]);
 		await order(ws, ["review", ORDER, "MP-1"]);
+		await order(ws, ["set", ORDER, "MP-1", "--review", "P0/P1=0"]);
 		// claim checks the order, then is held on the source (workflowStates)
 		const claim = runCli(ws, "claim.ts", ["MP-4", "--order", ORDER], {
 			MOCK_LINEAR_DELAY: "workflowStates=2500",
 		});
 		await sleep(1200);
 		const seal = await order(ws, ["seal", ORDER, "--gated-head", "aaaaaaa"]);
-		assert.equal(seal.exitCode, 0, seal.stderr);
 		const c = await claim;
-		assert.notEqual(c.exitCode, 0, "the order refuses the ticket");
-		// Rule: an explicit claim into an order that cannot take the ticket fails before anything is claimed
-		assert.equal(readRemote(ws)["MP-4"].status, "Todo");
+		const held = readOrder(ws).tickets.find((t) => t.id === "MP-4");
+		// Until O1 the seal landed and the claim failed after moving MP-4. With
+		// O1, MP-4 is in the order before the source moves, so the seal is
+		// refused. Either way the rules hold:
+		// a refused claim changed nothing, and a claim that exits 0 put the
+		// ticket in the order and in progress at the source
+		if (c.exitCode !== 0) {
+			assert.equal(readRemote(ws)["MP-4"].status, "Todo");
+			assert.equal(held, undefined);
+		} else {
+			assert.equal(readRemote(ws)["MP-4"].status, "In Progress");
+			assert.equal(held?.state, "in-progress");
+			assert.notEqual(seal.exitCode, 0, "the seal saw MP-4 in progress");
+			assert.notEqual(readOrder(ws).stage, "sealed");
+		}
 	},
 );
+
+test("OrderClaim: a claim --order the source refuses is withdrawn from the order", async () => {
+	const ws = makeLinearWorkspace({
+		"MP-1": { state: "s-todo" },
+		"MP-4": { state: "s-todo" },
+	});
+	await openWith(ws, ["MP-1"]);
+	const c = await runCli(ws, "claim.ts", ["MP-4", "--order", ORDER], {
+		MOCK_LINEAR_FAIL_UPDATE: "MP-4",
+	});
+	assert.equal(c.exitCode, 1);
+	assert.match(c.stderr, /withdrew MP-4/);
+	assert.equal(readRemote(ws)["MP-4"].status, "Todo");
+	assert.deepEqual(
+		readOrder(ws).tickets.map((t) => t.id),
+		["MP-1"],
+	);
+});

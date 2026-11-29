@@ -24,6 +24,7 @@ import {
 	parseOrderId,
 	type Stamp,
 	validateOrder,
+	withdrawTickets,
 } from "./model.js";
 import { OrderError, type OrderTicket, type WorkOrder } from "./types.js";
 
@@ -346,7 +347,13 @@ export async function addClaimedTickets(
 	target: ClaimTarget,
 	ticketIds: string[],
 	stamp: Stamp,
-): Promise<{ order: WorkOrder; added: string[]; created: boolean }> {
+): Promise<{
+	order: WorkOrder;
+	added: string[];
+	created: boolean;
+	/** The record each added ticket had before, for withdrawClaimedTickets */
+	priors: Map<string, OrderTicket | undefined>;
+}> {
 	const project = claimProject(target);
 	return withProjectLock(project, async () => {
 		const existing = await listOrders(project);
@@ -366,10 +373,33 @@ export async function addClaimedTickets(
 		}
 
 		assertTicketsFree(existing, order.id, ticketIds);
+		const before = new Map(
+			ticketIds.map((id) => {
+				const ticket = order.tickets.find((t) => t.id === id);
+				return [id, ticket ? structuredClone(ticket) : undefined];
+			}),
+		);
 		const added = addTickets(order, ticketIds, stamp);
-		if (!created && added.length === 0) return { order, added, created };
-		return { order: await writeOrderFile(order), added, created };
+		const priors = new Map(added.map((id) => [id, before.get(id)]));
+		if (!created && added.length === 0) {
+			return { order, added, created, priors };
+		}
+		return { order: await writeOrderFile(order), added, created, priors };
 	});
+}
+
+/** Take refused tickets back out of the order a claim put them in. */
+export async function withdrawClaimedTickets(
+	orderId: string,
+	priors: Map<string, OrderTicket | undefined>,
+	stamp: Stamp,
+): Promise<string[]> {
+	let withdrawn: string[] = [];
+	await updateOrder(orderId, (o) => {
+		withdrawn = withdrawTickets(o, priors, stamp);
+		return withdrawn.length > 0;
+	});
+	return withdrawn;
 }
 
 /** The order `target` names now; null when `auto` would open a new one. */

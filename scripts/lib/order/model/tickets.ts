@@ -48,6 +48,35 @@ export function addTickets(
 }
 
 /**
+ * Take back tickets a claim put in the order when the source refused the
+ * claim: each returns to the record it had before (`priors`), or leaves the
+ * order when it was not in it. Returns the IDs that changed.
+ */
+export function withdrawTickets(
+	order: WorkOrder,
+	priors: Map<string, OrderTicket | undefined>,
+	stamp: Stamp,
+): string[] {
+	assertWritable(order);
+	const withdrawn: string[] = [];
+	for (const [id, prior] of priors) {
+		const index = order.tickets.findIndex((t) => t.id === id);
+		if (index < 0 || order.tickets[index].state !== "in-progress") continue;
+		if (prior) order.tickets[index] = structuredClone(prior);
+		else order.tickets.splice(index, 1);
+		withdrawn.push(id);
+	}
+	if (withdrawn.length > 0) {
+		log(
+			order,
+			stamp,
+			`withdrew ${withdrawn.join(", ")}: the source refused the claim`,
+		);
+	}
+	return withdrawn;
+}
+
+/**
  * Parse `<command> [@ <sha>] [= <result>]`. The SHA defaults to the ticket's
  * head and the result to "pass". Separators need a space on both sides, so a
  * command may itself contain "@" or "=".

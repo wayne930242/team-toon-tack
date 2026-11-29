@@ -45,5 +45,6 @@ export {
 	setTicket,
 	setTrain,
 	type TicketFields,
+	withdrawTickets,
 } from "./model/tickets.js";
 export { validateOrder, validateReturnNotice } from "./model/validate.js";
