@@ -881,6 +881,61 @@ describe("ttt migrate --to linear", () => {
 		).toBe("linear");
 	}, 90_000);
 
+	test("a run stopped by a signal before it planned its switch removes its marker; one a killed run left is safe to rerun (R9C-F001)", async () => {
+		const ws = await makeLocalWorkspace();
+		const created = await runLocal(ws, "create.ts", ["-t", "One"]);
+		expect(created.exitCode, created.stderr).toBe(0);
+		const marker = path.join(ws.dir, "migration.toon");
+		for (const [signal, code] of [
+			["SIGINT", 130],
+			["SIGTERM", 143],
+		] as const) {
+			// Paused once its marker is written, as it reads config.toon
+			const paused = path.join(ws.project, `paused-${signal}`);
+			const running = migrate(ws, [], {
+				MOCK_PAUSE_BEFORE_READ: "config.toon",
+				MOCK_PAUSE_SIGNAL: paused,
+				MOCK_PAUSE_GATE: path.join(ws.project, "never"),
+			});
+			await waitFor(
+				() => existsSync(paused) && readFileSync(paused, "utf8") !== "",
+			);
+			expect(existsSync(marker)).toBe(true);
+			process.kill(Number(readFileSync(paused, "utf8")), signal);
+			const stopped = await running;
+			expect(stopped.exitCode, signal).toBe(code);
+			expect(existsSync(marker), signal).toBe(false);
+		}
+		const estimate = await runLocal(ws, "estimate.ts", ["MP-1", "2"]);
+		expect(estimate.exitCode, estimate.stderr).toBe(0);
+
+		// A run killed outright leaves its marker without a plan
+		writeFileSync(
+			marker,
+			encode({
+				to: "linear",
+				marked_at: new Date().toISOString(),
+				pid: spawnSync("true").pid as number,
+				host: hostname(),
+			}),
+		);
+		const refused = await runLocal(ws, "estimate.ts", ["MP-1", "3"]);
+		expect(refused.exitCode).not.toBe(0);
+		expect(refused.stdout + refused.stderr).toContain(
+			"nothing of the switch was written",
+		);
+		expect(refused.stdout + refused.stderr).toContain("either is safe");
+		// The rerun starts over under its own marker and finishes
+		const rerun = await migrate(ws, []);
+		expect(rerun.exitCode, rerun.stderr).toBe(0);
+		expect(existsSync(marker)).toBe(false);
+		expect(
+			readToonFile<{ source: { type: string } }>(
+				path.join(ws.dir, "config.toon"),
+			).source.type,
+		).toBe("linear");
+	}, 90_000);
+
 	test("init refuses while a migration is unfinished; the rerun renames the work orders the crash left (A-F019)", async () => {
 		const b = await ordersBoard();
 		// The run dies once cycle.toon moved, before any work order is renamed

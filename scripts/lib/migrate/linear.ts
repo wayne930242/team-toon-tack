@@ -19,7 +19,9 @@
  * createOnce), target.ts (the Linear team), plan.ts (entries and the printed
  * plan), phases.ts (the creates), switch.ts (the config switch).
  */
+import { rmSync } from "node:fs";
 import fs from "node:fs/promises";
+import os from "node:os";
 import type { LinearClient } from "@linear/sdk";
 import type { Config, LocalConfig } from "../../utils.js";
 import { getSourceType } from "../../utils.js";
@@ -32,6 +34,7 @@ import {
 	asMigration,
 	markerPath,
 	readMarker,
+	readMarkerSync,
 	removeMarker,
 	type SwitchPlan,
 	writeMarker,
@@ -121,14 +124,45 @@ export async function migrateToLinear(request: MigrateRequest): Promise<void> {
 	);
 }
 
-async function runMarked(request: MigrateRequest): Promise<void> {
-	// The marker before anything is read: a writing command that starts
-	// from here refuses, and one already running holds a lease, seen below
-	const earlier = await readMarker();
-	if (!earlier) {
-		await writeMarker({ to: "linear", marked_at: new Date().toISOString() });
+/**
+ * Interrupted (Ctrl+C, SIGTERM) before the plan is in the marker, nothing
+ * of the switch was written: the marker goes, so writing commands run
+ * again (R9C-F001). With a plan stored it stays, for the rerun to finish.
+ */
+async function withInterruptCleanup(run: () => Promise<void>): Promise<void> {
+	const onSignal = (signal: NodeJS.Signals) => {
+		if (!readMarkerSync()?.switch) rmSync(markerPath(), { force: true });
+		process.exit(signal === "SIGINT" ? 130 : 143);
+	};
+	process.on("SIGINT", onSignal);
+	process.on("SIGTERM", onSignal);
+	try {
+		await run();
+	} finally {
+		process.off("SIGINT", onSignal);
+		process.off("SIGTERM", onSignal);
 	}
+}
+
+async function runMarked(request: MigrateRequest): Promise<void> {
+	return withInterruptCleanup(() => runMarkedRun(request));
+}
+
+async function runMarkedRun(request: MigrateRequest): Promise<void> {
+	// The marker before anything is read: a writing command that starts
+	// from here refuses, and one already running holds a lease, seen below.
+	// One an earlier run left without a plan wrote nothing of the switch:
+	// this run starts over under its own
+	const earlier = await readMarker();
 	const plan = earlier?.switch;
+	if (!plan) {
+		await writeMarker({
+			to: "linear",
+			marked_at: new Date().toISOString(),
+			pid: process.pid,
+			host: os.hostname(),
+		});
+	}
 	const running = liveLeases(getPaths().baseDir);
 	if (running.length > 0) {
 		if (!plan) await removeMarker();

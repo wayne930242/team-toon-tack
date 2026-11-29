@@ -18,11 +18,14 @@
  * Imports nothing from utils.ts at run time, so the stores utils.ts reads
  * can use it.
  */
+import { readFileSync } from "node:fs";
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { decode, encode } from "@toon-format/toon";
 import type { Config, LocalConfig } from "../utils.js";
 import { writeFileAtomic } from "./atomic-file.js";
+import { processAlive } from "./file-lock.js";
 import { getPaths } from "./paths.js";
 
 /** One ticket the migration moves: its local id and its Linear issue. */
@@ -62,6 +65,9 @@ export interface MigrationMarker {
 	to: "linear";
 	/** When the run began */
 	marked_at: string;
+	/** The run's process, for messages: whether it still runs */
+	pid?: number;
+	host?: string;
 	/** Absent until the run has planned its switch */
 	switch?: SwitchPlan;
 }
@@ -89,6 +95,19 @@ export async function asMigration<T>(migration: () => Promise<T>): Promise<T> {
 		return await migration();
 	} finally {
 		migrating = false;
+	}
+}
+
+/** The marker as it is now, read at once (a signal handler cannot wait). */
+export function readMarkerSync(
+	file = markerPath(),
+): MigrationMarker | undefined {
+	try {
+		return decode(readFileSync(file, "utf8"), {
+			strict: false,
+		}) as unknown as MigrationMarker;
+	} catch {
+		return undefined;
 	}
 }
 
@@ -128,7 +147,20 @@ export async function refuseDuringMigration(
 	throw new MigrationInProgressError(migrationInProgressMessage(marker));
 }
 
-/** Why a write refuses while `marker` exists, and what to do. */
-export function migrationInProgressMessage(marker: string): string {
-	return `A migration to Linear is running or did not finish (${marker}): until it finishes, work orders, cycle.toon, and the local board may name one ticket by two ids, so nothing is written. If no 'ttt migrate' runs, run 'ttt migrate --to linear' to finish it.`;
+/**
+ * Why a write refuses while the marker `file` exists, and what to do: a
+ * marker with a plan stays until a rerun finishes the switch; one without
+ * means nothing of the switch was written, so a rerun or removing it is
+ * safe once its run is gone (R9C-F001).
+ */
+export function migrationInProgressMessage(file: string): string {
+	const marker = readMarkerSync(file);
+	if (marker?.switch) {
+		return `A migration to Linear did not finish its switch (${file}): until it does, work orders, cycle.toon, and the local board may name one ticket by two ids, so nothing is written. If no 'ttt migrate' runs, run 'ttt migrate --to linear' to finish it; do not remove the file.`;
+	}
+	const here = marker?.pid !== undefined && marker.host === os.hostname();
+	if (here && processAlive(marker.pid as number)) {
+		return `A migration to Linear is running (${file}, pid ${marker.pid}), so nothing is written. Wait for it to finish.`;
+	}
+	return `A migration to Linear ${here ? `(pid ${marker?.pid}) stopped` : "is running, or stopped,"} before it planned its switch (${file}): nothing of the switch was written, and nothing is written while the file exists. If no 'ttt migrate' runs, rerun 'ttt migrate --to linear' or remove that file: either is safe.`;
 }

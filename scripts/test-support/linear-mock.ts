@@ -137,8 +137,8 @@ if (crashBefore.length > 0 || crashAfter.length > 0) {
 }
 
 // MOCK_PAUSE_BEFORE_READ names a file (base name): the first read of it
-// creates MOCK_PAUSE_SIGNAL, then waits until MOCK_PAUSE_GATE exists, as a
-// command slow between two reads would be
+// writes the process's pid to MOCK_PAUSE_SIGNAL, then waits until
+// MOCK_PAUSE_GATE exists, as a command slow between two reads would be
 const pauseOn = process.env.MOCK_PAUSE_BEFORE_READ;
 if (pauseOn) {
 	const readFile = fsp.readFile;
@@ -146,7 +146,7 @@ if (pauseOn) {
 	fsp.readFile = (async (file: Parameters<typeof readFile>[0], ...rest) => {
 		if (!paused && path.basename(String(file)) === pauseOn) {
 			paused = true;
-			writeFileSync(process.env.MOCK_PAUSE_SIGNAL as string, "");
+			writeFileSync(process.env.MOCK_PAUSE_SIGNAL as string, `${process.pid}`);
 			while (!existsSync(process.env.MOCK_PAUSE_GATE as string)) {
 				await new Promise((resolve) => setTimeout(resolve, 50));
 			}

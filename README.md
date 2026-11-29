@@ -447,7 +447,7 @@ The plan reports what is not transferred: estimates off the team's scale, cycles
 Each step is journaled with its destination ID before it is sent, so interrupted runs can resume without duplicates and send local edits as updates.
 A lock prevents concurrent migrations.
 Only after success do configuration, cached tasks, and work orders switch to Linear IDs; the local board remains as a record.
-A run records `.ttt/migration.toon` before it reads anything, and refuses to start while a command that writes is running (each holds a lease in `.ttt/leases/` while it runs); while that file exists, every command that writes tickets, work orders, the board, or the configuration refuses, `ttt init` included, so none acts on one ticket under two IDs. Once the switch is planned, the file holds the plan, and rerunning `ttt migrate --to linear` after a crash finishes the switch from it.
+A run records `.ttt/migration.toon` before it reads anything, and refuses to start while a command that writes is running (each holds a lease in `.ttt/leases/` while it runs); while that file exists, every command that writes tickets, work orders, the board, or the configuration refuses, `ttt init` included, so none acts on one ticket under two IDs. Once the switch is planned, the file holds the plan, and rerunning `ttt migrate --to linear` after a crash finishes the switch from it. Before that, nothing of the switch is written: a run stopped by Ctrl+C or SIGTERM removes the file itself, and one a killed run left can be rerun or removed safely, as the refusal says.
 Reading commands still run.
 An order still working a ticket missing from the board blocks migration rather than leaving an ambiguous ID.
 

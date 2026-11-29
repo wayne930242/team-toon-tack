@@ -49,6 +49,7 @@ ttt sync
 2. Run it with the same `--team`.
 3. On failure the source stays local and nothing is lost: fix what the error names and rerun the same command. A rerun continues where the last one stopped, never creates an issue twice, and sends issues edited since they were created as updates.
    While a run is going, or after one stopped (`.ttt/migration.toon` exists), every command that writes tickets, orders, the board, or the config, `ttt init` included, refuses until you rerun the same command, which finishes the switch from the plan in that file.
+   A run stopped by Ctrl+C or SIGTERM before it planned its switch removes the file itself. When the refusal says nothing of the switch was written, the file holds no plan: rerunning or removing it is safe.
 4. "Another ttt migrate is running": wait for it. Remove `.ttt/local/migration.lock` only when no `ttt migrate` runs on this machine.
    "Commands that write are running": migrate starts only when none runs. Wait for the ones it names, then rerun. A lease in `.ttt/leases/` whose process is gone is ignored; remove one only when the command it names runs nowhere.
 5. After success, `config.toon` names Linear, and `cycle.toon` and every order under `.ttt/orders` name the Linear IDs. Use those IDs from now on. `.ttt/local/migration-linear.toon` maps old IDs to new ones; the board stays as a record.
@@ -63,4 +64,4 @@ An order still working a ticket that is no longer on the board refuses the migra
 | "The order still says MP-5, I'll keep using MP-5 after the migration" | After the switch `MP-5` is looked up in Linear and may be another team's issue. Use the ID the order and `cycle.toon` now hold. |
 | "Migrate failed halfway; I'll delete the mapping file and start over" | The mapping is what keeps a rerun from creating every issue twice. Rerun the same command. |
 | "The lock is in the way; I'll delete it" | A second run at the same time duplicates the board in Linear. Delete it only when no migrate runs. |
-| "Commands refuse because of `.ttt/migration.toon`; I'll delete it" | Orders and `cycle.toon` may already hold the Linear IDs while the source is still the board, so a command would act on the wrong ticket. Rerun `ttt migrate --to linear`; it removes the file when the switch is done. |
+| "Commands refuse because of `.ttt/migration.toon`; I'll delete it" | Unless the refusal says nothing of the switch was written, orders and `cycle.toon` may already hold the Linear IDs while the source is still the board, so a command would act on the wrong ticket. Rerun `ttt migrate --to linear`; it removes the file when the switch is done. |
