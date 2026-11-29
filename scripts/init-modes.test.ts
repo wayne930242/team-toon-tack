@@ -3,8 +3,11 @@
  * atomic writes do: config.toon may hold source credentials.
  */
 import { expect, test } from "bun:test";
-import { rmSync, statSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { readFileSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
+import { makeGitHubWorkspace } from "./test-support/github-workspace.js";
+import { makeGitLabWorkspace } from "./test-support/gitlab-workspace.js";
 import {
 	type LinearWorkspace,
 	makeLinearWorkspace,
@@ -54,4 +57,183 @@ test("ttt init --source local writes config.toon and local.toon private", async 
 	const run = await runLocal(ws, "init.ts", ["--source", "local", "-y"]);
 	expect(run.exitCode, run.stdout + run.stderr).toBe(0);
 	expectPrivate(ws.dir);
+});
+
+// Headless forge init: `-y` or no terminal never prompts, the repo comes
+// from a flag or the git remote, and a token is read from the environment
+// only, never shown or written.
+
+const TOKEN = "ghp_secret-token-never-shown";
+
+function readAll(dir: string): string {
+	return ["config.toon", "local.toon", "cycle.toon"]
+		.map((name) => {
+			try {
+				return readFileSync(path.join(dir, name), "utf8");
+			} catch {
+				return "";
+			}
+		})
+		.join("\n");
+}
+
+test("ttt init --source github without a terminal and without -y fails naming --repo, never prompting", async () => {
+	const ws = makeGitHubWorkspace({}, { bare: true });
+	const run = await runCli(
+		ws,
+		"init.ts",
+		["--source", "github"],
+		{},
+		undefined,
+		ws.dir,
+	);
+	expect(run.exitCode).toBe(1);
+	expect(run.stderr).toContain("--source github needs --repo <owner/name>");
+	expect(run.requests).toEqual([]);
+});
+
+test("ttt init --source gitlab without a terminal fails naming --project", async () => {
+	const ws = makeGitLabWorkspace({}, { bare: true });
+	const run = await runCli(
+		ws,
+		"init.ts",
+		["--source", "gitlab"],
+		{},
+		undefined,
+		ws.dir,
+	);
+	expect(run.exitCode).toBe(1);
+	expect(run.stderr).toContain("--source gitlab needs --project <group/name>");
+	expect(run.requests).toEqual([]);
+});
+
+test("ttt init --source trello without a terminal fails naming its credential flags", async () => {
+	const ws = fresh(makeTrelloWorkspace({}));
+	const run = await runCli(
+		ws,
+		"init.ts",
+		["--source", "trello"],
+		{ TRELLO_API_KEY: "", TRELLO_TOKEN: "" },
+		undefined,
+		ws.dir,
+	);
+	expect(run.exitCode).toBe(1);
+	expect(run.stderr).toContain("--trello-key");
+});
+
+test("ttt init --source github -y takes the repo from the git remote on the same host", async () => {
+	const ws = makeGitHubWorkspace({}, { bare: true });
+	execFileSync("git", ["init", "-q"], { cwd: ws.dir });
+	execFileSync(
+		"git",
+		["remote", "add", "origin", "git@github.com:wayne930242/skald.git"],
+		{ cwd: ws.dir },
+	);
+	const run = await runCli(
+		ws,
+		"init.ts",
+		["--source", "github", "-y"],
+		{},
+		undefined,
+		ws.dir,
+	);
+	expect(run.exitCode, run.stdout + run.stderr).toBe(0);
+	expect(readAll(ws.dir)).toContain("repo: wayne930242/skald");
+});
+
+test("ttt init --source gitlab -y takes the project from an https git remote", async () => {
+	const ws = makeGitLabWorkspace({}, { bare: true });
+	execFileSync("git", ["init", "-q"], { cwd: ws.dir });
+	execFileSync(
+		"git",
+		[
+			"remote",
+			"add",
+			"origin",
+			"https://gitlab.com/wayne930242/games/skald.git",
+		],
+		{ cwd: ws.dir },
+	);
+	const run = await runCli(
+		ws,
+		"init.ts",
+		["--source", "gitlab", "-y"],
+		{},
+		undefined,
+		ws.dir,
+	);
+	expect(run.exitCode, run.stdout + run.stderr).toBe(0);
+	expect(readAll(ws.dir)).toContain("project: wayne930242/games/skald");
+});
+
+test("ttt init --auth token with an empty variable fails naming it, before any request", async () => {
+	const ws = makeGitHubWorkspace({}, { bare: true });
+	const run = await runCli(
+		ws,
+		"init.ts",
+		[
+			"--source",
+			"github",
+			"--repo",
+			"wayne930242/skald",
+			"--auth",
+			"token",
+			"--token-env",
+			"TTT_TEST_TOKEN",
+			"-y",
+		],
+		{ TTT_TEST_TOKEN: "" },
+		undefined,
+		ws.dir,
+	);
+	expect(run.exitCode).toBe(1);
+	expect(run.stderr).toContain("TTT_TEST_TOKEN is empty");
+	expect(run.requests).toEqual([]);
+});
+
+test("ttt init --auth token reads the token from the environment and writes only its variable's name", async () => {
+	const ws = makeGitHubWorkspace({}, { bare: true });
+	const env = { TTT_TEST_TOKEN: TOKEN, MOCK_FORGE_TOKEN_API: "1" };
+	const init = await runCli(
+		ws,
+		"init.ts",
+		[
+			"--source",
+			"github",
+			"--repo",
+			"wayne930242/skald",
+			"--auth",
+			"token",
+			"--token-env",
+			"TTT_TEST_TOKEN",
+			"-y",
+		],
+		{ ...env, MOCK_GH_LOGGED_OUT: "1" },
+		undefined,
+		ws.dir,
+	);
+	expect(init.exitCode, init.stdout + init.stderr).toBe(0);
+	expect(init.requests.length).toBeGreaterThan(0);
+	const files = readAll(ws.dir);
+	expect(files).toContain("auth: token");
+	expect(files).toContain("token_env: TTT_TEST_TOKEN");
+	expect(files).not.toContain(TOKEN);
+	expect(init.stdout + init.stderr).not.toContain(TOKEN);
+
+	// A gateway that echoes the Authorization header: the error never shows it
+	const sync = await runCli(ws, "sync.ts", [], {
+		...env,
+		MOCK_FORGE_ECHO_AUTH: "1",
+	});
+	expect(sync.exitCode).not.toBe(0);
+	expect(sync.stdout + sync.stderr).toContain("502");
+	expect(sync.stdout + sync.stderr).not.toContain(TOKEN);
+	expect(readAll(ws.dir)).not.toContain(TOKEN);
+});
+
+test("ttt init has no flag that takes a token", async () => {
+	const ws = makeGitHubWorkspace({}, { bare: true });
+	const run = await runCli(ws, "init.ts", ["--help"], {}, undefined, ws.dir);
+	expect(run.stdout).toContain("--token-env <NAME>");
+	expect(run.stdout).not.toMatch(/--token[ =]<(?!NAME)/);
 });
