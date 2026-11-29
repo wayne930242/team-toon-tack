@@ -52,38 +52,6 @@ export function createAdapter(config: Config): TaskSourceAdapter {
 }
 
 /**
- * Create an adapter for initialization (before config exists)
- */
-export function createAdapterForInit(
-	sourceType: TaskSourceType,
-	credentials?: { apiKey?: string; token?: string },
-): TaskSourceAdapter {
-	switch (sourceType) {
-		case "linear":
-			return new LinearAdapter();
-
-		case "trello": {
-			const apiKey = credentials?.apiKey || process.env.TRELLO_API_KEY;
-			const token = credentials?.token || process.env.TRELLO_TOKEN;
-
-			if (!apiKey || !token) {
-				throw new Error("Trello API key and token are required");
-			}
-
-			return new TrelloAdapter(apiKey, token);
-		}
-
-		case "local":
-			throw new Error(
-				"The local source needs no adapter during init; it writes the board itself",
-			);
-
-		default:
-			throw new Error(`Unknown source type: ${sourceType}`);
-	}
-}
-
-/**
  * Check if the given source type is valid
  */
 export function isValidSourceType(type: string): type is TaskSourceType {

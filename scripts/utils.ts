@@ -377,17 +377,6 @@ export function appActorUserEmails(config: Config): string[] {
 	}
 }
 
-/** @deprecated Use getUserEmails() instead. Returns first user email for backwards compatibility. */
-export async function getUserEmail(): Promise<string> {
-	const emails = await getUserEmails();
-	if (emails.length === 0) {
-		console.error("Error: No current user configured.");
-		console.error("Run `ttt init` to configure users.");
-		process.exit(1);
-	}
-	return emails[0];
-}
-
 export function getLinearClient(): LinearClient {
 	try {
 		return createLinearClient();

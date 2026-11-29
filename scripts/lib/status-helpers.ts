@@ -17,17 +17,6 @@ export function normalizeTodoStatuses(
 }
 
 /**
- * Check if a status name matches the todo transition (supports string | string[])
- */
-export function isTodoStatus(
-	statusName: string,
-	transitions: StatusTransitions,
-): boolean {
-	const todoStatuses = normalizeTodoStatuses(transitions.todo);
-	return todoStatuses.includes(statusName);
-}
-
-/**
  * Get all statuses to sync (flattens todo array + in_progress)
  */
 export function getSyncStatuses(transitions: StatusTransitions): string[] {

@@ -67,13 +67,6 @@ export function extractImageUrls(text: string): string[] {
 	return urls;
 }
 
-/**
- * Extract Linear image URLs from markdown text (description, comments)
- */
-export function extractLinearImageUrls(text: string): string[] {
-	return extractImageUrls(text).filter((url) => isLinearImageUrl(url));
-}
-
 // MIME type to extension mapping
 const MIME_TO_EXT: Record<string, string> = {
 	// Images
