@@ -27,7 +27,11 @@ import {
 import { writeDotEnv } from "../env.js";
 import { authMode, ENV_TTT_USER, prepareLinearAuth } from "../linear-auth.js";
 import { formatTodoStatus } from "../status-helpers.js";
-import { showPluginInstallInstructions, updateGitignore } from "./file-ops.js";
+import {
+	showPluginInstallInstructions,
+	updateGitignore,
+	writeConfigFile,
+} from "./file-ops.js";
 import {
 	promptForApiKey,
 	type ResolvedApiKey,
@@ -294,7 +298,7 @@ export async function initLinear(
 		}
 	}
 
-	await fs.writeFile(paths.configPath, encode(config), "utf-8");
+	await writeConfigFile(paths.configPath, encode(config));
 	console.log(`  ✓ ${paths.configPath}`);
 
 	// Merge local config
@@ -328,7 +332,7 @@ export async function initLinear(
 		}
 	}
 
-	await fs.writeFile(paths.localPath, encode(localConfig), "utf-8");
+	await writeConfigFile(paths.localPath, encode(localConfig));
 	console.log(`  ✓ ${paths.localPath}`);
 
 	// Update .gitignore (always use relative path .ttt)

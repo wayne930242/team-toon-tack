@@ -22,7 +22,7 @@ import {
 	type LocalStatusDef,
 	type LocalStatusType,
 } from "../local/types.js";
-import { updateGitignore } from "./file-ops.js";
+import { updateGitignore, writeConfigFile } from "./file-ops.js";
 import type { InitOptions, InitPaths } from "./types.js";
 
 /** Linear's default workflow for a new team. */
@@ -387,9 +387,9 @@ async function runInitLocal(
 	};
 
 	console.log("\n📝 Writing configuration files...");
-	await fs.writeFile(paths.configPath, encode(config), "utf-8");
+	await writeConfigFile(paths.configPath, encode(config));
 	console.log(`  ✓ ${paths.configPath}`);
-	await fs.writeFile(paths.localPath, encode(localConfig), "utf-8");
+	await writeConfigFile(paths.localPath, encode(localConfig));
 	console.log(`  ✓ ${paths.localPath}`);
 	console.log(`  ✓ ${path.join(paths.baseDir, "local", "board.toon")}`);
 

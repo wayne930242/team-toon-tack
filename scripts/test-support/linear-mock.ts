@@ -294,6 +294,28 @@ function respond(
 			users.map((u) => ({ __typename: "User", ...u })),
 		);
 	}
+	if (query.includes("query team_members(")) {
+		// The team's members, for init: the workspace's own user and USERS
+		const members = [
+			{
+				id: "u1",
+				name: "Me",
+				displayName: "me",
+				email: "me@example.com",
+				active: true,
+			},
+			...USERS,
+		];
+		return {
+			team: {
+				members: {
+					__typename: "UserConnection",
+					pageInfo: { hasNextPage: false, endCursor: null },
+					nodes: members.map((u) => ({ __typename: "User", ...u })),
+				},
+			},
+		};
+	}
 	if (query.includes("query user(")) {
 		// The workspaces' own user is u1, me@example.com
 		const known = [

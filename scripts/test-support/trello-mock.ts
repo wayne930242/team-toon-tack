@@ -103,6 +103,9 @@ function respond(
 ): Response {
 	const board = load();
 	if (path === "/1/members/me") return json({ id: "me", username: "me" });
+	if (path === "/1/members/me/boards") {
+		return json([{ id: BOARD, name: "Dev", closed: false }]);
+	}
 	if (path === `/1/boards/${BOARD}/lists`) {
 		if (process.env.MOCK_TRELLO_FAIL_LISTS) {
 			return fail(500, "Internal server error");
@@ -121,7 +124,14 @@ function respond(
 			Object.entries(board.cards).map(([key, card]) => cardNode(key, card)),
 		);
 	}
-	if (path === `/1/boards/${BOARD}/members`) return json([]);
+	if (path === `/1/boards/${BOARD}/members`) {
+		// MOCK_TRELLO_MEMBER=1 gives the board one member, the token's own
+		return json(
+			process.env.MOCK_TRELLO_MEMBER
+				? [{ id: "me", username: "me", fullName: "Me", avatarUrl: null }]
+				: [],
+		);
+	}
 	if (path === `/1/boards/${BOARD}/labels`) return json([]);
 	if (path === "/1/search") {
 		const term = query.get("query") ?? "";

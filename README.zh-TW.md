@@ -201,6 +201,7 @@ ttt init --force                                    # 覆寫既有設定
 
 請用環境變數提供憑證；對應的參數為 `--api-key`、`--trello-key` 和 `--trello-token`。
 本機來源另支援 `--email`、`--members`、`--team-name` 和 `--statuses`。
+新建的 `config.toon` 與 `local.toon` 權限為 `0600`，只有你能讀取；覆寫既有檔案時保留原本的權限。
 
 ### `ttt sync`
 

@@ -201,6 +201,7 @@ ttt init --force                                    # Replace existing configura
 
 Use environment variables for credentials; the equivalent flags are `--api-key`, `--trello-key`, and `--trello-token`.
 The local source also accepts `--email`, `--members`, `--team-name`, and `--statuses`.
+A new `config.toon` and `local.toon` are created readable by you only (`0600`); a rewritten one keeps its mode.
 
 ### `ttt sync`
 

@@ -16,7 +16,7 @@ import type { LinearLabel } from "../config-builder.js";
 import { writeDotEnv } from "../env.js";
 import { formatTodoStatus } from "../status-helpers.js";
 import { TrelloClient } from "../trello.js";
-import { updateGitignore } from "./file-ops.js";
+import { updateGitignore, writeConfigFile } from "./file-ops.js";
 import { selectLabelFilter, selectStatusSource } from "./prompts.js";
 import { promptForTrelloCredentials } from "./trello-prompts.js";
 import type { InitOptions, InitPaths } from "./types.js";
@@ -286,10 +286,10 @@ export async function initTrello(
 	console.log("\n📝 Writing configuration files...");
 	await fs.mkdir(paths.baseDir, { recursive: true });
 
-	await fs.writeFile(paths.configPath, encode(config), "utf-8");
+	await writeConfigFile(paths.configPath, encode(config));
 	console.log(`  ✓ ${paths.configPath}`);
 
-	await fs.writeFile(paths.localPath, encode(localConfig), "utf-8");
+	await writeConfigFile(paths.localPath, encode(localConfig));
 	console.log(`  ✓ ${paths.localPath}`);
 
 	// Update .gitignore

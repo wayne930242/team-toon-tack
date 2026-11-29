@@ -4,6 +4,19 @@
 
 import fs from "node:fs/promises";
 import { confirm } from "@inquirer/prompts";
+import { writeFileAtomic } from "../atomic-file.js";
+
+/**
+ * Write config.toon or local.toon as the atomic writes do: a new file is
+ * private (0600), since config.toon may hold source credentials, and an
+ * existing one keeps its mode.
+ */
+export async function writeConfigFile(
+	file: string,
+	content: string,
+): Promise<void> {
+	await writeFileAtomic(file, content, { newFileMode: 0o600 });
+}
 
 export async function updateGitignore(
 	tttDir: string,
