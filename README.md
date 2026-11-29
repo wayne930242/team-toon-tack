@@ -145,6 +145,7 @@ The board lives outside Git in `.ttt`; back it up or [migrate it to Linear](#ttt
 ### GitHub
 
 A GitHub workspace works on the issues of one repository through the logged-in [GitHub CLI](https://cli.github.com); ttt runs `gh api` and never reads the token.
+An unattended run can use a token in an environment variable instead (`--auth token`, see [Headless setup and forge auth](#headless-setup-and-forge-auth)).
 
 ```bash
 gh auth login --hostname github.com
@@ -205,6 +206,26 @@ On GitLab Free an issue keeps one assignee. Init reads the plan of the project's
 With one assignee, a claim of an issue assigned to someone else is refused before any write, and refused again when someone was assigned between the claim's label write and its assignee write, so a claim never replaces another person.
 When `multi_assignee` is `true` but GitLab keeps only one assignee, the claim is refused, takes its label back, and names the key to set to `false`.
 
+### Headless setup and forge auth
+
+With `-y`, or when stdin is not a terminal, `ttt init` never prompts: a flag it still needs stops it with an error naming that flag.
+On GitHub and GitLab, `--repo` and `--project` default to the path of `git remote get-url origin` when that remote is on `--host`.
+
+A forge workspace reaches its host in one of two ways, named in `local.toon` as `auth`, with no fallback from one to the other:
+
+| `--auth` | How ttt reaches the forge | Token |
+| --- | --- | --- |
+| `cli` (default) | `gh api` or `glab api`, as the logged-in CLI (`gh auth login`, `glab auth login`) | Held by the CLI; ttt never reads it. |
+| `token` | HTTPS to `api.github.com`, `<host>/api/v3`, or `<host>/api/v4` with a bearer token | Read at each request from the variable `--token-env` names (default `GH_TOKEN` or `GITLAB_TOKEN`), in the environment or `.ttt/.env`. |
+
+```bash
+GH_TOKEN=... ttt init --source github -y --auth token --token-env GH_TOKEN --in-progress-label "status: in progress" </dev/null
+```
+
+The token mode takes any bearer token: GitHub personal, fine-grained, and app installation tokens, and GitLab personal, project, and OAuth tokens.
+No flag takes a token value, since other processes can read a command line. `local.toon` stores the variable's name only, and the token never appears in output, an error, or a file.
+`--auth token` with an empty variable stops init before any request; `--auth cli` stops it when the CLI is not logged in to the host.
+
 ### Completion modes
 
 These modes apply to Linear only.
@@ -249,6 +270,7 @@ ttt done MP-123 --message 'Fixed the login redirect'
 | [`migrate`](#ttt-migrate) | Move a local board to Linear. |
 | [`skills` / `skill`](#ttt-skills--ttt-skill) | List or print bundled instructions. |
 | [`config`](#ttt-config) | Inspect or change settings. |
+| [`capabilities`](#ttt-capabilities) | Report what this ttt and the source can do. |
 
 ### `ttt init`
 
@@ -268,6 +290,7 @@ Use environment variables for credentials; the equivalent flags are `--api-key`,
 The local source also accepts `--email`, `--members`, `--team-name`, and `--statuses`.
 The GitHub source takes `--repo`, `--host`, `--key`, `--in-progress-label`, and `--in-review-label`.
 The GitLab source takes `--project` in place of `--repo`, the same flags, and `--canceled-label`.
+Both forges take `--auth cli|token` and `--token-env <NAME>` (see [Headless setup and forge auth](#headless-setup-and-forge-auth)).
 A new `config.toon` and `local.toon` are created readable by you only (`0600`); a rewritten one keeps its mode.
 
 ### `ttt sync`
@@ -392,6 +415,9 @@ With `--creator` and no `--user`, the search is not scoped by assignee.
 `--status Backlog` lifts the remote cycle filter; `--any-cycle` has no effect on Trello, which has no cycles.
 On a local board, `--remote` reads the board rather than the cache.
 
+`ttt show <id> --remote --toon` prints one TOON document for programs: `ticket` (id, title, status, `state` open or closed, labels, assignees, url, description) and `comments` (id, user, createdAt, body), oldest first.
+Progress messages go to stderr, so stdout holds the document only.
+
 ### `ttt comment`
 
 Add a comment to an issue at the source.
@@ -401,7 +427,13 @@ ttt comment MP-123 --message 'Fixed the layout bug'  # Comment on a named issue
 ttt comment -m 'Still investigating'                 # Comment on the current task
 ```
 
-`--message` is required; without an ID, the command needs a current in-progress task.
+One of `--message` and `--file` is required; without an ID, the command needs a current in-progress task.
+`--file <path>` posts a file's text exactly, and `--file -` reads it from stdin, for bodies with newlines or code fences that shell quoting would mangle.
+
+```bash
+ttt comment SKALD-42 --file notes.md
+printf '%s\n' "Line one" "Line two" | ttt comment SKALD-42 --file -
+```
 
 ### `ttt create`
 
@@ -542,6 +574,18 @@ ttt config filters   # Set included and excluded labels
 ttt config teams     # Select teams
 ```
 
+### `ttt capabilities`
+
+Report what this ttt and the workspace's source can do, for a program to check before it relies on a command.
+
+```bash
+ttt capabilities          # Version, features, sources, and the source's capabilities
+ttt capabilities --toon   # The same as one TOON document
+```
+
+It reads the installed version and `.ttt/config.toon` only, never reaches the source, and writes nothing.
+`--toon` prints `ttt` (the version), `features` (`capabilities`, `show-toon`, `comment-file`), `sources`, and `workspace`: the source, its project, key, and `auth` on a forge, and its capabilities (`claims`, `reviews`, `cancels`, and the rest). Outside a workspace, `workspace` is `null`.
+
 ## Configuration
 
 ### Files in `.ttt`
@@ -571,6 +615,7 @@ Keep `.ttt` out of Git.
 | `LINEAR_TTT_USER` | OAuth identity (email, config key, or Linear ID) if `current_user` is unset. |
 | `TRELLO_API_KEY` | Required Trello API key. |
 | `TRELLO_TOKEN` | Required Trello authorization token. |
+| `GH_TOKEN`, `GITLAB_TOKEN` | Forge token for `auth: token`; another name is set with `--token-env`. Unused with `auth: cli`. |
 | `TOON_DIR` | Override the settings directory; otherwise use the nearest ancestor's `.ttt`, or `.ttt` in the current directory if none is found. |
 | `TTT_ACTOR` | Work-order writer; default: `<current_user>@<hostname>`. |
 | `--dir` / `-d` | Override `TOON_DIR`; use `--dir` with `create`, `edit`, and `comment`, where the global `-d` is not recognized. |

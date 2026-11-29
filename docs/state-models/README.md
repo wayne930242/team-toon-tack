@@ -112,7 +112,7 @@ Each fix is a member of the model's `Fixes` constant, and each landed on `fix/au
 - Steps an agent improvises (editing `cycle.toon` by hand, running `git` in between).
 - One login claiming from two machines: the model gives each claimer its own identity. It behaves as `forge-pre-assigned`: the second claim adds no assignee, and both can hold.
 - G2's undo racing a third claimer: the undo reads the issue once more and keeps the label when someone new is assigned, but a claimer assigned after that read can still lose the label.
-- Forge tokens: the CLI holds the login, and ttt neither caches nor refreshes one.
+- Forge tokens: ttt neither caches nor refreshes one. With `auth: cli` the CLI holds the login; with `auth: token` the environment's owner supplies the token, read at each request. So the token mode adds no interleaving to the `auth` model, which covers only Linear's cached OAuth token.
 - GitLab's assignee write: `assignee_ids` replaces the assignees, so the claim reads them and then writes them with itself added. The model takes that read and the write as one step; a claimer assigned between the two is replaced. GitLab has no endpoint that adds one assignee.
 
 ## Results

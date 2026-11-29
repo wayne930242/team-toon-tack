@@ -145,6 +145,7 @@ ttt init --source local --team MP --statuses 'Todo,In Progress,Review:started,Sh
 ### GitHub
 
 GitHub 工作區透過已登入的 [GitHub CLI](https://cli.github.com) 處理單一儲存庫的 issue；ttt 執行 `gh api`，從不讀取權杖。
+無人值守的執行可改用環境變數裡的權杖（`--auth token`，見[無人值守的設定與 forge 驗證](#無人值守的設定與-forge-驗證)）。
 
 ```bash
 gh auth login --hostname github.com
@@ -205,6 +206,26 @@ GitLab Free 的 issue 只能有一位負責人。init 讀取專案所屬命名�
 只能有一位負責人時，已指派給別人的 issue 在任何寫入之前就拒絕領票；若在加標籤和寫入負責人之間有人被指派，也會再次拒絕，所以領票絕不會換掉別人。
 若 `multi_assignee` 是 `true`，GitLab 卻只留下一位負責人，領票會被拒絕、收回標籤，並指出要把這個設定改成 `false`。
 
+### 無人值守的設定與 forge 驗證
+
+加上 `-y`，或標準輸入不是終端機時，`ttt init` 從不提問：還缺哪個旗標，就以錯誤結束並指出該旗標。
+在 GitHub 和 GitLab 上，若 `git remote get-url origin` 位於 `--host`，`--repo` 和 `--project` 預設取該遠端的路徑。
+
+forge 工作區以兩種方式之一連到主機，記在 `local.toon` 的 `auth`，兩者之間不會自動退回：
+
+| `--auth` | ttt 如何連到 forge | 權杖 |
+| --- | --- | --- |
+| `cli`（預設） | 以已登入的 CLI（`gh auth login`、`glab auth login`）執行 `gh api` 或 `glab api` | 由 CLI 保管；ttt 從不讀取。 |
+| `token` | 以 bearer 權杖透過 HTTPS 連到 `api.github.com`、`<host>/api/v3` 或 `<host>/api/v4` | 每次請求時，從 `--token-env` 指定的變數（預設 `GH_TOKEN` 或 `GITLAB_TOKEN`）讀取，來源是環境變數或 `.ttt/.env`。 |
+
+```bash
+GH_TOKEN=... ttt init --source github -y --auth token --token-env GH_TOKEN --in-progress-label "status: in progress" </dev/null
+```
+
+權杖模式接受任何 bearer 權杖：GitHub 的個人、細粒度與 App 安裝權杖，以及 GitLab 的個人、專案與 OAuth 權杖。
+沒有任何旗標接受權杖值，因為其他行程看得到命令列。`local.toon` 只存變數名稱，權杖不會出現在輸出、錯誤訊息或任何檔案中。
+`--auth token` 而變數為空時，init 在任何請求之前就結束；`--auth cli` 而 CLI 未登入該主機時，init 也會結束。
+
 ### 完成模式
 
 下列模式只適用於 Linear。
@@ -249,6 +270,7 @@ ttt done MP-123 --message 'Fixed the login redirect'
 | [`migrate`](#ttt-migrate) | 把本機看板移轉到 Linear。 |
 | [`skills` / `skill`](#ttt-skills--ttt-skill) | 列出或印出隨附的技能指引。 |
 | [`config`](#ttt-config) | 查看或修改設定。 |
+| [`capabilities`](#ttt-capabilities) | 回報這個 ttt 與任務來源能做什麼。 |
 
 ### `ttt init`
 
@@ -268,6 +290,7 @@ ttt init --force                                    # 覆寫既有設定
 本機來源另支援 `--email`、`--members`、`--team-name` 和 `--statuses`。
 GitHub 來源接受 `--repo`、`--host`、`--key`、`--in-progress-label` 和 `--in-review-label`。
 GitLab 來源以 `--project` 取代 `--repo`，接受同樣的旗標，另加 `--canceled-label`。
+兩種 forge 都接受 `--auth cli|token` 與 `--token-env <名稱>`（見[無人值守的設定與 forge 驗證](#無人值守的設定與-forge-驗證)）。
 新建的 `config.toon` 與 `local.toon` 權限為 `0600`，只有你能讀取；覆寫既有檔案時保留原本的權限。
 
 ### `ttt sync`
@@ -392,6 +415,9 @@ ttt show --remote --any-cycle --creator me             # 找你建立的票，�
 `--status Backlog` 會解除遠端的週期限制；Trello 沒有週期，`--any-cycle` 對它沒有作用。
 在本機看板上，`--remote` 直接讀看板，不讀快取。
 
+`ttt show <id> --remote --toon` 為程式印出一份 TOON 文件：`ticket`（id、標題、狀態、`state` 為 open 或 closed、標籤、負責人、網址、描述）與 `comments`（id、使用者、建立時間、內文），由舊到新。
+進度訊息寫到 stderr，stdout 只有這份文件。
+
 ### `ttt comment`
 
 在任務來源的票上新增留言。
@@ -401,7 +427,13 @@ ttt comment MP-123 --message 'Fixed the layout bug'  # 在指定的票留言
 ttt comment -m 'Still investigating'                 # 在目前的票留言
 ```
 
-必須提供 `--message`；省略 ID 時，須有一張目前在進行中的票。
+`--message` 與 `--file` 必須擇一；省略 ID 時，須有一張目前在進行中的票。
+`--file <路徑>` 原封不動地貼出檔案內容，`--file -` 則從標準輸入讀取，適合含換行或程式碼區塊、shell 引號難以保留的內文。
+
+```bash
+ttt comment SKALD-42 --file notes.md
+printf '%s\n' "Line one" "Line two" | ttt comment SKALD-42 --file -
+```
 
 ### `ttt create`
 
@@ -542,6 +574,18 @@ ttt config filters   # 設定要納入與排除的標籤
 ttt config teams     # 選擇團隊
 ```
 
+### `ttt capabilities`
+
+回報這個 ttt 與工作區的任務來源能做什麼，讓程式在依賴某個指令前先確認。
+
+```bash
+ttt capabilities          # 版本、功能、支援的來源，以及目前來源的能力
+ttt capabilities --toon   # 同樣內容，輸出為一份 TOON 文件
+```
+
+它只讀已安裝的版本與 `.ttt/config.toon`，從不連到任務來源，也不寫入任何東西。
+`--toon` 印出 `ttt`（版本）、`features`（`capabilities`、`show-toon`、`comment-file`）、`sources`，以及 `workspace`：來源、forge 上的專案、代碼與 `auth`，還有來源的能力（`claims`、`reviews`、`cancels` 等）。不在工作區內時，`workspace` 為 `null`。
+
 ## 設定
 
 ### `.ttt` 內的檔案
@@ -571,6 +615,7 @@ ttt config teams     # 選擇團隊
 | `LINEAR_TTT_USER` | 未設定 `current_user` 時採用的 OAuth 身分（電子郵件地址、設定中的使用者代碼或 Linear ID）。 |
 | `TRELLO_API_KEY` | Trello 必填的 API 金鑰。 |
 | `TRELLO_TOKEN` | Trello 必填的授權權杖。 |
+| `GH_TOKEN`、`GITLAB_TOKEN` | `auth: token` 用的 forge 權杖；其他名稱以 `--token-env` 指定。`auth: cli` 不使用。 |
 | `TOON_DIR` | 指定設定目錄；未指定就用最近一層找到的 `.ttt`，找不到則使用目前目錄下的 `.ttt`。 |
 | `TTT_ACTOR` | 工單寫入者的名稱；預設為 `<current_user>@<hostname>`。 |
 | `--dir` / `-d` | 優先於 `TOON_DIR`；`create`、`edit` 和 `comment` 不認得全域的 `-d`，請用 `--dir`。 |
