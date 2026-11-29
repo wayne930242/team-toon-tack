@@ -246,6 +246,40 @@ const STATUS_IDS = [
 ];
 
 /**
+ * Whether `number` can move to `statusId`, read before anything is written:
+ * a known status, an issue that exists and is not closed as not planned
+ * (ttt never reopens one), and a mapped label the repo has.
+ */
+async function checkStatus(
+	ctx: GitHubWriteContext,
+	number: number,
+	statusId: string,
+): Promise<
+	| { ok: false; error: string }
+	| { ok: true; raw: GhIssue; label: string | undefined; canceled: boolean }
+> {
+	if (!STATUS_IDS.includes(statusId)) {
+		return { ok: false, error: `unknown GitHub status "${statusId}"` };
+	}
+	const raw = await ctx.readRaw(number);
+	if (!raw) return { ok: false, error: `${ticketOf(ctx, number)} not found` };
+	const canceled =
+		raw.state === "closed" &&
+		(raw.state_reason === "not_planned" || raw.state_reason === "duplicate");
+	if (canceled && statusId !== "not_planned") {
+		return {
+			ok: false,
+			error: `${ticketOf(ctx, number)} is closed as not planned at GitHub; ttt does not reopen it (reopen it there first if the work goes on)`,
+		};
+	}
+	const wanted = statusLabel(ctx, statusId);
+	const [label] = wanted
+		? await existingLabels(ctx, [wanted], `source.github.labels.${statusId}`)
+		: [];
+	return { ok: true, raw, label, canceled };
+}
+
+/**
  * Move an issue to a synthetic status (forge/status-map): add its label,
  * remove the other mapped label, then set the state. A closed issue loses
  * both mapped labels. An issue closed as not planned is not reopened.
@@ -256,27 +290,10 @@ export function updateIssueStatus(
 	statusId: string,
 ): Promise<WriteResult> {
 	return guarded(async () => {
-		if (!STATUS_IDS.includes(statusId)) {
-			return { success: false, error: `unknown GitHub status "${statusId}"` };
-		}
 		const number = Number(sourceId);
-		const raw = await ctx.readRaw(number);
-		if (!raw) {
-			return { success: false, error: `${ticketOf(ctx, number)} not found` };
-		}
-		const canceled =
-			raw.state === "closed" &&
-			(raw.state_reason === "not_planned" || raw.state_reason === "duplicate");
-		if (canceled && statusId !== "not_planned") {
-			return {
-				success: false,
-				error: `${ticketOf(ctx, number)} is closed as not planned at GitHub; ttt does not reopen it (reopen it there first if the work goes on)`,
-			};
-		}
-		const wanted = statusLabel(ctx, statusId);
-		const [label] = wanted
-			? await existingLabels(ctx, [wanted], `source.github.labels.${statusId}`)
-			: [];
+		const checked = await checkStatus(ctx, number, statusId);
+		if (!checked.ok) return { success: false, error: checked.error };
+		const { raw, label, canceled } = checked;
 		const current = (raw.labels ?? []).map(labelName);
 		const has = (name: string) => current.some((c) => same(c, name));
 		const path = `${base(ctx)}/issues/${number}`;
@@ -338,6 +355,11 @@ export function updateIssue(
 			};
 		}
 		const number = Number(sourceId);
+		// A status it cannot reach is refused before any field is written
+		if (fields.statusId !== undefined) {
+			const checked = await checkStatus(ctx, number, fields.statusId);
+			if (!checked.ok) return { success: false, error: checked.error };
+		}
 		const patch: Record<string, unknown> = {};
 		if (fields.title !== undefined) patch.title = fields.title;
 		if (fields.description !== undefined) patch.body = fields.description;
