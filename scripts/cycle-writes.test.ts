@@ -35,3 +35,32 @@ test("only updateCycleData saves cycle.toon", () => {
 	expect(calls).toHaveLength(1);
 	expect(calls[0]).toMatch(/^utils\.ts:\d+: await saveCycleData\(next\);$/);
 });
+
+/**
+ * Writes that name cycle.toon's path directly, outside updateCycleData. The
+ * one exception is first initialization: `ttt init` creates the file before
+ * any other command can hold it.
+ */
+const FIRST_INIT = ["lib/init/local-init.ts"];
+
+test("no module writes cycle.toon by its path except updateCycleData and first init (B-F005)", () => {
+	const writes = sources(scriptsDir).flatMap((file) => {
+		const relative = path.relative(scriptsDir, file).split(path.sep).join("/");
+		if (FIRST_INIT.includes(relative)) return [];
+		return readFileSync(file, "utf8")
+			.split("\n")
+			.flatMap((line, index) =>
+				/\b(writeFileAtomic|writeFile|writeFileSync|rename)\(.*cyclePath/.test(
+					line,
+				)
+					? [`${relative}:${index + 1}: ${line.trim()}`]
+					: [],
+			);
+	});
+	// saveCycleData, the write inside updateCycleData
+	expect(writes).toEqual([
+		expect.stringMatching(
+			/^utils\.ts:\d+: await writeFileAtomic\(getPaths\(\)\.cyclePath, encode\(data\)\);$/,
+		),
+	]);
+});

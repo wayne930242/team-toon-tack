@@ -2,12 +2,11 @@
  * The last step of a migration: config.toon, local.toon, cycle.toon, and the
  * work orders switch to the Linear team and its ids.
  */
-import fs from "node:fs/promises";
-import { decode, encode } from "@toon-format/toon";
+import { encode } from "@toon-format/toon";
 import {
 	type Config,
-	type CycleData,
 	type StatusTransitions,
+	updateCycleData,
 	withRetry,
 } from "../../utils.js";
 import { writeFileAtomic } from "../atomic-file.js";
@@ -105,11 +104,11 @@ export async function switchToLinear(
 	}
 
 	// cycle.toon: same tasks under their Linear ids; estimates and branches
-	// stay. A task already moved (a rerun after a crash) is left alone.
-	try {
-		const cycle = decode(await fs.readFile(options.cyclePath, "utf8"), {
-			strict: false,
-		}) as unknown as CycleData;
+	// stay. A task already moved (a rerun after a crash) is left alone. It
+	// goes through the one cycle.toon write, under its lock, so a command
+	// running meanwhile keeps its change. No cycle.toon: nothing to move.
+	await updateCycleData((cycle) => {
+		if (!cycle) return null;
 		for (const task of cycle.tasks) {
 			if (task.sourceType === "linear") continue;
 			const entry = mapping.issues.find((e) => e.local === task.id);
@@ -124,15 +123,13 @@ export async function switchToLinear(
 					mapping.issues.find((e) => e.local === task.parentIssueId)
 						?.identifier ?? task.parentIssueId;
 			}
-			task.relations = undefined;
-			task.url = undefined;
+			delete task.relations;
+			delete task.url;
 		}
 		cycle.cycleName = `Migrated from local board ${board.team.key}`;
 		cycle.updatedAt = new Date().toISOString();
-		await writeFileAtomic(options.cyclePath, encode(stripUndefined(cycle)));
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-	}
+		return stripUndefined(cycle);
+	});
 
 	// config.toon last: until it names Linear, a rerun can finish the switch
 	await writeFileAtomic(options.localPath, encode(stripUndefined(nextLocal)));
