@@ -1,0 +1,252 @@
+/** A remote-mode claim at the source: read it first, then move it, then store it. */
+import { type TicketWrite, writeTickets } from "../lib/cycle-cache.js";
+import { applyLocalStatus } from "../lib/local-status.js";
+import {
+	type Outcome,
+	resolveSourceTarget,
+	type SourceTarget,
+	writeSourceStatus,
+} from "../lib/source-status.js";
+import {
+	getStatusTransitions,
+	mapRemoteToLocalStatus,
+} from "../lib/status-helpers.js";
+import {
+	type Config,
+	getSourceName,
+	type LocalConfig,
+	type Task,
+} from "../utils.js";
+import { localStatusOfType } from "./resolve.js";
+
+/**
+ * Push one ticket to the in-progress status at the source. One refused
+ * ticket does not stop the batch; it stays as it was. Returns whether the
+ * source took it.
+ */
+export async function pushRemoteStatus(
+	remote: SourceTarget,
+	task: Task,
+	statusName: string,
+	sourceName: string,
+): Promise<boolean> {
+	const sourceId = task.sourceId ?? task.linearId;
+	const moved: Outcome<void> = sourceId
+		? await writeSourceStatus(remote, sourceId)
+		: { ok: false, reason: "no source id" };
+	if (!moved.ok) {
+		console.error(`❌ ${sourceName}: ${task.id} 未更新 (${moved.reason})`);
+		return false;
+	}
+	task.status = statusName;
+	console.log(`${sourceName}: ${task.id} → ${statusName}`);
+	return true;
+}
+
+/**
+ * Read the ticket at the source before claiming it: one another agent
+ * already moved on (in progress, in review, done, canceled) is refused,
+ * whatever this machine's cycle.toon says. This narrows the window in which
+ * two machines both claim a ticket; it cannot close it, since the source
+ * offers no compare-and-set on status.
+ */
+export async function stillFree(
+	remote: SourceTarget,
+	task: Task,
+	config: Config,
+	localConfig: LocalConfig,
+	sourceName: string,
+): Promise<boolean> {
+	let status: string | undefined;
+	try {
+		status = (await remote.adapter.searchIssue(task.id))?.status;
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		console.error(
+			`❌ ${sourceName}: ${task.id} 未更新 (cannot read it: ${message})`,
+		);
+		return false;
+	}
+	if (status === undefined) {
+		console.error(
+			`❌ ${sourceName}: ${task.id} 未更新 (not found at the source)`,
+		);
+		return false;
+	}
+	const type = remote.statuses.find((s) => s.name === status)?.type;
+	const moved =
+		mapRemoteToLocalStatus(
+			status,
+			getStatusTransitions(config),
+			localConfig,
+		) !== "pending" ||
+		type === "started" ||
+		type === "completed" ||
+		type === "canceled";
+	if (moved) {
+		console.error(
+			`❌ ${sourceName}: ${task.id} is already ${status} at the source; not claimed. 'ttt sync ${task.id}' refreshes this machine's copy. (claim checks the source first: that narrows, but cannot close, the window in which two machines both claim a ticket.)`,
+		);
+		return false;
+	}
+	task.status = status;
+	return true;
+}
+
+/**
+ * The source target of a remote-mode claim: its in-progress status and the
+ * team's statuses. Exits 1 before anything changes when the source cannot
+ * give them.
+ */
+export async function connectSource(
+	config: Config,
+	localConfig: LocalConfig,
+): Promise<SourceTarget> {
+	const target = await resolveSourceTarget(
+		config,
+		localConfig,
+		getStatusTransitions(config).in_progress,
+	);
+	if (!target.ok) {
+		console.error(
+			`❌ ${getSourceName(config)}: cannot claim (${target.reason}). No ticket claimed.`,
+		);
+		process.exit(1);
+	}
+	return target.value;
+}
+
+/**
+ * The ticket as the source has it now: the cached copy with the source's
+ * status and assignee, and the local status they stand for. The claim is
+ * decided from this, never from what cycle.toon last recorded. A ticket the
+ * source cannot read, or does not have, stops the batch before anything
+ * changes.
+ */
+export async function readAtSource(
+	remote: SourceTarget,
+	task: Task,
+	config: Config,
+	localConfig: LocalConfig,
+): Promise<Task> {
+	const sourceName = getSourceName(config);
+	let issue: Awaited<ReturnType<SourceTarget["adapter"]["searchIssue"]>>;
+	try {
+		issue = await remote.adapter.searchIssue(task.id);
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		console.error(
+			`❌ ${sourceName}: cannot read ${task.id} (${message}). No ticket claimed.`,
+		);
+		process.exit(1);
+	}
+	if (!issue) {
+		console.error(
+			`❌ ${sourceName}: ${task.id} is not at the source. No ticket claimed.`,
+		);
+		process.exit(1);
+	}
+	const view: Task = {
+		...task,
+		status: issue.status,
+		assignee: issue.assigneeEmail,
+	};
+	const type = remote.statuses.find((s) => s.name === issue.status)?.type;
+	applyLocalStatus(
+		view,
+		"pull",
+		localStatusOfType(
+			type,
+			mapRemoteToLocalStatus(
+				issue.status,
+				getStatusTransitions(config),
+				localConfig,
+			),
+		),
+	);
+	return view;
+}
+
+/**
+ * What a claim writes to cycle.toon for one ticket: its local status, and
+ * the source's status and assignee when the claim read them there. Every
+ * other field stays as cycle.toon holds it at the write, so an estimate or
+ * a branch another command wrote during the claim is kept (A-F015). A
+ * ticket cycle.toon lacks is added.
+ */
+export function claimWrite(task: Task, read: boolean): TicketWrite<"claim"> {
+	return {
+		id: task.id,
+		fields: read
+			? {
+					localStatus: task.localStatus,
+					status: task.status,
+					assignee: task.assignee,
+				}
+			: { localStatus: task.localStatus },
+		add: task,
+	};
+}
+
+/** Record the claims in cycle.toon (see claimWrite). */
+export async function storeClaims(
+	tasks: Task[],
+	wasRead: (task: Task) => boolean,
+): Promise<void> {
+	await writeTickets(
+		"claim",
+		(current) =>
+			current && { tickets: tasks.map((t) => claimWrite(t, wasRead(t))) },
+	);
+}
+
+/**
+ * Claim the tickets: at the source first in remote mode (`remote`), then
+ * in cycle.toon. A ticket the source refused is left as it was. Returns the
+ * tickets claimed.
+ */
+export async function applyClaims(
+	toClaim: Task[],
+	config: Config,
+	localConfig: LocalConfig,
+	remote: SourceTarget | null,
+	wasRead: (task: Task) => boolean,
+): Promise<Task[]> {
+	const sourceName = getSourceName(config);
+	const transitions = getStatusTransitions(config);
+
+	const claimed: Task[] = [];
+	for (const task of toClaim) {
+		if (
+			remote &&
+			!(await stillFree(remote, task, config, localConfig, sourceName))
+		) {
+			continue;
+		}
+		if (
+			remote &&
+			!(await pushRemoteStatus(
+				remote,
+				task,
+				transitions.in_progress,
+				sourceName,
+			))
+		) {
+			continue;
+		}
+		applyLocalStatus(task, "claim");
+		claimed.push(task);
+		console.log(`Local: ${task.id} → in-progress`);
+	}
+
+	if (claimed.length > 0) {
+		await storeClaims(claimed, wasRead);
+	}
+
+	if (!remote) {
+		console.log(
+			`(${sourceName} status not updated - use 'sync --update' to push)`,
+		);
+	}
+	return claimed;
+}
