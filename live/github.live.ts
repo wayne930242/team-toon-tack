@@ -2,33 +2,38 @@
  * Live check of the GitHub source against real GitHub, through the gh
  * logged in on this machine.
  *
- *   bun live/github.live.ts --slice 1
+ *   bun live/github.live.ts --slice 1   # reads, then Skald read-only
+ *   bun live/github.live.ts --slice 2   # writes and the claim protocol
  *
  * Each slice's check lives in live/github-slice<n>.ts; every sandbox repo
  * it creates is deleted in a finally, and the run ends by checking that no
  * ttt-live- repo remains.
  */
 import { skaldReadOnly, sliceOne } from "./github-slice1.js";
+import { sliceTwo } from "./github-slice2.js";
 import { check, fail } from "./harness.js";
 import { liveRepos } from "./sandbox.js";
 
-function main(): void {
+async function main(): Promise<void> {
 	const at = process.argv.indexOf("--slice");
 	const slice = at >= 0 ? process.argv[at + 1] : undefined;
-	if (slice !== "1") {
+	if (slice === "1") {
+		sliceOne();
+		skaldReadOnly();
+	} else if (slice === "2") {
+		await sliceTwo();
+	} else {
 		fail(
-			"Usage: bun live/github.live.ts --slice 1 (later slices arrive with their code)",
+			"Usage: bun live/github.live.ts --slice 1|2 (later slices arrive with their code)",
 		);
 	}
-	sliceOne();
-	skaldReadOnly();
 	const left = liveRepos();
 	check(left.length === 0, `no ttt-live- repo remains (${left.length})`);
-	console.log("\nLive check slice 1 passed.");
+	console.log(`\nLive check slice ${slice} passed.`);
 }
 
 try {
-	main();
+	await main();
 } catch (error) {
 	console.error(error instanceof Error ? error.message : error);
 	process.exitCode = 1;

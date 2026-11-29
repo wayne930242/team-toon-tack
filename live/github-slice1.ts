@@ -1,7 +1,7 @@
 /**
  * Slice 1 (read-only): a private sandbox repo with 3 issues and 1 pull
  * request; `ttt init --source github`, `ttt sync`, `ttt show 2 --remote`,
- * `ttt sync <pr>` refused, a write refused; the sandbox is
+ * `ttt sync <pr>` refused; the sandbox is
  * deleted in a finally. Then Skald, read-only: init, sync, `ttt show 5
  * --remote`. Every gh call ttt makes passes the read-only guard, so nothing
  * is written to the sandbox by ttt, or to Skald at all.
@@ -113,14 +113,6 @@ export function sliceOne(): void {
 		check(
 			run.status === 1 && run.stderr.includes("is a pull request"),
 			`ttt sync ${pull} (the pull request) is refused`,
-			run,
-		);
-
-		run = ttt("comment", "1", "-m", "must not post");
-		check(
-			run.status === 1 &&
-				run.stderr.includes("GitHub writes arrive in the next release"),
-			"ttt comment is refused (read-only preview)",
 			run,
 		);
 
