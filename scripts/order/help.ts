@@ -86,7 +86,8 @@ Commands:
         After the train merged: complete every in-review ticket through the
         configured completion mode, and comment MR, merge commit, version,
         and order id on each. Dropped and returned tickets are untouched.
-        Safe to rerun.
+        With status_source: local too, close completes the tickets at the
+        source. One close of an order runs at a time; safe to rerun.
 
 Claiming into an order:
   ttt claim MP-1 MP-2 --order auto [--project <p>]

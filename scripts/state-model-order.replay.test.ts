@@ -202,12 +202,18 @@ test("control: close in remote mode leaves every done ticket Done at the source"
 	);
 });
 
-// Red until K2.
-test.skip("OrderClose#1 DoneInOrderIsDoneAtSource: close in local mode, then sync --update", async () => {
+test("OrderClose#1 DoneInOrderIsDoneAtSource: close in local mode, then sync --update", async () => {
 	const ws = await sealedWithTwo({ status_source: "local" });
 	const c = await order(ws, ["close", ORDER, "--merged", "bbbbbbb"]);
 	assert.equal(c.exitCode, 0, c.stderr);
 	assert.equal(readOrder(ws).stage, "closed");
+	// Rule: a ticket the order marks done is Done at the source. (Since F4
+	// sync --update also pushes a local completion to Done, so the source is
+	// checked before it too.)
+	assert.deepEqual(
+		[readRemote(ws)["MP-1"].status, readRemote(ws)["MP-2"].status],
+		["Done", "Done"],
+	);
 	await runCli(ws, "sync.ts", ["--update"]);
 	// Rule: a ticket the order marks done is Done at the source
 	assert.deepEqual(

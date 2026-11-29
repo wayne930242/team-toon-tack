@@ -12,7 +12,6 @@ import {
 import {
 	connectRemote,
 	recordLocalStatuses,
-	sourceNameOf,
 	writesRemote,
 } from "../lib/order/remote.js";
 import {
@@ -78,11 +77,12 @@ async function closeOrder(
 	}
 
 	const results: CloseResult[] = [];
-	const remoteMode = writesRemote(localConfig);
-	const remote =
-		remoteMode && order.tickets.some((t) => t.state === "in-review")
-			? await connectRemote(config, localConfig)
-			: null;
+	// Close completes at the source in local mode too: an order's done
+	// ticket is Done at the source ("Close requires the Done status")
+	const localMode = !writesRemote(localConfig);
+	const remote = order.tickets.some((t) => t.state === "in-review")
+		? await connectRemote(config, localConfig)
+		: null;
 	const updates = new Map<string, string | null>();
 
 	for (const ticket of order.tickets) {
@@ -96,21 +96,14 @@ async function closeOrder(
 			continue;
 		}
 
-		let result: CloseResult;
-		if (remote) {
-			result = await closeTicket(order, ticket, {
-				config,
-				localConfig,
-				remote,
-				dryRun,
-			});
-		} else {
-			result = {
-				id: ticket.id,
-				ok: true,
-				detail: dryRun ? "would mark it done (local)" : "done (local)",
-			};
-		}
+		if (!remote) break;
+		const result = await closeTicket(order, ticket, {
+			config,
+			localConfig,
+			remote,
+			dryRun,
+			localMode,
+		});
 		results.push(result);
 
 		if (result.ok && !dryRun) {
@@ -133,11 +126,6 @@ async function closeOrder(
 
 	await recordLocalStatuses(updates, "completed", config, localConfig);
 	order = await updateOrder(id, (o) => closeIfComplete(o, stamp));
-	if (!remoteMode) {
-		console.log(
-			`(${sourceNameOf(config)} status not updated - use 'sync --update' to push)`,
-		);
-	}
 	printCloseSummary(order);
 	if (order.stage !== "closed") {
 		console.error(

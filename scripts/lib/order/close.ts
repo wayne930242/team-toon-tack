@@ -40,6 +40,11 @@ export interface CloseContext {
 	localConfig: LocalConfig;
 	remote: OrderRemote;
 	dryRun: boolean;
+	/**
+	 * status_source: local: the source never saw the claim or the review,
+	 * so a ticket still in Todo or In Progress there is not "sent back"
+	 */
+	localMode?: boolean;
 }
 
 /** A closed ticket: `status` is where the completion mode left it. */
@@ -84,7 +89,7 @@ export async function closeTicket(
 			type === "backlog" ||
 			type === "triage" ||
 			backStatuses.includes(issue.status);
-		if (!alreadyDone && movedBack) {
+		if (!alreadyDone && movedBack && !context.localMode) {
 			return fail(
 				`is ${issue.status} at the source, no longer in review; send it back with 'ttt order review' if it is not merged yet, or leave it out with 'ttt order return ${order.id} ${id} --reason ...'`,
 			);
