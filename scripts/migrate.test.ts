@@ -442,8 +442,24 @@ describe("ttt migrate --to linear", () => {
 		// The integrator closes the batch, now against Linear
 		const linear = { LINEAR_API_KEY: "test-key" };
 		for (const args of [
-			["set", order, linearId("MP-1"), "--review", "P0/P1=0"],
-			["set", order, linearId("MP-2"), "--review", "P0/P1=0"],
+			[
+				"set",
+				order,
+				linearId("MP-1"),
+				"--head",
+				"abc1234",
+				"--review",
+				"P0/P1=0",
+			],
+			[
+				"set",
+				order,
+				linearId("MP-2"),
+				"--head",
+				"abc1234",
+				"--review",
+				"P0/P1=0",
+			],
 			["seal", order, "--gated-head", "abc1234"],
 			["close", order, "--merged", "def5678"],
 		]) {

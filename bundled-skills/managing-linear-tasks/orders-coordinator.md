@@ -43,7 +43,7 @@ On a sealed order it also reopens the order and clears the gated head, because t
 ## Train and handoff
 
 1. Link the train: `ttt order train <order> --branch <train branch> --mr <!n>`. A train rebuilt under a new name is recorded the same way; the order's code need not match the train's name.
-2. When the train's closing gate is green, seal on the gated head: `ttt order seal <order> --gated-head <sha>`. Every ticket must be in review, dropped, or returned, so first drop the ones still in progress (first row above). Each ticket in review needs a review recorded on its current head (`ttt order set <order> <ticket> --review "<verdict>"`); seal refuses a missing or stale one. `--force` seals over it only when whoever owns the train accepts the gap.
+2. When the train's closing gate is green, seal on the gated head: `ttt order seal <order> --gated-head <sha>`. Every ticket must be in review, dropped, or returned, so first drop the ones still in progress (first row above). Each ticket in review needs a head and a review recorded on it (`ttt order set <order> <ticket> --head <sha> --review "<verdict>"`); seal refuses a missing head or a missing or stale review. `--force` seals over it only when whoever owns the train accepts the gap.
 3. `ttt order export <order> --handoff`, and put the printed block in the train's merge request description under `Work order`. Your copy is read-only from here. A plain `export` (without `--handoff`) is for reading: `import` refuses it, because you could still write.
 
 ## After the handoff

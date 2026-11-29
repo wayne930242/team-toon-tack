@@ -21,12 +21,25 @@ import {
 } from "./transfer.js";
 import { OrderError, type WorkOrder } from "./types.js";
 
-/** Record a passing review on every in-review ticket without one: seal needs it. */
-function approved<T extends { tickets: { state: string; review?: string }[] }>(
-	order: T,
-): T {
+/**
+ * Record a passing review for a head on every in-review ticket without one:
+ * seal needs both.
+ */
+function approved<
+	T extends {
+		tickets: {
+			state: string;
+			review?: string;
+			head?: string;
+			review_head?: string;
+		}[];
+	},
+>(order: T): T {
 	for (const ticket of order.tickets) {
-		if (ticket.state === "in-review") ticket.review ??= "P0/P1=0";
+		if (ticket.state !== "in-review" || ticket.review) continue;
+		ticket.review = "P0/P1=0";
+		ticket.head ??= "0a1b2c3";
+		ticket.review_head = ticket.head;
 	}
 	return order;
 }

@@ -55,7 +55,15 @@ async function sealedOnBox(
 	await order(box, ["drop", ORDER, "MP-3", "--reason", "not ready"]);
 	// Seal needs a verdict on every ticket in review
 	for (const id of ["MP-1", "MP-2"]) {
-		await order(box, ["set", ORDER, id, "--review", "P0/P1=0"]);
+		await order(box, [
+			"set",
+			ORDER,
+			id,
+			"--head",
+			"1a2b3c4",
+			"--review",
+			"P0/P1=0",
+		]);
 	}
 	const sealed = await order(box, ["seal", ORDER, "--gated-head", "5d6e7f8"]);
 	assert.equal(sealed.exitCode, 0, sealed.stderr);
@@ -159,7 +167,15 @@ test("a work order carries a batch from claim on the box to Done on the Mac", as
 	]);
 	assert.equal(unreviewed.exitCode, 1);
 	assert.match(unreviewed.stderr, /MP-2 \(no review\).*--force/);
-	await order(box, ["set", ORDER, "MP-2", "--review", "P0/P1=0"]);
+	await order(box, [
+		"set",
+		ORDER,
+		"MP-2",
+		"--head",
+		"1a2b3c4",
+		"--review",
+		"P0/P1=0",
+	]);
 	const sealed = await order(box, ["seal", ORDER, "--gated-head", "5d6e7f8"]);
 	assert.equal(sealed.exitCode, 0, sealed.stderr);
 
@@ -492,7 +508,15 @@ test("close refuses a completion mode that stops at testing and keeps the order 
 			"app",
 		]);
 		await order(box, ["review", ORDER, "MP-1"]);
-		await order(box, ["set", ORDER, "MP-1", "--review", "P0/P1=0"]);
+		await order(box, [
+			"set",
+			ORDER,
+			"MP-1",
+			"--head",
+			"1a2b3c4",
+			"--review",
+			"P0/P1=0",
+		]);
 		await order(box, ["seal", ORDER, "--gated-head", "5d6e7f8"]);
 
 		const close = await order(box, ["close", ORDER, "--merged", "9a8b7c6"]);
@@ -540,7 +564,15 @@ test("close completes a ticket reviewed with --status <other review status>", as
 	]);
 	assert.equal(review.exitCode, 0, review.stdout + review.stderr);
 	assert.equal(readRemote(box)["MP-1"].status, "Code Review");
-	await order(box, ["set", ORDER, "MP-1", "--review", "P0/P1=0"]);
+	await order(box, [
+		"set",
+		ORDER,
+		"MP-1",
+		"--head",
+		"1a2b3c4",
+		"--review",
+		"P0/P1=0",
+	]);
 	await order(box, ["seal", ORDER, "--gated-head", "5d6e7f8"]);
 
 	const close = await order(box, ["close", ORDER, "--merged", "9a8b7c6"]);

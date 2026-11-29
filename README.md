@@ -405,7 +405,7 @@ ttt order close app/2026-11-11-a --merged 9a8b7c6 --version v1.2.0
 | `set` | Record ticket metadata and append test runs. |
 | `review` | Move tickets to testing; `--status` overrides the destination. |
 | `train` | Record the train branch and MR. |
-| `seal` | Stop taking tickets and record the gated head; requires a review on each ticket's current head unless `--force`. |
+| `seal` | Stop taking tickets and record the gated head; requires each ticket in review to have a head and a review on it, unless `--force`. |
 | `drop` | Exclude a ticket with `--reason`; `--notice` prints a return notice. |
 | `rework` | Send a ticket back to in-progress within the order. |
 | `return` | Hand tickets back with their history. |

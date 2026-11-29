@@ -518,6 +518,8 @@ describe("commands on the local source", () => {
 					"set",
 					order,
 					id,
+					"--head",
+					"1a2b3c4",
 					"--review",
 					"P0/P1=0",
 				]),

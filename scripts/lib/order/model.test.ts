@@ -31,7 +31,7 @@ import { OrderError, type WorkOrder } from "./types.js";
 
 /**
  * Record a passing review for the current head on every in-review ticket
- * without one, as `ttt order set --review` does: seal needs it.
+ * without one, as `ttt order set --head --review` does: seal needs both.
  */
 function approved<
 	T extends {
@@ -46,7 +46,8 @@ function approved<
 	for (const ticket of order.tickets) {
 		if (ticket.state !== "in-review" || ticket.review) continue;
 		ticket.review = "P0/P1=0";
-		if (ticket.head) ticket.review_head = ticket.head;
+		ticket.head ??= "0a1b2c3";
+		ticket.review_head = ticket.head;
 	}
 	return order;
 }
@@ -686,6 +687,22 @@ test("seal refuses a review recorded before the ticket had a head, unless forced
 	assert.equal(dest.tickets[0].review_head, undefined);
 
 	sealOrder(order, "5d6e7f8", box, true);
+	assert.match(order.log.at(-1)?.event ?? "", /forced over MP-1/);
+});
+
+test("seal refuses a reviewed ticket that has no head, unless forced (A-F003)", () => {
+	const order = newOrder("app/2026-11-11-a", box);
+	addTickets(order, ["MP-1"], box);
+	setTicket(order, "MP-1", { review: "P0/P1=0" }, box);
+	markInReview(order, ["MP-1"], box);
+	assert.equal(order.tickets[0].head, undefined);
+	assert.throws(
+		() => sealOrder(order, "5d6e7f8", box),
+		/MP-1 \(review not recorded for a head, no head\).*--force/,
+	);
+	assert.equal(order.stage, "open");
+	sealOrder(order, "5d6e7f8", box, true);
+	assert.equal(order.stage, "sealed");
 	assert.match(order.log.at(-1)?.event ?? "", /forced over MP-1/);
 });
 

@@ -405,7 +405,7 @@ ttt order close app/2026-11-11-a --merged 9a8b7c6 --version v1.2.0
 | `set` | 記下票的資料，並附加測試紀錄。 |
 | `review` | 把票移到測試；用 `--status` 指定要移到的狀態。 |
 | `train` | 記下列車分支與 MR。 |
-| `seal` | 停止收票，記下通過驗證的 head；每張票都須有針對目前 head 的審查結果，除非加上 `--force`。 |
+| `seal` | 停止收票，記下通過驗證的 head；每張審查中的票都須有 head 及針對它的審查結果，除非加上 `--force`。 |
 | `drop` | 剔除指定的票並用 `--reason` 記下原因；`--notice` 會印出退回通知。 |
 | `rework` | 在同一張工單把票送回進行中。 |
 | `return` | 把票連同紀錄退回。 |

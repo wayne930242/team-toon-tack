@@ -33,10 +33,10 @@
 
 `set --review` 把審查結果綁定到該票目前的 head，存在 `review_head`。
 若 `set --head` 改了 head 卻沒附新審查結果，`show` 會顯示 `stale: reviewed <old>, head now <new>`。
-在票還沒有 head 時記下的審查結果，或沒有 `review_head` 的舊紀錄，不綁定任何 head：`show` 會顯示 `stale: review not recorded for a head, head now <head>`。測試紀錄保留當時執行的 SHA。
+在票還沒有 head 時記下的審查結果，或沒有 `review_head` 的舊紀錄，不綁定任何 head：`show` 會顯示 `stale: review not recorded for a head, head now <head>`；票還沒有 head 時則顯示 `..., no head`。測試紀錄保留當時執行的 SHA。
 
 `seal` 會停止收票，且要求每張票都在審查中、已剔除或已退回。
-每張審查中的票都須有針對目前 head 的審查結果；`seal --force` 可在審查結果缺漏或過期時仍封單。
+每張審查中的票都須有 head，且有針對該 head 的審查結果；`seal --force` 可在缺 head、審查結果缺漏或過期時仍封單。
 再次封單會記下新的驗證通過 head。
 已封單的工單遇到 `set --head` 或 `--review`、`drop`、`return` 時，會和 `rework` 一樣重新開放並清除通過驗證的 head；須重新驗證並封單。
 已合併的工單拒絕 `set` 與 `drop`；合併沒帶上的票請用 `return` 退回。
