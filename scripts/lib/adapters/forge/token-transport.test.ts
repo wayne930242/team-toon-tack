@@ -44,3 +44,34 @@ test("a remote's project on the host, from scp, ssh, and https forms", () => {
 	).toBeUndefined();
 	expect(projectOfRemote("/local/path/repo", "github.com")).toBeUndefined();
 });
+
+test("a GitHub Enterprise Cloud host (*.ghe.com) has its API at api.<host>", () => {
+	expect(apiRoot("github", "acme.ghe.com")).toBe("https://api.acme.ghe.com");
+	expect(apiRoot("github", "ACME.GHE.COM")).toBe("https://api.acme.ghe.com");
+});
+
+test("a remote in scp form without a user, a trailing slash, and an https port", () => {
+	expect(projectOfRemote("github.com:o/r.git", "github.com")).toBe("o/r");
+	expect(projectOfRemote("https://github.com/o/r.git/", "github.com")).toBe(
+		"o/r",
+	);
+	expect(
+		projectOfRemote(
+			"https://git.example.com:8443/g/p.git",
+			"git.example.com:8443",
+		),
+	).toBe("g/p");
+	expect(
+		projectOfRemote("https://git.example.com:8443/g/p.git", "git.example.com"),
+	).toBeUndefined();
+	expect(
+		projectOfRemote("https://git.example.com/g/p.git", "git.example.com:8443"),
+	).toBeUndefined();
+	// An ssh port is not the web host's port: the host name is compared
+	expect(
+		projectOfRemote(
+			"ssh://git@git.example.com:2222/g/p.git",
+			"git.example.com",
+		),
+	).toBe("g/p");
+});
