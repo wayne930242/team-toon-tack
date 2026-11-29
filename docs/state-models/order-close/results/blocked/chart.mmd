@@ -1,0 +1,77 @@
+---
+title: "ttt order close --merged"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: sealed
+    lg1: merged
+  }
+  class lg0 orange
+  class lg1 purple
+  s0: sealed: t1 in review in the order, Review at the source#59; t2 in review in the order, Review at the source
+  s1: merged: t1 in review in the order, Review at the source#59; t2 in review in the order, Review at the source#59; r1 at lookup t1
+  s2: sealed: t1 in review in the order, In Progress at the source#59; t2 in review in the order, Review at the source
+  s3: merged: t1 in review in the order, Review at the source#59; t2 in review in the order, Review at the source#59; r1 at complete t1
+  s4: merged: t1 in review in the order, In Progress at the source#59; t2 in review in the order, Review at the source#59; r1 at lookup t1
+  s5: merged: t1 in review in the order, In Progress at the source#59; t2 in review in the order, Review at the source#59; r1 at complete t1
+  s6: merged: t1 in review in the order, Testing at the source#59; t2 in review in the order, Review at the source#59; r1 at lookup t2
+  s7: merged: t1 in review in the order, In Progress at the source#59; t2 in review in the order, Review at the source#59; r1 at lookup t2
+  s8: merged: t1 in review in the order, Testing at the source#59; t2 in review in the order, Review at the source#59; r1 at complete t2
+  s9: merged: t1 in review in the order, In Progress at the source#59; t2 in review in the order, Review at the source#59; r1 at complete t2
+  s10: merged: t1 in review in the order, Testing at the source#59; t2 in review in the order, Testing at the source#59; r1 at finish
+  s11: merged: t1 in review in the order, In Progress at the source#59; t2 in review in the order, Testing at the source#59; r1 at finish
+  s12: merged: t1 in review in the order, Testing at the source#59; t2 in review in the order, Testing at the source
+  s13: merged: t1 in review in the order, In Progress at the source#59; t2 in review in the order, Testing at the source
+  s14: merged: t1 in review in the order, Testing at the source#59; t2 in review in the order, Testing at the source#59; r1 at lookup t1
+  s15: merged: t1 in review in the order, In Progress at the source#59; t2 in review in the order, Testing at the source#59; r1 at lookup t1
+  s16: merged: t1 in review in the order, Testing at the source#59; t2 in review in the order, Testing at the source#59; r1 at complete t1
+  s17: merged: t1 in review in the order, In Progress at the source#59; t2 in review in the order, Testing at the source#59; r1 at lookup t2
+  s18: merged: t1 in review in the order, Testing at the source#59; t2 in review in the order, Testing at the source#59; r1 at lookup t2
+  s19: merged: t1 in review in the order, In Progress at the source#59; t2 in review in the order, Testing at the source#59; r1 at complete t2
+  s20: merged: t1 in review in the order, Testing at the source#59; t2 in review in the order, Testing at the source#59; r1 at complete t2
+  [*] --> s0
+  s0 --> s1: r1 starts: close --merged
+  s0 --> s2: someone moves t1 back to In Progress
+  s1 --> s3: r1 reads t1 at the source
+  s1 --> s4: someone moves t1 back to In Progress
+  s2 --> s4: r1 starts: close --merged
+  s3 --> s5: someone moves t1 back to In Progress
+  s3 --> s6: r1 completes t1
+  s4 --> s7: r1 reads t1 at the source
+  s5 --> s6: r1 completes t1
+  s6 --> s8: r1 reads t2 at the source
+  s7 --> s9: r1 reads t2 at the source
+  s8 --> s10: r1 completes t2
+  s9 --> s11: r1 completes t2
+  s10 --> s12: r1 finishes
+  s11 --> s13: r1 finishes
+  s12 --> s14: r1 starts: close --merged
+  s13 --> s15: r1 starts: close --merged
+  s14 --> s16: r1 reads t1 at the source
+  s15 --> s17: r1 reads t1 at the source
+  s16 --> s18: r1 completes t1
+  s17 --> s19: r1 reads t2 at the source
+  s18 --> s20: r1 reads t2 at the source
+  s19 --> s11: r1 completes t2
+  s20 --> s10: r1 completes t2
+  class s0 orange
+  class s1 purple
+  class s2 orange
+  class s3 purple
+  class s4 purple
+  class s5 purple
+  class s6 purple
+  class s7 purple
+  class s8 purple
+  class s9 purple
+  class s10 purple
+  class s11 purple
+  class s12 purple
+  class s13 purple
+  class s14 purple
+  class s15 purple
+  class s16 purple
+  class s17 purple
+  class s18 purple
+  class s19 purple
+  class s20 purple

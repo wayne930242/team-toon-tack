@@ -1,0 +1,26 @@
+---
+title: "ttt order close --merged"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: sealed
+    lg1: merged
+  }
+  class lg0 orange
+  class lg1 purple
+  s0: sealed: t1 in review in the order, In Progress at the source#59; t2 in review in the order, In Progress at the source
+  s1: merged: t1 in review in the order, In Progress at the source#59; t2 in review in the order, In Progress at the source#59; r1 at lookup t1
+  s2: merged: t1 in review in the order, In Progress at the source#59; t2 in review in the order, In Progress at the source#59; r1 at lookup t2
+  s3: merged: t1 in review in the order, In Progress at the source#59; t2 in review in the order, In Progress at the source#59; r1 at finish
+  s4: merged: t1 in review in the order, In Progress at the source#59; t2 in review in the order, In Progress at the source
+  [*] --> s0
+  s0 --> s1: r1 starts: close --merged
+  s1 --> s2: r1 reads t1 at the source
+  s2 --> s3: r1 reads t2 at the source
+  s3 --> s4: r1 finishes
+  s4 --> s1: r1 starts: close --merged
+  class s0 orange
+  class s1 purple
+  class s2 purple
+  class s3 purple
+  class s4 purple

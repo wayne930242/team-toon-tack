@@ -1,0 +1,74 @@
+---
+title: "One ticket, local status vs source status"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: To do
+    lg1: Working
+    lg2: Review
+    lg3: Completed
+    lg4: Breaks LocalModeSyncReadOnly
+    lg5: Breaks DoneExitMeansRecorded or LocalModeKeepsUnpushed or LocalModeSyncReadOnly or UpdateReachesDoneTarget in some cases
+    lg6: Path to the DoneExitMeansRecorded or LocalModeKeepsUnpushed or LocalModeSyncReadOnly or UpdateReachesDoneTarget bug
+  }
+  class lg0 blue
+  class lg1 orange
+  class lg2 purple
+  class lg3 teal
+  class lg4 breaks
+  class lg5 mayBreak
+  class lg6 bugPath
+  s0: to do here, Todo at the source
+  s1: in progress here, Todo at the source
+  s2: in progress here, In Progress at the source
+  s3: in review here, Todo at the source
+  s4: completed here, Todo at the source
+  s5: in progress here, Todo at the source, ttt done waiting to read back
+  s6: in review here, In Progress at the source
+  s7: completed here, In Progress at the source
+  s8: in review here, Testing at the source
+  s9: in progress here, In Progress at the source, ttt done waiting to read back
+  s10: completed here, Testing at the source
+  [*] --> s0
+  s0 --> s1: ttt claim
+  s1 --> s2: ttt sync --update
+  s1 --> s3: ttt order review
+  s1 --> s4: ttt status --set completed
+  s1 --> s5: ttt done writes the status and the comment
+  s2 --> s6: ttt order review
+  s2 --> s7: ttt status --set completed
+  s2 --> s9: ttt done writes the status and the comment
+  s3 --> s0: ttt sync or ttt sync --update
+  s4 --> s8: ttt sync --update
+  s4 --> s10: ttt sync
+  s5 --> s0: ttt done reads the ticket back
+  s6 --> s2: ttt sync or ttt sync --update
+  s7 --> s8: ttt sync --update
+  s7 --> s10: ttt sync
+  s9 --> s2: ttt done reads the ticket back
+  s10 --> s8: ttt sync or ttt sync --update
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  classDef mayBreak fill:#fff3e6,stroke:#e8730c,stroke-width:2.5px,color:#b85a06
+  class s0 blue
+  class s0 mayBreak
+  class s0 bugPath
+  class s1 orange
+  class s1 bugPath
+  class s2 orange
+  class s2 mayBreak
+  class s3 purple
+  class s3 bugPath
+  class s4 teal
+  class s4 bugPath
+  class s5 orange
+  class s5 bugPath
+  class s6 purple
+  class s7 teal
+  class s8 purple
+  class s8 mayBreak
+  class s8 bugPath
+  class s9 orange
+  class s9 mayBreak
+  class s10 teal
+  class s10 breaks
+  class s10 bugPath

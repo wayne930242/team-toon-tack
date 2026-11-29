@@ -1,0 +1,117 @@
+---
+title: "Linear OAuth app token, ttt processes"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks NoSpuriousAuthFailure or OneMintPerRevocation
+    lg1: Path to the NoSpuriousAuthFailure or OneMintPerRevocation bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: p1 starting: request 1 to send / p2 starting: request 1 to send
+  s1: p1 starting: request 1 to send / p2 fetching a token: request 1 to send
+  s2: p1 token 1: request 1 to send / p2 starting: request 1 to send
+  s3: p1 token 1: request 1 to send / p2 fetching a token: request 1 to send
+  s4: p1 token 1: request 1 sent / p2 starting: request 1 to send
+  s5: p1 starting: request 1 to send / p2 token 2: request 1 to send
+  s6: p1 token 1: request 1 sent / p2 fetching a token: request 1 to send
+  s7: p1 token 1: request 1 answered / p2 starting: request 1 to send
+  s8: p1 starting: request 1 to send / p2 token 2: request 1 sent
+  s9: p1 token 1 (revoked): request 1 to send / p2 token 2: request 1 to send
+  s10: p1 token 1: request 1 answered / p2 fetching a token: request 1 to send
+  s11: p1 starting: request 1 to send / p2 token 2: request 1 answered
+  s12: p1 token 1 (revoked): request 1 to send / p2 token 2: request 1 sent
+  s13: p1 token 1 (revoked): request 1 sent / p2 token 2: request 1 to send
+  s14: p1 token 1 (revoked): request 1 to send / p2 token 2: request 1 answered
+  s15: p1 token 1 (revoked): request 1 answered / p2 token 2: request 1 to send
+  s16: p1 token 1 (revoked): request 1 sent / p2 token 2: request 1 sent
+  s17: p1 token 1 (revoked): request 1 got 401, waits for a new token / p2 token 2: request 1 to send
+  s18: p1 token 1 (revoked): request 1 answered / p2 token 2: request 1 sent
+  s19: p1 token 1 (revoked): request 1 sent / p2 token 2: request 1 answered
+  s20: p1 token 1 (revoked): request 1 got 401, waits for a new token / p2 token 2: request 1 sent
+  s21: p1 token 3: request 1 replays / p2 token 2 (revoked): request 1 to send
+  s22: p1 token 1 (revoked): request 1 answered / p2 token 2: request 1 answered
+  s23: p1 token 1 (revoked): request 1 got 401, waits for a new token / p2 token 2: request 1 answered
+  s24: p1 token 3: request 1 answered / p2 token 2 (revoked): request 1 to send
+  s25: p1 token 3: request 1 replays / p2 token 2 (revoked): request 1 sent
+  s26: p1 token 3: request 1 answered / p2 token 2 (revoked): request 1 sent
+  s27: p1 token 3: request 1 replays / p2 token 2 (revoked): request 1 answered
+  s28: p1 token 3: request 1 replays / p2 token 2 (revoked): request 1 got 401, waits for a new token
+  s29: p1 token 3: request 1 answered / p2 token 2 (revoked): request 1 answered
+  s30: p1 token 3: request 1 answered / p2 token 2 (revoked): request 1 got 401, waits for a new token
+  s31: p1 token 3 (revoked): request 1 replays / p2 token 4: request 1 replays
+  s32: p1 token 3 (revoked): request 1 failed: token rejected after refresh / p2 token 4: request 1 replays
+  s33: p1 token 3 (revoked): request 1 answered / p2 token 4: request 1 replays
+  s34: p1 token 3 (revoked): request 1 replays / p2 token 4: request 1 answered
+  s35: p1 token 3 (revoked): request 1 failed: token rejected after refresh / p2 token 4: request 1 answered
+  s36: p1 token 3 (revoked): request 1 answered / p2 token 4: request 1 answered
+  [*] --> s0
+  s0 --> s1: p2 reads the token cache
+  s0 --> s2: p1 reads the token cache
+  s1 --> s3: p1 reads the token cache
+  s1 --> s5: p2 fetches a token
+  s2 --> s3: p2 reads the token cache
+  s2 --> s4: p1 sends a request
+  s3 --> s6: p1 sends a request
+  s3 --> s9: p2 fetches a token
+  s4 --> s6: p2 reads the token cache
+  s4 --> s7: Linear answers p1
+  s5 --> s8: p2 sends a request
+  s5 --> s9: p1 reads the token cache
+  s6 --> s10: Linear answers p1
+  s6 --> s13: p2 fetches a token
+  s7 --> s10: p2 reads the token cache
+  s8 --> s11: Linear answers p2
+  s8 --> s12: p1 reads the token cache
+  s9 --> s12: p2 sends a request
+  s9 --> s13: p1 sends a request
+  s10 --> s15: p2 fetches a token
+  s11 --> s14: p1 reads the token cache
+  s12 --> s14: Linear answers p2
+  s12 --> s16: p1 sends a request
+  s13 --> s16: p2 sends a request
+  s13 --> s17: Linear answers p1
+  s14 --> s19: p1 sends a request
+  s15 --> s18: p2 sends a request
+  s16 --> s19: Linear answers p2
+  s16 --> s20: Linear answers p1
+  s17 --> s20: p2 sends a request
+  s17 --> s21: p1 gets a new token
+  s18 --> s22: Linear answers p2
+  s19 --> s23: Linear answers p1
+  s20 --> s23: Linear answers p2
+  s20 --> s25: p1 gets a new token
+  s21 --> s24: p1 replays the request
+  s21 --> s25: p2 sends a request
+  s23 --> s27: p1 gets a new token
+  s24 --> s26: p2 sends a request
+  s25 --> s26: p1 replays the request
+  s25 --> s28: Linear answers p2
+  s26 --> s30: Linear answers p2
+  s27 --> s29: p1 replays the request
+  s28 --> s30: p1 replays the request
+  s28 --> s31: p2 gets a new token
+  s30 --> s33: p2 gets a new token
+  s31 --> s32: p1 replays the request
+  s31 --> s34: p2 replays the request
+  s32 --> s35: p2 replays the request
+  s33 --> s36: p2 replays the request
+  s34 --> s35: p1 replays the request
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s3 bugPath
+  class s9 bugPath
+  class s12 bugPath
+  class s16 bugPath
+  class s20 bugPath
+  class s25 bugPath
+  class s28 bugPath
+  class s31 breaks
+  class s31 bugPath
+  class s32 breaks
+  class s32 bugPath
+  class s33 breaks
+  class s34 breaks
+  class s35 breaks
+  class s36 breaks

@@ -1,0 +1,210 @@
+---- MODULE CycleCache ----
+\* cycle.toon as a cache of the source: two ttt processes on one machine that
+\* share it (two agent sessions under one .ttt), a second machine with its own
+\* stale copy, and the sync filter that decides what stays cached
+\* (scripts/utils.ts saveCycleData, claim.ts, sync.ts, lib/status-helpers.ts).
+\*
+\* Each process runs one command once. A command reads cycle.toon when it
+\* starts and writes the whole file when it ends; between the two it talks to
+\* the source, which is where another process can come between.
+EXTENDS Naturals, FiniteSets
+
+CONSTANTS
+  Shape,         \* which processes run: "claim" | "two-claims" | "claim-sync" | "claim-syncone"
+  Mode,          \* "remote" | "local" (status_source)
+  Source,        \* "linear" | "trello"
+  Second,        \* BOOLEAN: a second machine claims t1 from its own stale cache
+  Others,        \* BOOLEAN: someone moves t1 at the source once (to review)
+  Fixes          \* proposed fixes switched on; {} is the code today
+
+T == {"t1", "t2"}
+\* What each process on machine 1 runs: ttt claim t1, ttt claim t2, a full
+\* ttt sync, or ttt sync t1.
+Roles ==
+  CASE Shape = "claim"         -> [p \in {"p1"} |-> "claim1"]
+    [] Shape = "two-claims"    -> [p \in {"p1", "p2"} |-> IF p = "p1" THEN "claim1" ELSE "claim2"]
+    [] Shape = "claim-sync"    -> [p \in {"p1", "p2"} |-> IF p = "p1" THEN "claim1" ELSE "sync"]
+    [] Shape = "claim-syncone" -> [p \in {"p1", "p2"} |-> IF p = "p1" THEN "claim1" ELSE "syncone"]
+P == DOMAIN Roles
+Statuses == {"Todo", "InProgress", "Review", "Done"}
+Locals == {"absent", "pending", "in-progress", "in-review"}
+\* Default filter: status_transitions.todo + in_progress (getSyncStatuses)
+InFilter(r) == r \in {"Todo", "InProgress"}
+
+MapRemote(r) ==
+  CASE r = "Todo" -> "pending"
+    [] r = "InProgress" -> "in-progress"
+    [] r = "Review" -> "in-review"
+    [] r = "Done" -> "absent"
+
+\* resolveLocalStatus for a ticket the filter returned
+Resolve(existing, r) ==
+  LET rl == MapRemote(r) IN
+  IF existing = "absent" THEN rl
+  ELSE IF rl = "in-review" THEN rl
+  ELSE IF rl = "in-progress" /\ existing = "pending" THEN rl
+  ELSE IF existing = "in-review" THEN rl
+  ELSE existing
+
+\* What a full sync stores for one ticket. Today a ticket outside the filter
+\* is dropped with its local fields (sync.ts:568-593, finalTasks = tasks).
+\* C3: an open ticket that holds local work stays, refreshed from the source.
+Pulled(existing, r) ==
+  IF InFilter(r) THEN Resolve(existing, r)
+  ELSE IF "C3" \in Fixes /\ existing \in {"in-progress", "in-review"} /\ r # "Done"
+    THEN MapRemote(r)
+  ELSE "absent"
+
+VARIABLES
+  cache,      \* cycle.toon on machine 1
+  remote,     \* status at the source
+  pc,         \* per process: "idle" | "read" | "checked" | "fetched" | "done"
+  snap,       \* per process: cycle.toon as it read it
+  fetched,    \* per process: the source as sync fetched it
+  chk,        \* per process: the ticket's source status as claim's check read it
+  cache2,     \* machine 2's cycle.toon entry for t1
+  holders,    \* per ticket: agents whose claim of it exited 0
+  lost,       \* a write put back a stale copy of a ticket another command changed
+  droppedWork, \* a sync dropped a ticket in progress or in review here, still open at the source
+  deletedOnFailure, \* a failed lookup removed a ticket from cycle.toon
+  moved       \* the other actor has moved t1
+
+vars == <<cache, remote, pc, snap, fetched, chk, cache2, holders, lost, droppedWork, deletedOnFailure, moved>>
+
+TypeOK ==
+  /\ cache \in [T -> Locals]
+  /\ remote \in [T -> Statuses]
+  /\ pc \in [P -> {"idle", "read", "checked", "fetched", "done"}]
+  /\ holders \in [T -> SUBSET (P \cup {"m2"})]
+  /\ lost \in BOOLEAN /\ droppedWork \in BOOLEAN /\ deletedOnFailure \in BOOLEAN
+
+Init ==
+  /\ cache = [t \in T |-> "pending"]
+  /\ remote = [t \in T |-> "Todo"]
+  /\ pc = [p \in P |-> "idle"]
+  /\ snap = [p \in P |-> [t \in T |-> "pending"]]
+  /\ fetched = [p \in P |-> [t \in T |-> "Todo"]]
+  /\ chk = [p \in P |-> "Todo"]
+  /\ cache2 = "pending"
+  /\ holders = [t \in T |-> {}]
+  /\ lost = FALSE
+  /\ droppedWork = FALSE
+  /\ deletedOnFailure = FALSE
+  /\ moved = FALSE
+
+ClaimTicket(p) == IF Roles[p] = "claim1" THEN "t1" ELSE "t2"
+
+\* Every command starts by loading cycle.toon.
+Start(p) ==
+  /\ pc[p] = "idle"
+  /\ pc' = [pc EXCEPT ![p] = "read"]
+  /\ snap' = [snap EXCEPT ![p] = cache]
+  /\ UNCHANGED <<cache, remote, fetched, chk, cache2, holders, lost, droppedWork, deletedOnFailure, moved>>
+
+\* What this process writes back is built on what it read (today) or, with
+\* C1, on cycle.toon as it is when the write takes a lock and re-reads it.
+Base(p) == IF "C1" \in Fixes THEN cache ELSE snap[p]
+
+\* ttt claim, first request: read the ticket at the source (C2 only; today
+\* claim asks for the workflow states, which says nothing about the ticket).
+ClaimCheck(p) ==
+  LET t == ClaimTicket(p) IN
+  /\ Roles[p] \in {"claim1", "claim2"} /\ pc[p] = "read"
+  /\ pc' = [pc EXCEPT ![p] = "checked"]
+  /\ chk' = [chk EXCEPT ![p] = remote[t]]
+  /\ UNCHANGED <<cache, remote, snap, fetched, cache2, holders, lost, droppedWork, deletedOnFailure, moved>>
+
+\* ttt claim, then: push In Progress (remote mode) and write cycle.toon.
+\* C2: refuse a ticket the check saw In Progress already.
+ClaimWrite(p) ==
+  LET t == ClaimTicket(p)
+      refuse == \/ snap[p][t] # "pending"
+                \/ "C2" \in Fixes /\ Mode = "remote" /\ chk[p] = "InProgress"
+      new == [Base(p) EXCEPT ![t] = "in-progress"]
+      correct == [cache EXCEPT ![t] = "in-progress"]
+  IN /\ Roles[p] \in {"claim1", "claim2"} /\ pc[p] = "checked"
+     /\ pc' = [pc EXCEPT ![p] = "done"]
+     /\ IF refuse
+          THEN UNCHANGED <<cache, remote, holders, lost>>
+          ELSE /\ cache' = new
+               /\ remote' = IF Mode = "remote" THEN [remote EXCEPT ![t] = "InProgress"] ELSE remote
+               /\ holders' = [holders EXCEPT ![t] = @ \cup {p}]
+               /\ lost' = (lost \/ new # correct)
+  /\ UNCHANGED <<snap, fetched, cache2, chk, droppedWork, deletedOnFailure, moved>>
+
+\* ttt sync: fetch the filtered tickets from the source ...
+SyncFetch(p) ==
+  /\ Roles[p] = "sync" /\ pc[p] = "read"
+  /\ pc' = [pc EXCEPT ![p] = "fetched"]
+  /\ fetched' = [fetched EXCEPT ![p] = remote]
+  /\ UNCHANGED <<cache, remote, snap, chk, cache2, holders, lost, droppedWork, deletedOnFailure, moved>>
+
+\* ... and write the whole cycle.toon back.
+SyncWrite(p) ==
+  LET base == Base(p)
+      new == [t \in T |-> Pulled(base[t], fetched[p][t])]
+      correct == [t \in T |-> Pulled(cache[t], fetched[p][t])]
+  IN /\ Roles[p] = "sync" /\ pc[p] = "fetched"
+     /\ pc' = [pc EXCEPT ![p] = "done"]
+     /\ cache' = new
+     /\ lost' = (lost \/ new # correct)
+     /\ droppedWork' = (droppedWork \/ \E t \in T :
+            base[t] \in {"in-progress", "in-review"} /\ new[t] = "absent"
+              /\ fetched[p][t] # "Done")
+  /\ UNCHANGED <<remote, snap, fetched, cache2, chk, holders, deletedOnFailure, moved>>
+
+\* ttt sync t1 whose lookup fails (network, search miss). Trello treats the
+\* miss as "no such card" and writes cycle.toon without it (sync.ts:749-753,
+\* 880-891); Linear exits 1 "not found" and writes nothing. C4: Trello too.
+SyncOneFails(p) ==
+  /\ Roles[p] = "syncone" /\ pc[p] = "read"
+  /\ pc' = [pc EXCEPT ![p] = "done"]
+  /\ IF Source = "trello" /\ "C4" \notin Fixes
+       THEN LET new == [Base(p) EXCEPT !["t1"] = "absent"] IN
+            /\ cache' = new
+            /\ deletedOnFailure' = (cache["t1"] # "absent")
+            /\ lost' = (lost \/ new # [cache EXCEPT !["t1"] = "absent"])
+       ELSE UNCHANGED <<cache, deletedOnFailure, lost>>
+  /\ UNCHANGED <<remote, snap, fetched, cache2, chk, holders, droppedWork, moved>>
+
+\* Machine 2 claims t1 from its cycle.toon, which still shows it to do.
+SecondClaim ==
+  LET refuse == "C2" \in Fixes /\ Mode = "remote" /\ remote["t1"] = "InProgress"
+  IN /\ Second /\ cache2 = "pending"
+     /\ cache2' = IF refuse THEN cache2 ELSE "in-progress"
+     /\ remote' = IF refuse \/ Mode = "local" THEN remote ELSE [remote EXCEPT !["t1"] = "InProgress"]
+     /\ holders' = IF refuse THEN holders ELSE [holders EXCEPT !["t1"] = @ \cup {"m2"}]
+  /\ UNCHANGED <<cache, pc, snap, fetched, chk, lost, droppedWork, deletedOnFailure, moved>>
+
+\* Someone sends t1 to review at the source (e.g. ttt order review elsewhere).
+OthersReview ==
+  /\ Others /\ ~moved /\ remote["t1"] = "InProgress"
+  /\ remote' = [remote EXCEPT !["t1"] = "Review"]
+  /\ moved' = TRUE
+  /\ UNCHANGED <<cache, pc, snap, fetched, chk, cache2, holders, lost, droppedWork, deletedOnFailure>>
+
+AllDone == /\ \A p \in P : pc[p] = "done"
+           /\ UNCHANGED vars
+
+Next ==
+  \/ \E p \in P : Start(p) \/ ClaimCheck(p) \/ ClaimWrite(p) \/ SyncFetch(p) \/ SyncWrite(p) \/ SyncOneFails(p)
+  \/ SecondClaim
+  \/ OthersReview
+  \/ AllDone
+
+Spec == Init /\ [][Next]_vars
+
+\* Agreed. A local status a command wrote stays in cycle.toon until a later
+\* command changes that ticket: no write puts back a stale copy.
+NoLostLocalChange == ~lost
+
+\* Proposed. Two agents never both hold a successful claim of one ticket.
+ExclusiveClaim == \A t \in T : Cardinality(holders[t]) <= 1
+
+\* Proposed. A full sync does not drop a ticket that is in progress or in
+\* review here while it is still open at the source.
+SyncKeepsLocalWork == ~droppedWork
+
+\* Agreed (the Linear path refuses). A lookup that fails removes nothing from cycle.toon.
+LookupFailureKeepsCache == ~deletedOnFailure
+====

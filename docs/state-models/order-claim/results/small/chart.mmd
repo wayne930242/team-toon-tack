@@ -1,0 +1,12 @@
+---
+title: "ttt claim t1 --order while the order is sealed"
+---
+stateDiagram-v2
+  s0: order open, t1 Todo at the source, claim not started
+  s1: order open, t1 Todo at the source, claim checked the order
+  s2: order open, t1 In Progress at the source, claim moved t1 at the source
+  s3: order open with t1, t1 In Progress at the source, claim exited (ok)
+  [*] --> s0
+  s0 --> s1: claim checks the order
+  s1 --> s2: claim moves t1 to In Progress
+  s2 --> s3: claim adds t1 to the order

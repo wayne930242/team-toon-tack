@@ -1,0 +1,70 @@
+---
+title: "Who writes the work order"
+---
+stateDiagram-v2
+  s0: A writes / B has no copy
+  s1: A writes holding w1 / B has no copy
+  s2: A read-only / B has no copy
+  s3: A writes holding w1+w2 / B has no copy
+  s4: A read-only holding w1 / B has no copy
+  s5: A read-only / B writes
+  s6: A read-only holding w1+w2 / B has no copy
+  s7: A read-only holding w1 / B writes holding w1
+  s8: A read-only / B writes holding w1
+  s9: A read-only / B read-only
+  s10: A read-only holding w1+w2 / B writes holding w1+w2
+  s11: A read-only holding w1 / B writes holding w1+w2
+  s12: A read-only holding w1 / B read-only holding w1
+  s13: A read-only / B writes holding w1+w2
+  s14: A read-only / B read-only holding w1
+  s15: A writes / B read-only
+  s16: A read-only holding w1+w2 / B read-only holding w1+w2
+  s17: A read-only holding w1 / B read-only holding w1+w2
+  s18: A writes holding w1 / B read-only holding w1
+  s19: A writes holding w1 / B read-only
+  s20: A read-only / B read-only holding w1+w2
+  s21: A writes holding w1+w2 / B read-only holding w1+w2
+  s22: A writes holding w1+w2 / B read-only holding w1
+  s23: A writes holding w1+w2 / B read-only
+  s24: A read-only holding w1 / B read-only
+  s25: A read-only holding w1+w2 / B read-only holding w1
+  s26: A read-only holding w1+w2 / B read-only
+  [*] --> s0
+  s0 --> s1: A changes the order
+  s0 --> s2: A exports --handoff
+  s1 --> s3: A changes the order
+  s1 --> s4: A exports --handoff
+  s2 --> s5: B imports a block
+  s3 --> s6: A exports --handoff
+  s4 --> s7: B imports a block
+  s5 --> s8: B changes the order
+  s5 --> s9: B exports --handoff
+  s6 --> s10: B imports a block
+  s7 --> s11: B changes the order
+  s7 --> s12: B exports --handoff
+  s8 --> s13: B changes the order
+  s8 --> s14: B exports --handoff
+  s9 --> s15: A imports a block
+  s10 --> s16: B exports --handoff
+  s11 --> s17: B exports --handoff
+  s12 --> s18: A imports a block
+  s13 --> s20: B exports --handoff
+  s14 --> s18: A imports a block
+  s15 --> s19: A changes the order
+  s15 --> s9: A exports --handoff
+  s16 --> s21: A imports a block
+  s17 --> s21: A imports a block
+  s18 --> s22: A changes the order
+  s18 --> s12: A exports --handoff
+  s19 --> s23: A changes the order
+  s19 --> s24: A exports --handoff
+  s20 --> s21: A imports a block
+  s9 --> s5: B imports a block
+  s21 --> s16: A exports --handoff
+  s22 --> s25: A exports --handoff
+  s23 --> s26: A exports --handoff
+  s12 --> s7: B imports a block
+  s24 --> s7: B imports a block
+  s16 --> s10: B imports a block
+  s25 --> s10: B imports a block
+  s26 --> s10: B imports a block

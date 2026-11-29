@@ -1,0 +1,35 @@
+---
+title: "cycle.toon shared by two ttt processes"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks ExclusiveClaim in some cases
+    lg1: Path to the ExclusiveClaim bug
+  }
+  class lg0 mayBreak
+  class lg1 bugPath
+  s0: t1 to do here, Todo at the source / t2 to do here, Todo at the source
+  s1: t1 to do here, In Progress at the source / t2 to do here, Todo at the source
+  s2: t1 to do here, Todo at the source / t2 to do here, Todo at the source / p1 has read cycle.toon
+  s3: t1 to do here, Todo at the source / t2 to do here, Todo at the source / p1 asked the source
+  s4: t1 to do here, In Progress at the source / t2 to do here, Todo at the source / p1 has read cycle.toon
+  s5: t1 to do here, In Progress at the source / t2 to do here, Todo at the source / p1 asked the source
+  s6: t1 in progress here, In Progress at the source / t2 to do here, Todo at the source
+  [*] --> s0
+  s0 --> s1: machine 2 claims t1 from its own cycle.toon
+  s0 --> s2: p1 starts and reads cycle.toon
+  s1 --> s4: p1 starts and reads cycle.toon
+  s2 --> s3: p1 (ttt claim) asks the source
+  s2 --> s4: machine 2 claims t1 from its own cycle.toon
+  s3 --> s5: machine 2 claims t1 from its own cycle.toon
+  s3 --> s6: p1 (ttt claim) writes cycle.toon
+  s4 --> s5: p1 (ttt claim) asks the source
+  s5 --> s1: p1 (ttt claim) writes cycle.toon
+  s5 --> s6: p1 (ttt claim) writes cycle.toon
+  classDef mayBreak fill:#fff3e6,stroke:#e8730c,stroke-width:2.5px,color:#b85a06
+  class s0 bugPath
+  class s2 bugPath
+  class s3 bugPath
+  class s5 bugPath
+  class s6 mayBreak
+  class s6 bugPath

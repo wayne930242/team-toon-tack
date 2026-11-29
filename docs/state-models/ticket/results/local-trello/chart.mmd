@@ -1,0 +1,145 @@
+---
+title: "One ticket, local status vs source status"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: To do
+    lg1: Working
+    lg2: Review
+    lg3: Completed
+    lg4: Breaks LocalModeKeepsUnpushed or SyncFailureExits or UpdateReachesDoneTarget in some cases
+    lg5: Path to the LocalModeKeepsUnpushed or SyncFailureExits or UpdateReachesDoneTarget bug
+  }
+  class lg0 blue
+  class lg1 orange
+  class lg2 purple
+  class lg3 teal
+  class lg4 mayBreak
+  class lg5 bugPath
+  s0: to do here, Todo at the source
+  s1: in progress here, Todo at the source
+  s2: to do here, Done at the source
+  s3: to do here, In Progress at the source
+  s4: to do here, Testing at the source
+  s5: in progress here, In Progress at the source
+  s6: in review here, Todo at the source
+  s7: completed here, Todo at the source
+  s8: in progress here, Todo at the source, ttt done waiting to read back
+  s9: in progress here, Done at the source
+  s10: completed here, Done at the source
+  s11: in progress here, Testing at the source
+  s12: in review here, Testing at the source
+  s13: in review here, In Progress at the source
+  s14: completed here, In Progress at the source
+  s15: in progress here, In Progress at the source, ttt done waiting to read back
+  s16: in review here, Done at the source
+  s17: completed here, Testing at the source
+  s18: in progress here, Done at the source, ttt done waiting to read back
+  s19: in progress here, Testing at the source, ttt done waiting to read back
+  [*] --> s0
+  s0 --> s1: ttt claim
+  s0 --> s0: ttt sync fails
+  s0 --> s2: someone moves it to Done
+  s0 --> s3: someone moves it to InProgress
+  s0 --> s4: someone moves it to Testing
+  s1 --> s5: ttt sync --update or someone moves it to InProgress
+  s1 --> s6: ttt order review
+  s1 --> s7: ttt status --set completed
+  s1 --> s8: ttt done writes the status and the comment
+  s1 --> s9: someone moves it to Done
+  s1 --> s11: someone moves it to Testing
+  s2 --> s9: ttt claim
+  s2 --> s10: ttt sync or ttt sync --update
+  s3 --> s5: ttt claim or ttt sync or ttt sync --update
+  s4 --> s11: ttt claim
+  s4 --> s12: ttt sync or ttt sync --update
+  s5 --> s13: ttt order review
+  s5 --> s14: ttt status --set completed
+  s5 --> s15: ttt done writes the status and the comment
+  s5 --> s9: someone moves it to Done
+  s5 --> s11: someone moves it to Testing
+  s5 --> s1: someone moves it to Todo
+  s6 --> s0: ttt sync or ttt sync --update
+  s6 --> s16: someone moves it to Done
+  s6 --> s13: someone moves it to InProgress
+  s6 --> s12: someone moves it to Testing
+  s7 --> s10: ttt sync --update or someone moves it to Done
+  s7 --> s7: ttt sync --update, the push is refused
+  s7 --> s14: someone moves it to InProgress
+  s7 --> s17: someone moves it to Testing
+  s8 --> s7: ttt done reads the ticket back
+  s8 --> s18: someone moves it to Done
+  s8 --> s15: someone moves it to InProgress
+  s8 --> s19: someone moves it to Testing
+  s9 --> s16: ttt order review
+  s9 --> s10: ttt status --set completed or ttt sync or ttt sync --update, the push is refused or ttt sync --update
+  s9 --> s5: ttt sync --update
+  s9 --> s18: ttt done writes the status and the comment
+  s11 --> s5: ttt sync --update
+  s11 --> s12: ttt order review or ttt sync or ttt sync --update, the push is refused or ttt sync --update
+  s11 --> s17: ttt status --set completed
+  s11 --> s19: ttt done writes the status and the comment
+  s10 --> s14: someone moves it to InProgress
+  s10 --> s17: someone moves it to Testing
+  s10 --> s7: someone moves it to Todo
+  s13 --> s5: ttt sync or ttt sync --update
+  s13 --> s16: someone moves it to Done
+  s13 --> s12: someone moves it to Testing
+  s13 --> s6: someone moves it to Todo
+  s14 --> s10: ttt sync --update or someone moves it to Done
+  s14 --> s17: someone moves it to Testing
+  s14 --> s7: someone moves it to Todo
+  s15 --> s14: ttt done reads the ticket back
+  s15 --> s18: someone moves it to Done
+  s15 --> s19: someone moves it to Testing
+  s15 --> s8: someone moves it to Todo
+  s16 --> s10: ttt sync or ttt sync --update
+  s17 --> s10: ttt sync --update
+  s17 --> s12: ttt sync or ttt sync --update, the push is refused or ttt sync --update
+  s18 --> s10: ttt done reads the ticket back
+  s19 --> s17: ttt done reads the ticket back
+  classDef mayBreak fill:#fff3e6,stroke:#e8730c,stroke-width:2.5px,color:#b85a06
+  class s0 blue
+  class s0 mayBreak
+  class s0 bugPath
+  class s1 orange
+  class s1 mayBreak
+  class s1 bugPath
+  class s2 blue
+  class s2 mayBreak
+  class s3 blue
+  class s3 mayBreak
+  class s4 blue
+  class s4 mayBreak
+  class s5 orange
+  class s5 mayBreak
+  class s6 purple
+  class s6 mayBreak
+  class s6 bugPath
+  class s7 teal
+  class s7 mayBreak
+  class s7 bugPath
+  class s8 orange
+  class s8 mayBreak
+  class s9 orange
+  class s9 mayBreak
+  class s10 teal
+  class s10 mayBreak
+  class s11 orange
+  class s11 mayBreak
+  class s12 purple
+  class s12 mayBreak
+  class s13 purple
+  class s13 mayBreak
+  class s14 teal
+  class s14 mayBreak
+  class s15 orange
+  class s15 mayBreak
+  class s16 purple
+  class s16 mayBreak
+  class s17 teal
+  class s17 mayBreak
+  class s18 orange
+  class s18 mayBreak
+  class s19 orange
+  class s19 mayBreak

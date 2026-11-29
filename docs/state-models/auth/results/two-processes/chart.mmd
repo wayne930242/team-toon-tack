@@ -1,0 +1,138 @@
+---
+title: "Linear OAuth app token, ttt processes"
+---
+stateDiagram-v2
+  s0: p1 starting: request 1 to send / p2 starting: request 1 to send
+  s1: p1 starting: request 1 to send / p2 token 1 (revoked): request 1 to send
+  s2: p1 token 1 (revoked): request 1 to send / p2 starting: request 1 to send
+  s3: p1 starting: request 1 to send / p2 token 1 (revoked): request 1 sent
+  s4: p1 token 1 (revoked): request 1 sent / p2 starting: request 1 to send
+  s5: p1 token 1 (revoked): request 1 to send / p2 token 1 (revoked): request 1 to send
+  s6: p1 starting: request 1 to send / p2 token 1 (revoked): request 1 got 401, waits for a new token
+  s7: p1 token 1 (revoked): request 1 got 401, waits for a new token / p2 starting: request 1 to send
+  s8: p1 token 1 (revoked): request 1 to send / p2 token 1 (revoked): request 1 sent
+  s9: p1 token 1 (revoked): request 1 sent / p2 token 1 (revoked): request 1 to send
+  s10: p1 starting: request 1 to send / p2 token 2: request 1 replays
+  s11: p1 token 2: request 1 replays / p2 starting: request 1 to send
+  s12: p1 token 1 (revoked): request 1 sent / p2 token 1 (revoked): request 1 sent
+  s13: p1 token 1 (revoked): request 1 to send / p2 token 1 (revoked): request 1 got 401, waits for a new token
+  s14: p1 token 1 (revoked): request 1 got 401, waits for a new token / p2 token 1 (revoked): request 1 to send
+  s15: p1 starting: request 1 to send / p2 token 2: request 1 answered
+  s16: p1 token 1 (revoked): request 1 to send / p2 token 2: request 1 replays
+  s17: p1 token 2: request 1 answered / p2 starting: request 1 to send
+  s18: p1 token 2: request 1 replays / p2 token 1 (revoked): request 1 to send
+  s19: p1 token 2: request 1 to send / p2 token 2: request 1 replays
+  s20: p1 token 2: request 1 replays / p2 token 2: request 1 to send
+  s21: p1 token 1 (revoked): request 1 sent / p2 token 1 (revoked): request 1 got 401, waits for a new token
+  s22: p1 token 1 (revoked): request 1 got 401, waits for a new token / p2 token 1 (revoked): request 1 sent
+  s23: p1 token 1 (revoked): request 1 to send / p2 token 2: request 1 answered
+  s24: p1 token 1 (revoked): request 1 sent / p2 token 2: request 1 replays
+  s25: p1 token 2: request 1 answered / p2 token 1 (revoked): request 1 to send
+  s26: p1 token 2: request 1 replays / p2 token 1 (revoked): request 1 sent
+  s27: p1 token 2: request 1 to send / p2 token 2: request 1 answered
+  s28: p1 token 2: request 1 answered / p2 token 2: request 1 to send
+  s29: p1 token 2: request 1 replays / p2 token 2: request 1 sent
+  s30: p1 token 2: request 1 sent / p2 token 2: request 1 replays
+  s31: p1 token 1 (revoked): request 1 got 401, waits for a new token / p2 token 1 (revoked): request 1 got 401, waits for a new token
+  s32: p1 token 1 (revoked): request 1 sent / p2 token 2: request 1 answered
+  s33: p1 token 1 (revoked): request 1 got 401, waits for a new token / p2 token 2: request 1 replays
+  s34: p1 token 2: request 1 answered / p2 token 1 (revoked): request 1 sent
+  s35: p1 token 2: request 1 replays / p2 token 1 (revoked): request 1 got 401, waits for a new token
+  s36: p1 token 2: request 1 answered / p2 token 2: request 1 replays
+  s37: p1 token 2: request 1 answered / p2 token 2: request 1 sent
+  s38: p1 token 2: request 1 replays / p2 token 2: request 1 answered
+  s39: p1 token 2: request 1 sent / p2 token 2: request 1 answered
+  s40: p1 token 2: request 1 replays / p2 token 3: request 1 replays
+  s41: p1 token 3: request 1 replays / p2 token 2: request 1 replays
+  s42: p1 token 1 (revoked): request 1 got 401, waits for a new token / p2 token 2: request 1 answered
+  s43: p1 token 2: request 1 answered / p2 token 1 (revoked): request 1 got 401, waits for a new token
+  s44: p1 token 2: request 1 answered / p2 token 2: request 1 answered
+  s45: p1 token 2: request 1 answered / p2 token 3: request 1 replays
+  s46: p1 token 2: request 1 replays / p2 token 3: request 1 answered
+  s47: p1 token 3: request 1 answered / p2 token 2: request 1 replays
+  s48: p1 token 3: request 1 replays / p2 token 2: request 1 answered
+  s49: p1 token 2: request 1 answered / p2 token 3: request 1 answered
+  s50: p1 token 3: request 1 answered / p2 token 2: request 1 answered
+  [*] --> s0
+  s0 --> s1: p2 reads the token cache
+  s0 --> s2: p1 reads the token cache
+  s1 --> s3: p2 sends a request
+  s1 --> s5: p1 reads the token cache
+  s2 --> s4: p1 sends a request
+  s2 --> s5: p2 reads the token cache
+  s3 --> s6: Linear answers p2
+  s3 --> s8: p1 reads the token cache
+  s4 --> s7: Linear answers p1
+  s4 --> s9: p2 reads the token cache
+  s5 --> s8: p2 sends a request
+  s5 --> s9: p1 sends a request
+  s6 --> s10: p2 gets a new token
+  s6 --> s13: p1 reads the token cache
+  s7 --> s11: p1 gets a new token
+  s7 --> s14: p2 reads the token cache
+  s8 --> s12: p1 sends a request
+  s8 --> s13: Linear answers p2
+  s9 --> s12: p2 sends a request
+  s9 --> s14: Linear answers p1
+  s10 --> s15: p2 replays the request
+  s10 --> s16: p1 reads the token cache
+  s10 --> s19: p1 reads the token cache
+  s11 --> s17: p1 replays the request
+  s11 --> s18: p2 reads the token cache
+  s11 --> s20: p2 reads the token cache
+  s12 --> s21: Linear answers p2
+  s12 --> s22: Linear answers p1
+  s13 --> s16: p2 gets a new token
+  s13 --> s21: p1 sends a request
+  s14 --> s18: p1 gets a new token
+  s14 --> s22: p2 sends a request
+  s15 --> s23: p1 reads the token cache
+  s15 --> s27: p1 reads the token cache
+  s16 --> s23: p2 replays the request
+  s16 --> s24: p1 sends a request
+  s17 --> s25: p2 reads the token cache
+  s17 --> s28: p2 reads the token cache
+  s18 --> s25: p1 replays the request
+  s18 --> s26: p2 sends a request
+  s19 --> s27: p2 replays the request
+  s19 --> s30: p1 sends a request
+  s20 --> s28: p1 replays the request
+  s20 --> s29: p2 sends a request
+  s21 --> s24: p2 gets a new token
+  s21 --> s31: Linear answers p1
+  s22 --> s26: p1 gets a new token
+  s22 --> s31: Linear answers p2
+  s23 --> s32: p1 sends a request
+  s24 --> s32: p2 replays the request
+  s24 --> s33: Linear answers p1
+  s25 --> s34: p2 sends a request
+  s26 --> s34: p1 replays the request
+  s26 --> s35: Linear answers p2
+  s27 --> s39: p1 sends a request
+  s28 --> s37: p2 sends a request
+  s29 --> s37: p1 replays the request
+  s29 --> s38: Linear answers p2
+  s30 --> s36: Linear answers p1
+  s30 --> s39: p2 replays the request
+  s31 --> s33: p2 gets a new token
+  s31 --> s35: p1 gets a new token
+  s32 --> s42: Linear answers p1
+  s33 --> s41: p1 gets a new token
+  s33 --> s42: p2 replays the request
+  s34 --> s43: Linear answers p2
+  s35 --> s40: p2 gets a new token
+  s35 --> s43: p1 replays the request
+  s36 --> s44: p2 replays the request
+  s37 --> s44: Linear answers p2
+  s38 --> s44: p1 replays the request
+  s39 --> s44: Linear answers p1
+  s40 --> s45: p1 replays the request
+  s40 --> s46: p2 replays the request
+  s41 --> s47: p1 replays the request
+  s41 --> s48: p2 replays the request
+  s42 --> s48: p1 gets a new token
+  s43 --> s45: p2 gets a new token
+  s45 --> s49: p2 replays the request
+  s46 --> s49: p1 replays the request
+  s47 --> s50: p2 replays the request
+  s48 --> s50: p1 replays the request

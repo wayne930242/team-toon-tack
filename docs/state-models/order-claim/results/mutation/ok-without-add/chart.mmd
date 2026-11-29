@@ -1,0 +1,38 @@
+---
+title: "ttt claim t1 --order while the order is sealed"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks ClaimedIntoOrder
+    lg1: Path to the ClaimedIntoOrder bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: order open, t1 Todo at the source, claim not started
+  s1: order open, t1 Todo at the source, claim checked the order
+  s2: order sealed, t1 Todo at the source, claim not started
+  s3: order sealed, t1 Todo at the source, claim checked the order
+  s4: order sealed, t1 Todo at the source, claim exited (refused)
+  s5: order open, t1 In Progress at the source, claim moved t1 at the source
+  s6: order sealed, t1 In Progress at the source, claim moved t1 at the source
+  s7: order open with t1, t1 In Progress at the source, claim exited (ok)
+  s8: order sealed, t1 In Progress at the source, claim exited (ok)
+  s9: order sealed with t1, t1 In Progress at the source, claim exited (ok)
+  [*] --> s0
+  s0 --> s1: claim checks the order
+  s0 --> s2: another session seals the order
+  s1 --> s3: another session seals the order
+  s1 --> s5: claim moves t1 to In Progress
+  s2 --> s4: claim checks the order
+  s3 --> s6: claim moves t1 to In Progress
+  s5 --> s6: another session seals the order
+  s5 --> s7: claim adds t1 to the order
+  s6 --> s8: claim adds t1 to the order
+  s7 --> s9: another session seals the order
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s5 bugPath
+  class s6 bugPath
+  class s8 breaks
+  class s8 bugPath

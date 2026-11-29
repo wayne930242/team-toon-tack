@@ -1,0 +1,12 @@
+---
+title: "cycle.toon shared by two ttt processes"
+---
+stateDiagram-v2
+  s0: t1 to do here, Todo at the source / t2 to do here, Todo at the source
+  s1: t1 to do here, Todo at the source / t2 to do here, Todo at the source / p1 has read cycle.toon
+  s2: t1 to do here, Todo at the source / t2 to do here, Todo at the source / p1 asked the source
+  s3: t1 in progress here, In Progress at the source / t2 to do here, Todo at the source
+  [*] --> s0
+  s0 --> s1: p1 starts and reads cycle.toon
+  s1 --> s2: p1 (ttt claim) asks the source
+  s2 --> s3: p1 (ttt claim) writes cycle.toon

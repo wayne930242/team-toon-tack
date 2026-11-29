@@ -1,0 +1,30 @@
+---
+title: "One ticket, local status vs source status"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: To do
+    lg1: Working
+    lg2: Review
+    lg3: Completed
+  }
+  class lg0 blue
+  class lg1 orange
+  class lg2 purple
+  class lg3 teal
+  s0: to do here, Todo at the source
+  s1: in progress here, In Progress at the source
+  s2: completed here, Done at the source
+  s3: in review here, Testing at the source
+  s4: in progress here, Done at the source, ttt done waiting to read back
+  [*] --> s0
+  s0 --> s1: ttt claim
+  s1 --> s2: ttt status --set completed
+  s1 --> s3: ttt order review
+  s1 --> s4: ttt done writes the status and the comment
+  s4 --> s2: ttt done reads the ticket back
+  class s0 blue
+  class s1 orange
+  class s2 teal
+  class s3 purple
+  class s4 orange

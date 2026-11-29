@@ -1,0 +1,65 @@
+---
+title: "cycle.toon shared by two ttt processes"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks NoLostLocalChange
+    lg1: Path to the NoLostLocalChange bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: t1 to do here, Todo at the source / t2 to do here, Todo at the source
+  s1: t1 to do here, Todo at the source / t2 to do here, Todo at the source / p2 has read cycle.toon
+  s2: t1 to do here, Todo at the source / t2 to do here, Todo at the source / p1 has read cycle.toon
+  s3: t1 to do here, Todo at the source / t2 to do here, Todo at the source / p1 asked the source
+  s4: t1 to do here, Todo at the source / t2 to do here, Todo at the source / p2 asked the source
+  s5: t1 to do here, Todo at the source / t2 to do here, Todo at the source / p1 has read cycle.toon, p2 has read cycle.toon
+  s6: t1 to do here, Todo at the source / t2 to do here, Todo at the source / p1 asked the source, p2 has read cycle.toon
+  s7: t1 in progress here, In Progress at the source / t2 to do here, Todo at the source
+  s8: t1 to do here, Todo at the source / t2 in progress here, In Progress at the source
+  s9: t1 to do here, Todo at the source / t2 to do here, Todo at the source / p1 has read cycle.toon, p2 asked the source
+  s10: t1 to do here, Todo at the source / t2 in progress here, In Progress at the source / p1 has read cycle.toon
+  s11: t1 in progress here, In Progress at the source / t2 to do here, Todo at the source / p2 has read cycle.toon
+  s12: t1 to do here, Todo at the source / t2 to do here, Todo at the source / p1 asked the source, p2 asked the source
+  s13: t1 to do here, Todo at the source / t2 in progress here, In Progress at the source / p1 asked the source
+  s14: t1 in progress here, In Progress at the source / t2 to do here, Todo at the source / p2 asked the source
+  s15: t1 in progress here, In Progress at the source / t2 in progress here, In Progress at the source
+  s16: t1 in progress here, In Progress at the source / t2 to do here, In Progress at the source
+  s17: t1 to do here, In Progress at the source / t2 in progress here, In Progress at the source
+  [*] --> s0
+  s0 --> s1: p2 starts and reads cycle.toon
+  s0 --> s2: p1 starts and reads cycle.toon
+  s1 --> s4: p2 (ttt claim) asks the source
+  s1 --> s5: p1 starts and reads cycle.toon
+  s2 --> s3: p1 (ttt claim) asks the source
+  s2 --> s5: p2 starts and reads cycle.toon
+  s3 --> s6: p2 starts and reads cycle.toon
+  s3 --> s7: p1 (ttt claim) writes cycle.toon
+  s4 --> s8: p2 (ttt claim) writes cycle.toon
+  s4 --> s9: p1 starts and reads cycle.toon
+  s5 --> s6: p1 (ttt claim) asks the source
+  s5 --> s9: p2 (ttt claim) asks the source
+  s6 --> s12: p2 (ttt claim) asks the source
+  s6 --> s11: p1 (ttt claim) writes cycle.toon
+  s7 --> s11: p2 starts and reads cycle.toon
+  s8 --> s10: p1 starts and reads cycle.toon
+  s9 --> s12: p1 (ttt claim) asks the source
+  s9 --> s10: p2 (ttt claim) writes cycle.toon
+  s10 --> s13: p1 (ttt claim) asks the source
+  s11 --> s14: p2 (ttt claim) asks the source
+  s12 --> s13: p2 (ttt claim) writes cycle.toon
+  s12 --> s14: p1 (ttt claim) writes cycle.toon
+  s13 --> s15: p1 (ttt claim) writes cycle.toon
+  s14 --> s15: p2 (ttt claim) writes cycle.toon
+  s13 --> s16: p1 (ttt claim) writes cycle.toon
+  s14 --> s17: p2 (ttt claim) writes cycle.toon
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s4 bugPath
+  class s9 bugPath
+  class s12 bugPath
+  class s14 bugPath
+  class s16 breaks
+  class s17 breaks
+  class s17 bugPath

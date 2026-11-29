@@ -1,0 +1,241 @@
+---
+title: "Work order seal and close"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: open
+    lg1: sealed
+    lg2: merged
+    lg3: closed
+    lg4: Breaks MergeMatchesTickets or ReviewFreshAfterSeal or SealMatchesBatch or SealMatchesHeads
+    lg5: Breaks MergeMatchesTickets in some cases
+    lg6: Path to the MergeMatchesTickets or ReviewFreshAfterSeal or SealMatchesBatch or SealMatchesHeads bug
+  }
+  class lg0 blue
+  class lg1 orange
+  class lg2 purple
+  class lg3 teal
+  class lg4 breaks
+  class lg5 mayBreak
+  class lg6 bugPath
+  s0: open: t1 not in it
+  s1: open: t1 in progress
+  s2: open: t1 dropped
+  s3: open: t1 in progress @h0
+  s4: open: t1 in review
+  s5: open: t1 returned
+  s6: open: t1 in progress @h0 (reviewed)
+  s7: open: t1 dropped @h0
+  s8: open: t1 in review @h0
+  s9: open: t1 returned @h0
+  s10: sealed gated on t1 none: t1 in review
+  s11: open: t1 dropped @h0 (reviewed)
+  s12: open: t1 in review @h0 (reviewed)
+  s13: open: t1 returned @h0 (reviewed)
+  s14: merged: t1 in review
+  s15: sealed gated on t1 none: t1 dropped
+  s16: sealed gated on t1 h0: t1 in review @h0
+  s17: sealed gated on t1 none: t1 in review @h0
+  s18: sealed gated on t1 none: t1 returned
+  s19: sealed gated on t1 h0: t1 in review @h0 (reviewed)
+  s20: sealed gated on t1 none: t1 in review @h0 (reviewed)
+  s21: merged: t1 done
+  s22: merged: t1 dropped
+  s23: merged: t1 in review @h0
+  s24: merged: t1 returned
+  s25: sealed gated on t1 h0: t1 dropped @h0
+  s26: sealed gated on t1 none: t1 dropped @h0
+  s27: sealed gated on t1 h0: t1 returned @h0
+  s28: sealed gated on t1 none: t1 returned @h0
+  s29: merged: t1 in review @h0 (reviewed)
+  s30: sealed gated on t1 h0: t1 dropped @h0 (reviewed)
+  s31: sealed gated on t1 none: t1 dropped @h0 (reviewed)
+  s32: sealed gated on t1 h0: t1 returned @h0 (reviewed)
+  s33: sealed gated on t1 none: t1 returned @h0 (reviewed)
+  s34: closed: t1 done
+  s35: closed: t1 dropped
+  s36: closed: t1 returned
+  s37: merged: t1 done @h0
+  s38: merged: t1 dropped @h0
+  s39: merged: t1 returned @h0
+  s40: merged: t1 done @h0 (reviewed)
+  s41: merged: t1 dropped @h0 (reviewed)
+  s42: merged: t1 returned @h0 (reviewed)
+  s43: closed: t1 done @h0
+  s44: closed: t1 dropped @h0
+  s45: closed: t1 returned @h0
+  s46: closed: t1 done @h0 (reviewed)
+  s47: closed: t1 dropped @h0 (reviewed)
+  s48: closed: t1 returned @h0 (reviewed)
+  [*] --> s0
+  s0 --> s1: ttt claim t1 --order
+  s1 --> s2: ttt order drop t1
+  s1 --> s3: ttt order set t1 --head
+  s1 --> s4: ttt order review t1
+  s1 --> s5: ttt order return t1
+  s2 --> s1: ttt claim t1 --order
+  s3 --> s6: ttt order set t1 --review
+  s3 --> s7: ttt order drop t1
+  s3 --> s8: ttt order review t1
+  s3 --> s9: ttt order return t1
+  s4 --> s1: ttt order rework t1
+  s4 --> s2: ttt order drop t1
+  s4 --> s5: ttt order return t1
+  s4 --> s8: ttt order set t1 --head
+  s4 --> s10: ttt order seal
+  s5 --> s1: ttt claim t1 --order
+  s6 --> s11: ttt order drop t1
+  s6 --> s12: ttt order review t1
+  s6 --> s13: ttt order return t1
+  s7 --> s3: ttt claim t1 --order
+  s8 --> s3: ttt order rework t1
+  s8 --> s7: ttt order drop t1
+  s8 --> s9: ttt order return t1
+  s8 --> s12: ttt order set t1 --review
+  s8 --> s16: ttt order seal
+  s9 --> s3: ttt claim t1 --order
+  s10 --> s1: ttt order rework t1
+  s10 --> s14: the train merges#59; ttt order close --merged
+  s10 --> s15: ttt order drop t1
+  s10 --> s17: ttt order set t1 --head
+  s10 --> s18: ttt order return t1
+  s11 --> s6: ttt claim t1 --order
+  s12 --> s6: ttt order rework t1
+  s12 --> s11: ttt order drop t1
+  s12 --> s13: ttt order return t1
+  s12 --> s19: ttt order seal
+  s13 --> s6: ttt claim t1 --order
+  s14 --> s21: close completes t1
+  s14 --> s22: ttt order drop t1
+  s14 --> s23: ttt order set t1 --head
+  s14 --> s24: ttt order return t1
+  s15 --> s22: the train merges#59; ttt order close --merged
+  s16 --> s3: ttt order rework t1
+  s16 --> s19: ttt order set t1 --review
+  s16 --> s23: the train merges#59; ttt order close --merged
+  s16 --> s25: ttt order drop t1
+  s16 --> s27: ttt order return t1
+  s17 --> s3: ttt order rework t1
+  s17 --> s16: ttt order seal
+  s17 --> s20: ttt order set t1 --review
+  s17 --> s23: the train merges#59; ttt order close --merged
+  s17 --> s26: ttt order drop t1
+  s17 --> s28: ttt order return t1
+  s18 --> s24: the train merges#59; ttt order close --merged
+  s19 --> s6: ttt order rework t1
+  s19 --> s29: the train merges#59; ttt order close --merged
+  s19 --> s30: ttt order drop t1
+  s19 --> s32: ttt order return t1
+  s20 --> s6: ttt order rework t1
+  s20 --> s19: ttt order seal
+  s20 --> s29: the train merges#59; ttt order close --merged
+  s20 --> s31: ttt order drop t1
+  s20 --> s33: ttt order return t1
+  s21 --> s34: the order closes
+  s22 --> s35: the order closes
+  s23 --> s29: ttt order set t1 --review
+  s23 --> s37: close completes t1
+  s23 --> s38: ttt order drop t1
+  s23 --> s39: ttt order return t1
+  s24 --> s36: the order closes
+  s25 --> s38: the train merges#59; ttt order close --merged
+  s26 --> s38: the train merges#59; ttt order close --merged
+  s27 --> s39: the train merges#59; ttt order close --merged
+  s28 --> s39: the train merges#59; ttt order close --merged
+  s29 --> s40: close completes t1
+  s29 --> s41: ttt order drop t1
+  s29 --> s42: ttt order return t1
+  s30 --> s41: the train merges#59; ttt order close --merged
+  s31 --> s41: the train merges#59; ttt order close --merged
+  s32 --> s42: the train merges#59; ttt order close --merged
+  s33 --> s42: the train merges#59; ttt order close --merged
+  s37 --> s43: the order closes
+  s38 --> s44: the order closes
+  s39 --> s45: the order closes
+  s40 --> s46: the order closes
+  s41 --> s47: the order closes
+  s42 --> s48: the order closes
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  classDef mayBreak fill:#fff3e6,stroke:#e8730c,stroke-width:2.5px,color:#b85a06
+  class s0 blue
+  class s0 bugPath
+  class s1 blue
+  class s1 bugPath
+  class s2 blue
+  class s3 blue
+  class s4 blue
+  class s4 bugPath
+  class s5 blue
+  class s6 blue
+  class s7 blue
+  class s8 blue
+  class s8 bugPath
+  class s9 blue
+  class s10 orange
+  class s10 bugPath
+  class s11 blue
+  class s12 blue
+  class s13 blue
+  class s14 purple
+  class s15 orange
+  class s15 breaks
+  class s15 bugPath
+  class s16 orange
+  class s16 breaks
+  class s16 bugPath
+  class s17 orange
+  class s17 breaks
+  class s17 bugPath
+  class s18 orange
+  class s18 breaks
+  class s19 orange
+  class s20 orange
+  class s20 breaks
+  class s21 purple
+  class s22 purple
+  class s22 breaks
+  class s22 bugPath
+  class s23 purple
+  class s23 breaks
+  class s24 purple
+  class s25 orange
+  class s25 breaks
+  class s26 orange
+  class s26 breaks
+  class s27 orange
+  class s27 breaks
+  class s28 orange
+  class s28 breaks
+  class s29 purple
+  class s30 orange
+  class s30 breaks
+  class s31 orange
+  class s31 breaks
+  class s32 orange
+  class s32 breaks
+  class s33 orange
+  class s33 breaks
+  class s34 teal
+  class s35 teal
+  class s35 breaks
+  class s36 teal
+  class s37 purple
+  class s37 breaks
+  class s38 purple
+  class s38 breaks
+  class s39 purple
+  class s40 purple
+  class s40 mayBreak
+  class s41 purple
+  class s41 breaks
+  class s42 purple
+  class s43 teal
+  class s43 breaks
+  class s44 teal
+  class s44 breaks
+  class s45 teal
+  class s46 teal
+  class s46 mayBreak
+  class s47 teal
+  class s47 breaks
+  class s48 teal

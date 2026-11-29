@@ -1,0 +1,31 @@
+---
+title: "Who writes the work order"
+---
+stateDiagram-v2
+  s0: A writes / B has no copy
+  s1: A writes holding w1 / B has no copy
+  s2: A read-only / B has no copy
+  s3: A read-only holding w1 / B has no copy
+  s4: A read-only / B writes
+  s5: A read-only holding w1 / B writes holding w1
+  s6: A read-only / B writes holding w1
+  s7: A read-only / B read-only
+  s8: A read-only holding w1 / B read-only holding w1
+  s9: A read-only / B read-only holding w1
+  s10: A writes / B read-only
+  s11: A writes holding w1 / B read-only holding w1
+  s12: A writes holding w1 / B read-only
+  [*] --> s0
+  s0 --> s1: A changes the order
+  s0 --> s2: A exports --handoff
+  s1 --> s3: A exports --handoff
+  s2 --> s4: B imports a block
+  s3 --> s5: B imports a block
+  s4 --> s6: B changes the order
+  s4 --> s7: B exports --handoff
+  s5 --> s8: B exports --handoff
+  s6 --> s9: B exports --handoff
+  s7 --> s10: A imports a block
+  s8 --> s11: A imports a block
+  s9 --> s11: A imports a block
+  s10 --> s12: A changes the order

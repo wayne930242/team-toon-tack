@@ -1,0 +1,65 @@
+---
+title: "Linear OAuth app token, ttt processes"
+---
+stateDiagram-v2
+  s0: p1 starting: request 1 to send, request 2 to send
+  s1: p1 token 1 (revoked): request 1 to send, request 2 to send
+  s2: p1 token 1 (revoked): request 1 to send, request 2 sent
+  s3: p1 token 1 (revoked): request 1 sent, request 2 to send
+  s4: p1 token 1 (revoked): request 1 sent, request 2 sent
+  s5: p1 token 1 (revoked): request 1 to send, request 2 got 401, waits for a new token
+  s6: p1 token 1 (revoked): request 1 got 401, waits for a new token, request 2 to send
+  s7: p1 token 2: request 1 to send, request 2 replays
+  s8: p1 token 2: request 1 replays, request 2 to send
+  s9: p1 token 1 (revoked): request 1 sent, request 2 got 401, waits for a new token
+  s10: p1 token 1 (revoked): request 1 got 401, waits for a new token, request 2 sent
+  s11: p1 token 2: request 1 to send, request 2 answered
+  s12: p1 token 2: request 1 answered, request 2 to send
+  s13: p1 token 2: request 1 replays, request 2 sent
+  s14: p1 token 2: request 1 sent, request 2 replays
+  s15: p1 token 1 (revoked): request 1 got 401, waits for a new token, request 2 got 401, waits for a new token
+  s16: p1 token 2: request 1 answered, request 2 replays
+  s17: p1 token 2: request 1 answered, request 2 sent
+  s18: p1 token 2: request 1 replays, request 2 answered
+  s19: p1 token 2: request 1 replays, request 2 replays
+  s20: p1 token 2: request 1 sent, request 2 answered
+  s21: p1 token 2: request 1 answered, request 2 answered
+  [*] --> s0
+  s0 --> s1: p1 reads the token cache
+  s1 --> s2: p1 sends a request
+  s1 --> s3: p1 sends a request
+  s2 --> s4: p1 sends a request
+  s2 --> s5: Linear answers p1
+  s3 --> s4: p1 sends a request
+  s3 --> s6: Linear answers p1
+  s4 --> s9: Linear answers p1
+  s4 --> s10: Linear answers p1
+  s5 --> s7: p1 gets a new token
+  s5 --> s9: p1 sends a request
+  s6 --> s8: p1 gets a new token
+  s6 --> s10: p1 sends a request
+  s7 --> s11: p1 replays the request
+  s7 --> s14: p1 sends a request
+  s8 --> s12: p1 replays the request
+  s8 --> s13: p1 sends a request
+  s9 --> s14: p1 gets a new token
+  s9 --> s15: Linear answers p1
+  s10 --> s13: p1 gets a new token
+  s10 --> s15: Linear answers p1
+  s11 --> s20: p1 sends a request
+  s12 --> s17: p1 sends a request
+  s13 --> s17: p1 replays the request
+  s13 --> s19: Linear answers p1
+  s13 --> s18: Linear answers p1
+  s14 --> s19: Linear answers p1
+  s14 --> s20: p1 replays the request
+  s14 --> s16: Linear answers p1
+  s15 --> s19: p1 gets a new token
+  s16 --> s21: p1 replays the request
+  s17 --> s16: Linear answers p1
+  s17 --> s21: Linear answers p1
+  s18 --> s21: p1 replays the request
+  s19 --> s16: p1 replays the request
+  s19 --> s18: p1 replays the request
+  s20 --> s18: Linear answers p1
+  s20 --> s21: Linear answers p1

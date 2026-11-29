@@ -1,0 +1,36 @@
+---
+title: "Work order seal and close"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: open
+    lg1: sealed
+    lg2: Breaks ReviewFreshAfterSeal
+    lg3: Path to the ReviewFreshAfterSeal bug
+  }
+  class lg0 blue
+  class lg1 orange
+  class lg2 breaks
+  class lg3 bugPath
+  s0: open: t1 not in it#59; t2 not in it
+  s1: open: t1 in progress#59; t2 not in it
+  s2: open: t1 in progress @h0#59; t2 not in it
+  s3: open: t1 in review @h0#59; t2 not in it
+  s4: sealed gated on t1 h0, t2 out: t1 in review @h0#59; t2 not in it
+  [*] --> s0
+  s0 --> s1: ttt claim t1 --order
+  s1 --> s2: ttt order set t1 --head
+  s2 --> s3: ttt order review t1
+  s3 --> s4: ttt order seal
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 blue
+  class s0 bugPath
+  class s1 blue
+  class s1 bugPath
+  class s2 blue
+  class s2 bugPath
+  class s3 blue
+  class s3 bugPath
+  class s4 orange
+  class s4 breaks
+  class s4 bugPath

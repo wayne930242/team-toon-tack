@@ -1,0 +1,16 @@
+---
+title: "Linear OAuth app token, ttt processes"
+---
+stateDiagram-v2
+  s0: p1 starting: request 1 to send
+  s1: p1 token 1 (revoked): request 1 to send
+  s2: p1 token 1 (revoked): request 1 sent
+  s3: p1 token 1 (revoked): request 1 got 401, waits for a new token
+  s4: p1 token 2: request 1 replays
+  s5: p1 token 2: request 1 answered
+  [*] --> s0
+  s0 --> s1: p1 reads the token cache
+  s1 --> s2: p1 sends a request
+  s2 --> s3: Linear answers p1
+  s3 --> s4: p1 gets a new token
+  s4 --> s5: p1 replays the request

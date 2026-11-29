@@ -1,0 +1,24 @@
+---
+title: "One ticket, local status vs source status"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: To do
+    lg1: Working
+    lg2: Breaks ClaimExitMeansShared
+    lg3: Path to the ClaimExitMeansShared bug
+  }
+  class lg0 blue
+  class lg1 orange
+  class lg2 breaks
+  class lg3 bugPath
+  s0: to do here, Todo at the source
+  s1: in progress here, Todo at the source
+  [*] --> s0
+  s0 --> s1: ttt claim, the source refuses
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 blue
+  class s0 bugPath
+  class s1 orange
+  class s1 breaks
+  class s1 bugPath

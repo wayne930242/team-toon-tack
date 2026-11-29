@@ -1,0 +1,27 @@
+---
+title: "cycle.toon shared by two ttt processes"
+---
+stateDiagram-v2
+  s0: t1 to do here, Todo at the source / t2 to do here, Todo at the source
+  s1: t1 to do here, Todo at the source / t2 to do here, Todo at the source / p2 has read cycle.toon
+  s2: t1 to do here, Todo at the source / t2 to do here, Todo at the source / p1 has read cycle.toon
+  s3: t1 to do here, Todo at the source / t2 to do here, Todo at the source / p1 asked the source
+  s4: t1 to do here, Todo at the source / t2 to do here, Todo at the source / p1 has read cycle.toon, p2 has read cycle.toon
+  s5: t1 to do here, Todo at the source / t2 to do here, Todo at the source / p1 asked the source, p2 has read cycle.toon
+  s6: t1 in progress here, In Progress at the source / t2 to do here, Todo at the source
+  s7: t1 in progress here, In Progress at the source / t2 to do here, Todo at the source / p2 has read cycle.toon
+  [*] --> s0
+  s0 --> s1: p2 starts and reads cycle.toon
+  s0 --> s2: p1 starts and reads cycle.toon
+  s1 --> s0: p2 (ttt sync t1) lookup fails
+  s1 --> s4: p1 starts and reads cycle.toon
+  s2 --> s3: p1 (ttt claim) asks the source
+  s2 --> s4: p2 starts and reads cycle.toon
+  s3 --> s5: p2 starts and reads cycle.toon
+  s3 --> s6: p1 (ttt claim) writes cycle.toon
+  s4 --> s5: p1 (ttt claim) asks the source
+  s4 --> s2: p2 (ttt sync t1) lookup fails
+  s5 --> s3: p2 (ttt sync t1) lookup fails
+  s5 --> s7: p1 (ttt claim) writes cycle.toon
+  s6 --> s7: p2 starts and reads cycle.toon
+  s7 --> s6: p2 (ttt sync t1) lookup fails

@@ -1,0 +1,47 @@
+---
+title: "Work order seal and close"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: open
+    lg1: sealed
+    lg2: merged
+    lg3: Breaks MergeMatchesTickets or ReviewFreshAfterSeal
+    lg4: Path to the MergeMatchesTickets or ReviewFreshAfterSeal bug
+  }
+  class lg0 blue
+  class lg1 orange
+  class lg2 purple
+  class lg3 breaks
+  class lg4 bugPath
+  s0: open: t1 not in it#59; t2 not in it
+  s1: open: t1 in progress#59; t2 not in it
+  s2: open: t1 in review#59; t2 not in it
+  s3: sealed gated on t1 none, t2 out: t1 in review#59; t2 not in it
+  s4: merged: t1 in review#59; t2 not in it
+  s5: merged: t1 dropped#59; t2 not in it
+  s6: merged: t1 in review @h0#59; t2 not in it
+  [*] --> s0
+  s0 --> s1: ttt claim t1 --order
+  s1 --> s2: ttt order review t1
+  s2 --> s3: ttt order seal
+  s3 --> s4: the train merges#59; ttt order close --merged
+  s4 --> s5: ttt order drop t1
+  s4 --> s6: ttt order set t1 --head
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 blue
+  class s0 bugPath
+  class s1 blue
+  class s1 bugPath
+  class s2 blue
+  class s2 bugPath
+  class s3 orange
+  class s3 bugPath
+  class s4 purple
+  class s4 bugPath
+  class s5 purple
+  class s5 breaks
+  class s5 bugPath
+  class s6 purple
+  class s6 breaks
+  class s6 bugPath

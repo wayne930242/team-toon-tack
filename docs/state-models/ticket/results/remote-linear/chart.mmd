@@ -1,0 +1,62 @@
+---
+title: "One ticket, local status vs source status"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: To do
+    lg1: Working
+    lg2: Review
+    lg3: Completed
+    lg4: Breaks DoneExitMeansEvidence or UpdateReachesDoneTarget
+    lg5: Breaks ClaimExitMeansShared or OneCompletionComment or SyncFailureExits or SyncShowsSource in some cases
+    lg6: Path to the ClaimExitMeansShared or DoneExitMeansEvidence or OneCompletionComment or SyncFailureExits or SyncShowsSource or UpdateReachesDoneTarget bug
+  }
+  class lg0 blue
+  class lg1 orange
+  class lg2 purple
+  class lg3 teal
+  class lg4 breaks
+  class lg5 mayBreak
+  class lg6 bugPath
+  s0: to do here, Todo at the source
+  s1: in progress here, In Progress at the source
+  s2: in progress here, Todo at the source
+  s3: completed here, In Progress at the source
+  s4: in progress here, Done at the source, ttt done waiting to read back
+  s5: completed here, Done at the source
+  s6: in review here, Testing at the source
+  s7: in progress here, Done at the source
+  [*] --> s0
+  s0 --> s1: ttt claim
+  s0 --> s0: ttt sync fails
+  s0 --> s2: ttt claim, the source refuses
+  s1 --> s3: ttt status --set completed, the source refuses
+  s1 --> s4: ttt done, the comment fails or ttt done writes the status and the comment
+  s2 --> s2: ttt sync
+  s3 --> s6: ttt sync --update
+  s4 --> s5: ttt done reads the ticket back
+  s4 --> s7: ttt done, the read-back fails
+  s7 --> s4: ttt done writes the status and the comment
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  classDef mayBreak fill:#fff3e6,stroke:#e8730c,stroke-width:2.5px,color:#b85a06
+  class s0 blue
+  class s0 mayBreak
+  class s0 bugPath
+  class s1 orange
+  class s1 bugPath
+  class s2 orange
+  class s2 mayBreak
+  class s2 bugPath
+  class s3 teal
+  class s3 bugPath
+  class s4 orange
+  class s4 mayBreak
+  class s4 bugPath
+  class s5 teal
+  class s5 breaks
+  class s5 bugPath
+  class s6 purple
+  class s6 breaks
+  class s6 bugPath
+  class s7 orange
+  class s7 bugPath

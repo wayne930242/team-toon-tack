@@ -1,0 +1,33 @@
+---
+title: "Who writes the work order"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks SingleWriter
+    lg1: Breaks NoLostWrite in some cases
+    lg2: Path to the NoLostWrite or SingleWriter bug
+  }
+  class lg0 breaks
+  class lg1 mayBreak
+  class lg2 bugPath
+  s0: A writes / B has no copy
+  s1: A read-only / B has no copy
+  s2: A writes / B writes
+  s3: A writes holding w1 / B has no copy
+  s4: A read-only holding w1 / B has no copy
+  [*] --> s0
+  s0 --> s1: A exports --handoff
+  s1 --> s0: A imports a block
+  s0 --> s2: B imports a block
+  s0 --> s3: A changes the order
+  s3 --> s4: A exports --handoff
+  s4 --> s0: A imports a block
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  classDef mayBreak fill:#fff3e6,stroke:#e8730c,stroke-width:2.5px,color:#b85a06
+  class s0 mayBreak
+  class s0 bugPath
+  class s1 bugPath
+  class s2 breaks
+  class s2 bugPath
+  class s3 bugPath
+  class s4 bugPath
