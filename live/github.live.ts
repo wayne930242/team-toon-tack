@@ -79,9 +79,12 @@ exit 97
 	return { bin, log };
 }
 
-/** A workspace directory and a way to run ttt in it. */
-function workspace(guard: { bin: string }) {
-	const dir = mkdtempSync(path.join(tmpdir(), "ttt-live-ws-"));
+/**
+ * A workspace directory inside `scratch` (removed with it in the caller's
+ * finally) and a way to run ttt in it.
+ */
+function workspace(scratch: string, guard: { bin: string }) {
+	const dir = mkdtempSync(path.join(scratch, "ws-"));
 	const env: Record<string, string> = {};
 	for (const [key, value] of Object.entries(process.env)) {
 		if (value !== undefined && !/^(TOON_DIR|LINEAR_|TRELLO_|MOCK_)/.test(key)) {
@@ -160,7 +163,7 @@ function sliceOne(): void {
 			issues.length === 3 && pull > 0,
 			`seeded issues ${issues.join(", ")} and PR #${pull}`,
 		);
-		const { ttt } = workspace(guard);
+		const { ttt } = workspace(scratch, guard);
 		const key = repo
 			.split("/")[1]
 			.toUpperCase()
@@ -226,7 +229,7 @@ function skaldReadOnly(): void {
 	const scratch = mkdtempSync(path.join(tmpdir(), "ttt-live-skald-"));
 	const guard = readOnlyGuard(scratch);
 	try {
-		const { ttt } = workspace(guard);
+		const { ttt } = workspace(scratch, guard);
 		let run = ttt("init", "--source", "github", "--repo", SKALD, "-y");
 		check(run.status === 0, `ttt init --source github --repo ${SKALD}`, run);
 		run = ttt("sync");
