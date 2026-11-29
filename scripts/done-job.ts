@@ -5,6 +5,7 @@
  */
 import { input, select } from "@inquirer/prompts";
 import { createAdapter, sourceCapabilities } from "./lib/adapters/index.js";
+import { commentMissing, postCompletionComment } from "./lib/done/comment.js";
 import {
 	type CompletionResult,
 	handleCompletion,
@@ -37,7 +38,12 @@ import {
 /** What `ttt done` did with one requested ticket. */
 type DoneOutcome =
 	| { id: string; kind: "done"; task: Task; status?: string }
-	| { id: string; kind: "already-done"; status: string }
+	| {
+			id: string;
+			kind: "already-done";
+			status: string;
+			task: Pick<Task, "id" | "sourceId" | "linearId">;
+	  }
 	| { id: string; kind: "failed"; reason: string };
 
 interface DoneRun {
@@ -149,6 +155,7 @@ async function resolveTask(
 					id: remoteTask.id,
 					kind: "already-done",
 					status: remoteTask.status,
+					task: remoteTask,
 				},
 			};
 		}
@@ -177,6 +184,7 @@ async function resolveTask(
 				id: localTask.id,
 				kind: "already-done",
 				status: localTask.status,
+				task: localTask,
 			},
 		};
 	}
@@ -268,6 +276,38 @@ async function completeTask(task: Task, run: DoneRun): Promise<DoneOutcome> {
 	}
 
 	return { id: task.id, kind: "done", task, status: completionResult?.status };
+}
+
+/**
+ * A ticket already at its completion status still gets the completion
+ * comment `-m` asks for: a run that moved it and then failed to comment is
+ * finished by the rerun, which posts the comment once and leaves the status.
+ */
+async function ensureCompletionComment(
+	outcome: Extract<DoneOutcome, { kind: "already-done" }>,
+	run: DoneRun,
+): Promise<DoneOutcome> {
+	const { config, localConfig, commit, promptMessage } = run;
+	if ((localConfig.status_source || "remote") !== "remote") return outcome;
+	if (!commit || !promptMessage) return outcome;
+	if (!(outcome.task.sourceId ?? outcome.task.linearId)) return outcome;
+
+	const comment = await postCompletionComment(
+		createAdapter(config),
+		outcome.task,
+		commit,
+		promptMessage,
+	);
+	if (!comment.ok) {
+		return failed(
+			outcome.id,
+			commentMissing(outcome.task, outcome.status, comment.reason).message,
+		);
+	}
+	if (comment.posted) {
+		console.log(`${getSourceName(config)}: 已新增 commit 留言 (${outcome.id})`);
+	}
+	return outcome;
 }
 
 function describeOutcome(outcome: DoneOutcome): string {
@@ -386,6 +426,10 @@ async function doneJob() {
 		commit,
 		promptMessage,
 	};
+	for (const [index, outcome] of outcomes.entries()) {
+		if (outcome?.kind !== "already-done") continue;
+		outcomes[index] = await ensureCompletionComment(outcome, run);
+	}
 	for (const { index, task } of pending) {
 		try {
 			outcomes[index] = await completeTask(task, run);

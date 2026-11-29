@@ -281,3 +281,44 @@ test("local-mode ttt done --from-remote without cycle.toon records nothing and e
 		false,
 	);
 });
+
+test("ttt done --from-remote -m rerun on a Done ticket posts the missing comment once (A-F002)", async () => {
+	const workspace = makeLinearWorkspace({ "MP-1": { state: "s-progress" } });
+	const repo = makeRepo();
+	const args = ["MP-1", "--from-remote", "-m", "merged", "--repo", repo.dir];
+
+	const first = await runCli(workspace, "done-job.ts", args, {
+		MOCK_LINEAR_FAIL_QUERY: "createComment",
+	});
+	assert.equal(first.exitCode, 1, first.stdout);
+	assert.equal(readRemote(workspace)["MP-1"].status, "Done");
+	assert.deepEqual(readRemote(workspace)["MP-1"].comments, []);
+
+	const second = await runCli(workspace, "done-job.ts", args);
+	assert.equal(second.exitCode, 0, second.stdout + second.stderr);
+	assert.equal(readRemote(workspace)["MP-1"].comments.length, 1);
+	assert.equal(
+		second.requests.some((r) => r.name === "updateIssue"),
+		false,
+		"the status is not written again",
+	);
+
+	const third = await runCli(workspace, "done-job.ts", args);
+	assert.equal(third.exitCode, 0);
+	assert.equal(readRemote(workspace)["MP-1"].comments.length, 1);
+});
+
+test("ttt done --from-remote -m on a Done ticket whose comment cannot be posted exits 1 (A-F002)", async () => {
+	const workspace = makeLinearWorkspace({ "MP-1": { state: "s-done" } });
+	const repo = makeRepo();
+
+	const { exitCode, stdout } = await runCli(
+		workspace,
+		"done-job.ts",
+		["MP-1", "--from-remote", "-m", "merged", "--repo", repo.dir],
+		{ MOCK_LINEAR_FAIL_QUERY: "createComment" },
+	);
+
+	assert.equal(exitCode, 1, stdout);
+	assert.match(stdout + "", /MP-1/);
+});
