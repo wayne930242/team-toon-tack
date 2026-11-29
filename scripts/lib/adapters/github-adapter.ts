@@ -31,6 +31,7 @@ import {
 } from "./github-types.js";
 import * as writes from "./github-writes.js";
 import type {
+	ClaimOutcome,
 	CreateIssueOptions,
 	GetIssuesOptions,
 	InitData,
@@ -274,6 +275,13 @@ export class GitHubAdapter implements TaskSourceAdapter {
 		fields: UpdateIssueFields,
 	): Promise<{ success: boolean; error?: string }> {
 		return writes.updateIssue(this.writeContext, sourceId, fields);
+	}
+
+	claimIssue(
+		issue: Pick<SourceIssue, "id" | "sourceId">,
+		me: string,
+	): Promise<ClaimOutcome> {
+		return writes.claimIssue(this.writeContext, issue, me);
 	}
 
 	cancelIssue(sourceId: string): Promise<{ success: boolean; error?: string }> {

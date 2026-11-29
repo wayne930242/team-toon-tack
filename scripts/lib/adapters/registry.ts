@@ -102,11 +102,6 @@ export interface SourceEntry {
 	 */
 	ownerIdentity: (user: UserConfig) => string | undefined;
 	/**
-	 * Set when the source only reads: why every command that writes to it
-	 * refuses, before it reads or writes anything
-	 */
-	readOnly?: string;
-	/**
 	 * Why a capability the config can switch on is off, naming the config
 	 * key that turns it on. Commands that need it refuse with this before
 	 * they read or write the source
@@ -119,9 +114,6 @@ export interface SourceEntry {
 
 /** The capabilities a command may need and refuse without. */
 export type CapabilityNeed = "claims" | "reviews" | "cancels" | "priorities";
-
-/** GitHub claims wait for the claim protocol (forge/claim.ts). */
-const GITHUB_CLAIMS_PENDING = "GitHub claims arrive with the claim protocol";
 
 /** Every source today matches owners by email. */
 const byEmail = (user: UserConfig): string | undefined =>
@@ -333,7 +325,6 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 		loadInit: async () => (await import("../init/github-init.js")).initGitHub,
 		loadSync: async () => (await import("../sync/github.js")).syncGitHub,
 		ownerIdentity: byLogin,
-		readOnly: GITHUB_CLAIMS_PENDING,
 	},
 };
 

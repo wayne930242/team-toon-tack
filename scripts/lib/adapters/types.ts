@@ -139,6 +139,19 @@ export interface SourceIssue {
 }
 
 /**
+ * What a source's own claim write (`claimIssue`) did. `claimed`: the
+ * re-read shows the claim and no other new claimer; `reclaimed`: it was
+ * already this user's, nothing was written; `contested`: another claimer
+ * appeared, this user's part was taken back; `refused`: nothing is
+ * claimed, for `reason`.
+ */
+export type ClaimOutcome =
+	| { kind: "claimed"; assignees: string[] }
+	| { kind: "reclaimed"; assignees: string[] }
+	| { kind: "contested"; by: string }
+	| { kind: "refused"; reason: string };
+
+/**
  * What a user typed as a ticket, read by the source: the ticket id ttt
  * keeps it under, or why the input names no ticket of this workspace.
  */
@@ -316,6 +329,17 @@ export interface TaskSourceAdapter {
 		type: SourceRelationType,
 		relatedSourceId: string,
 	): Promise<{ success: boolean; error?: string }>;
+
+	/**
+	 * Claim the ticket for `me` (an owner identity) where a status write
+	 * alone cannot prove the claim: a forge adds the in-progress label and
+	 * the assignee, then re-reads (forge/claim.ts). Sources without it move
+	 * the ticket with updateIssueStatus.
+	 */
+	claimIssue?(
+		issue: Pick<SourceIssue, "id" | "sourceId">,
+		me: string,
+	): Promise<ClaimOutcome>;
 
 	/** False when the source has no estimate field (create/edit --estimate). */
 	readonly supportsEstimate: boolean;

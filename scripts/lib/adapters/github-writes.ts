@@ -8,11 +8,13 @@
  * never reopened.
  */
 import type { UserConfig } from "../../utils.js";
+import { claimOnForge, type ForgeClaimIssue } from "./forge/claim.js";
 import type { ForgeLabels } from "./forge/status-map.js";
 import type { ForgeRepo } from "./forge/ticket-ref.js";
 import { expectOk, type ForgeTransport } from "./forge/transport.js";
-import { type GhIssue, labelName } from "./github-types.js";
+import { assigneeLogins, type GhIssue, labelName } from "./github-types.js";
 import type {
+	ClaimOutcome,
 	CreateIssueOptions,
 	SourceIssue,
 	SourceLabel,
@@ -385,4 +387,64 @@ export function cancelIssue(
 	sourceId: string,
 ): Promise<WriteResult> {
 	return updateIssueStatus(ctx, sourceId, "not_planned");
+}
+
+/** The claim protocol's reads and writes on one GitHub issue. */
+function claimTarget(ctx: GitHubWriteContext, number: number): ForgeClaimIssue {
+	const path = `${base(ctx)}/issues/${number}`;
+	const send = async (method: string, sub: string, body?: unknown) => {
+		expectOk(
+			await ctx.transport.request(method, `${path}${sub}`, body),
+			`${method} ${sub || "issue"} of #${number}`,
+		);
+	};
+	return {
+		read: async () => {
+			const raw = await ctx.readRaw(number);
+			return (
+				raw && {
+					open: raw.state !== "closed",
+					labels: (raw.labels ?? []).map(labelName),
+					assignees: assigneeLogins(raw),
+				}
+			);
+		},
+		addLabel: (name) => send("POST", "/labels", { labels: [name] }),
+		removeLabel: async (name) => {
+			const response = await ctx.transport.request(
+				"DELETE",
+				`${path}/labels/${encodeURIComponent(name)}`,
+			);
+			if (response.status !== 404) {
+				expectOk(response, `removing "${name}" from #${number}`);
+			}
+		},
+		// POST keeps the other assignees; DELETE removes only these
+		addAssignee: (login) => send("POST", "/assignees", { assignees: [login] }),
+		removeAssignee: (login) =>
+			send("DELETE", "/assignees", { assignees: [login] }),
+	};
+}
+
+/** Claim a GitHub issue for `me` (forge/claim.ts). */
+export async function claimIssue(
+	ctx: GitHubWriteContext,
+	issue: Pick<SourceIssue, "id" | "sourceId">,
+	me: string,
+): Promise<ClaimOutcome> {
+	try {
+		const label = statusLabel(ctx, "in_progress") as string;
+		const [name] = await existingLabels(
+			ctx,
+			[label],
+			"source.github.labels.in_progress",
+		);
+		return await claimOnForge(claimTarget(ctx, Number(issue.sourceId)), {
+			label: name,
+			me,
+			pastLabels: ctx.labels.in_review ? [ctx.labels.in_review] : [],
+		});
+	} catch (error) {
+		return { kind: "refused", reason: reasonOf(error) };
+	}
 }

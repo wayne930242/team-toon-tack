@@ -1,5 +1,4 @@
 import { sourceOf } from "./lib/adapters/registry.js";
-import { refuseReadOnlySource } from "./lib/source-writes.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import { getPaths, loadConfig, loadLocalConfig } from "./utils.js";
 
@@ -62,7 +61,6 @@ Examples:
 	const syncAll = args.includes("--all");
 
 	const config = await loadConfig();
-	if (shouldUpdate) refuseReadOnlySource(config, "ttt sync --update");
 	const localConfig = await loadLocalConfig();
 	const { outputPath } = getPaths();
 	const source = sourceOf(config);

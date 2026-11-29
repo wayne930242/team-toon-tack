@@ -166,33 +166,6 @@ test("ttt sync <pr number> is refused and changes nothing", async () => {
 	expect(readCycleText(ws)).toBe(before);
 });
 
-test("claim and sync --update refuse on GitHub until the claim protocol, before any request", async () => {
-	const ws = makeGitHubWorkspace(ISSUES, {
-		labels: MAPPED,
-		localIds: ["SKALD-1"],
-	});
-	const runs: [string, string[]][] = [
-		["claim.ts", ["SKALD-1"]],
-		["sync.ts", ["--update"]],
-	];
-	const before = readCycleText(ws);
-	for (const [script, args] of runs) {
-		const run = await runCli(ws, script, args);
-		expect({ script, exitCode: run.exitCode }).toEqual({ script, exitCode: 1 });
-		expect({ script, stderr: run.stderr }).toEqual({
-			script,
-			stderr: expect.stringContaining(
-				"GitHub claims arrive with the claim protocol",
-			),
-		});
-		expect({ script, requests: run.requests }).toEqual({
-			script,
-			requests: [],
-		});
-	}
-	expect(readCycleText(ws)).toBe(before);
-});
-
 test("ttt status without --set reads on GitHub", async () => {
 	const ws = makeGitHubWorkspace(ISSUES, { localIds: ["SKALD-1"] });
 	const run = await runCli(ws, "status.ts", ["SKALD-1"]);

@@ -143,6 +143,9 @@ export async function syncThroughAdapter(
 		// Status ids come from the source
 		const statuses = await adapter.getStatuses(teamId);
 		const statusIdMap = new Map(statuses.map((s) => [s.name, s.id]));
+		// A source with its own claim write claims an in-progress push
+		const claimId = statusIdMap.get(statusTransitions.in_progress);
+		const [me] = getUserIdentities(config, localConfig);
 		pushed = await pushLocalStatuses(toPush, {
 			sourceName,
 			// A single-ticket sync read the ticket in its lookup
@@ -159,8 +162,22 @@ export async function syncThroughAdapter(
 			},
 			targetFor: (task) => updateTarget(task, statusTransitions, localConfig),
 			statusId: (name) => statusIdMap.get(name),
-			write: (task, statusId) =>
-				adapter.updateIssueStatus(task.sourceId ?? task.linearId, statusId),
+			write: async (task, statusId) => {
+				const sourceId = task.sourceId ?? task.linearId;
+				if (!adapter.claimIssue || statusId !== claimId || !me) {
+					return adapter.updateIssueStatus(sourceId, statusId);
+				}
+				const claim = await adapter.claimIssue({ id: task.id, sourceId }, me);
+				return claim.kind === "claimed" || claim.kind === "reclaimed"
+					? { success: true }
+					: {
+							success: false,
+							error:
+								claim.kind === "contested"
+									? `contested by ${claim.by}`
+									: claim.reason,
+						};
+			},
 		});
 	}
 

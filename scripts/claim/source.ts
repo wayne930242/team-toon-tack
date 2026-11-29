@@ -23,19 +23,26 @@ import { localStatusOfType } from "./resolve.js";
 
 /**
  * Push one ticket to the in-progress status at the source. One refused
- * ticket does not stop the batch; it stays as it was. Returns whether the
- * source took it.
+ * ticket does not stop the batch; it stays as it was. A source with its own
+ * claim write (a forge: label and assignee, then a re-read) claims through
+ * it for `me`. Returns whether the source took it.
  */
 export async function pushRemoteStatus(
 	remote: SourceTarget,
 	task: Task,
 	statusName: string,
 	sourceName: string,
+	me?: string,
 ): Promise<boolean> {
 	const sourceId = task.sourceId ?? task.linearId;
-	const moved: Outcome<void> = sourceId
-		? await writeSourceStatus(remote, sourceId)
-		: { ok: false, reason: "no source id" };
+	if (!sourceId) {
+		console.error(`❌ ${sourceName}: ${task.id} 未更新 (no source id)`);
+		return false;
+	}
+	if (remote.adapter.claimIssue) {
+		return claimAtSource(remote, task, statusName, sourceName, me);
+	}
+	const moved: Outcome<void> = await writeSourceStatus(remote, sourceId);
 	if (!moved.ok) {
 		console.error(`❌ ${sourceName}: ${task.id} 未更新 (${moved.reason})`);
 		return false;
@@ -43,6 +50,45 @@ export async function pushRemoteStatus(
 	task.status = statusName;
 	console.log(`${sourceName}: ${task.id} → ${statusName}`);
 	return true;
+}
+
+/** The claim through the source's own claim write (claimIssue). */
+async function claimAtSource(
+	remote: SourceTarget,
+	task: Task,
+	statusName: string,
+	sourceName: string,
+	me: string | undefined,
+): Promise<boolean> {
+	const claimIssue = remote.adapter.claimIssue?.bind(remote.adapter);
+	if (!claimIssue || !me) {
+		console.error(
+			`❌ ${sourceName}: ${task.id} 未更新 (no current user to claim it for: set current_user in local.toon)`,
+		);
+		return false;
+	}
+	const sourceId = (task.sourceId ?? task.linearId) as string;
+	const outcome = await claimIssue({ id: task.id, sourceId }, me);
+	switch (outcome.kind) {
+		case "contested":
+			console.error(
+				`❌ ${sourceName}: ${task.id} contested by ${outcome.by}; not claimed (${me} was taken off it again; the in-progress label stays, since ${outcome.by} added it too).`,
+			);
+			return false;
+		case "refused":
+			console.error(`❌ ${sourceName}: ${task.id} 未更新 (${outcome.reason})`);
+			return false;
+		default: {
+			task.status = statusName;
+			Object.assign(
+				task,
+				assigneeFields({ assignees: outcome.assignees }, [me]),
+			);
+			const note = outcome.kind === "reclaimed" ? " (already yours)" : "";
+			console.log(`${sourceName}: ${task.id} → ${statusName}${note}`);
+			return true;
+		}
+	}
 }
 
 /**
@@ -222,6 +268,7 @@ export async function applyClaims(
 ): Promise<Task[]> {
 	const sourceName = getSourceName(config);
 	const transitions = getStatusTransitions(config);
+	const [me] = getUserIdentities(config, localConfig);
 
 	const claimed: Task[] = [];
 	for (const task of toClaim) {
@@ -238,6 +285,7 @@ export async function applyClaims(
 				task,
 				transitions.in_progress,
 				sourceName,
+				me,
 			))
 		) {
 			continue;
