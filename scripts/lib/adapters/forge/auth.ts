@@ -23,6 +23,14 @@ export interface ForgeAuth {
 	tokenEnv?: string;
 }
 
+/** Prefixes of GitHub and GitLab tokens, refused as a variable name. */
+const TOKEN_PREFIX = /^(gh[pousr]_|github_pat_|glpat-|gloas-)/i;
+
+/** An UPPER_CASE environment variable name that is not a token. */
+export function isTokenEnvName(value: string): boolean {
+	return /^[A-Z_][A-Z0-9_]*$/.test(value) && !TOKEN_PREFIX.test(value);
+}
+
 /** The token variable a provider uses unless init named another. */
 export const DEFAULT_TOKEN_ENV: Record<ForgeProvider, string> = {
 	github: "GH_TOKEN",
@@ -70,12 +78,16 @@ export function readForgeAuth(localPath: string): ForgeAuth {
 	}
 	const mode = local.auth;
 	if (mode !== undefined && mode !== "cli" && mode !== "token") {
-		throw new Error(
-			`local.toon auth is "${String(mode)}"; it takes cli or token.`,
-		);
+		throw new Error("local.toon auth takes cli or token.");
 	}
 	const tokenEnv =
 		typeof local.token_env === "string" ? local.token_env : undefined;
+	if (tokenEnv && !isTokenEnvName(tokenEnv)) {
+		// Never echoed: a hand edit may have put the token itself there
+		throw new Error(
+			"local.toon token_env takes the UPPER_CASE name of the variable holding the token, never a token.",
+		);
+	}
 	return { mode: mode ?? "cli", ...(tokenEnv ? { tokenEnv } : {}) };
 }
 

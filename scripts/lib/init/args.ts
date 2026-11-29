@@ -2,6 +2,7 @@
  * Command line argument parsing for init
  */
 
+import { isTokenEnvName } from "../adapters/forge/auth.js";
 import { isValidSourceType } from "../adapters/index.js";
 import {
 	DEFAULT_SOURCE_TYPE,
@@ -71,13 +72,15 @@ function setForgeOption(
 		console.error(`Error: ${flag} needs a value.`);
 		process.exit(1);
 	}
+	// Neither value is ever echoed: a token pasted here by mistake must not
+	// reach the terminal, a log, or a CI transcript
 	if (flag === "--auth" && value !== "cli" && value !== "token") {
-		console.error(`Error: --auth takes cli or token, not "${value}".`);
+		console.error("Error: --auth takes cli or token.");
 		process.exit(1);
 	}
-	if (flag === "--token-env" && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(value)) {
+	if (flag === "--token-env" && !isTokenEnvName(value)) {
 		console.error(
-			"Error: --token-env takes the name of the variable holding the token, not a token.",
+			"Error: --token-env takes the UPPER_CASE name of the variable holding the token (e.g. GH_TOKEN), never a token.",
 		);
 		process.exit(1);
 	}

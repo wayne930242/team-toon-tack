@@ -127,9 +127,11 @@ export function initTransport(
 		};
 	}
 	const tokenEnv = options.tokenEnv ?? DEFAULT_TOKEN_ENV[provider];
+	// A --token-env value is never put in a message; the default name is ours
+	const named = options.tokenEnv ? "the variable --token-env names" : tokenEnv;
 	if (!envValue(tokenEnv, envPath)?.trim()) {
 		console.error(
-			`Error: ${tokenEnv} is empty: --auth token reads the token from that variable (the environment or .ttt/.env); ttt takes no token flag.`,
+			`Error: ${named} is empty: --auth token reads the token from that variable (the environment or .ttt/.env); ttt takes no token flag.`,
 		);
 		process.exit(1);
 	}
@@ -137,7 +139,7 @@ export function initTransport(
 	return {
 		transport: forgeTransport(provider, host, auth, envPath),
 		auth,
-		via: `the token in ${tokenEnv}`,
+		via: `the token in ${named}`,
 	};
 }
 
