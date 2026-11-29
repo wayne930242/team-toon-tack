@@ -105,7 +105,15 @@ test("GitHub: text that is no ticket id is refused with the forms it takes", () 
 });
 
 test("every command refuses a pull request id before it reads or writes anything", async () => {
-	const ws = makeGitHubWorkspace({ "1": {} });
+	const ws = makeGitHubWorkspace(
+		{ "1": {} },
+		{
+			labels: {
+				in_progress: "status: in progress",
+				in_review: "status: in review",
+			},
+		},
+	);
 	const pr = "https://github.com/wayne930242/skald/pull/2";
 	const runs: [string, string[]][] = [
 		["show.ts", [pr, "--remote"]],
@@ -125,7 +133,7 @@ test("every command refuses a pull request id before it reads or writes anything
 		expect({ script, exitCode: run.exitCode }).toEqual({ script, exitCode: 1 });
 		expect({ script, stderr: run.stderr }).toEqual({
 			script,
-			stderr: expect.stringMatching(/is a pull request|GitHub writes arrive/),
+			stderr: expect.stringContaining("is a pull request"),
 		});
 		expect({ script, requests: run.requests }).toEqual({
 			script,
