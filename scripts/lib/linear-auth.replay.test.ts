@@ -58,8 +58,7 @@ const call = (token: string) =>
 		body: "{}",
 	});
 
-// Red until B15.
-test.skip("AuthToken#1 OneMintPerRevocation: two requests on one revoked token mint two tokens", async () => {
+test("AuthToken#1 OneMintPerRevocation: two requests on one revoked token mint two tokens", async () => {
 	cacheRevokedToken();
 	const accepted = new Set<string>();
 	let minted = 0;

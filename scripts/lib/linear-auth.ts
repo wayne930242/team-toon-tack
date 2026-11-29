@@ -291,7 +291,9 @@ function refreshToken(config: OAuthConfig, env: Env): Promise<string> {
  * The Linear SDK calls globalThis.fetch with a fixed Authorization header and
  * has no hook for retries, so the client_credentials mode wraps fetch for
  * Linear's GraphQL endpoint only: it sends the current token, and on a 401
- * refetches the token once and replays the request.
+ * replays the request once with a fresh token. When another request already
+ * replaced the token this one carried, the replay takes that token instead
+ * of minting another: one revoked token costs one new token.
  */
 function installAuthFetch(config: OAuthConfig, env: Env): void {
 	if (installedFetch) return;
@@ -304,10 +306,12 @@ function installAuthFetch(config: OAuthConfig, env: Env): void {
 		if (sent !== `Bearer ${activeToken}` && !issuedTokens.has(sent ?? "")) {
 			return base(input, init);
 		}
-		const first = await base(input, withBearer(init, activeToken));
+		const used = activeToken;
+		const first = await base(input, withBearer(init, used));
 		if (first.status !== 401) return first;
 		await first.body?.cancel().catch(() => {});
-		const token = await refreshToken(config, env);
+		const token =
+			activeToken !== used ? activeToken : await refreshToken(config, env);
 		const second = await base(input, withBearer(init, token));
 		if (second.status === 401) {
 			throw new LinearAuthError(
