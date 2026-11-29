@@ -97,8 +97,10 @@ export LINEAR_TTT_USER="you@example.com"
 ```
 
 `LINEAR_API_KEY` takes precedence over `LINEAR_ACCESS_TOKEN`, which takes precedence over the client ID and secret.
-Keep the scope fixed per app: requesting a different scope replaces the app's existing tokens.
-The CLI caches the client-credentials token in a `0600` file, renews it when less than 24 hours remain, and fetches a new token on a `401`; a second `401` fails.
+Use one `LINEAR_OAUTH_SCOPE` per OAuth app, on every machine and in every job that uses the app.
+When Linear mints a token for one scope it revokes the app's tokens of every other scope, so two processes with different scopes keep revoking each other's tokens and fail with `Linear still rejected the OAuth token after a refresh`.
+To use another scope, create another app.
+The CLI caches the client-credentials token in a `0600` file, renews it when less than 24 hours remain, and fetches a new token on a `401`; requests in flight together share that one new token, and a second `401` fails.
 
 App authentication uses `current_user` from `local.toon`, then `LINEAR_TTT_USER`, to resolve “me”; Linear's `viewer` is the app, not a person.
 Without either setting, commands that need your identity fail rather than query for everyone.
@@ -472,7 +474,7 @@ Keep `.ttt` out of Git.
 | `LINEAR_ACCESS_TOKEN` | Linear OAuth access token; used if no API key is set. |
 | `LINEAR_CLIENT_ID` | Linear OAuth app ID; used with the secret if neither credential above is set. |
 | `LINEAR_CLIENT_SECRET` | Secret for the Linear OAuth app. |
-| `LINEAR_OAUTH_SCOPE` | App token scope; default: `read,write`. |
+| `LINEAR_OAUTH_SCOPE` | App token scope; default: `read,write`. Use the same scope everywhere the app is used. |
 | `LINEAR_OAUTH_TOKEN_CACHE` | Token cache path; default: `$XDG_STATE_HOME/team-toon-tack/linear-oauth-<hash>.json`, with `~/.local/state` as the state directory if unset. |
 | `LINEAR_TTT_USER` | OAuth identity (email, config key, or Linear ID) if `current_user` is unset. |
 | `TRELLO_API_KEY` | Required Trello API key. |

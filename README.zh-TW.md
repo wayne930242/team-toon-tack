@@ -97,8 +97,10 @@ export LINEAR_TTT_USER="you@example.com"
 ```
 
 憑證依序採用 `LINEAR_API_KEY`、`LINEAR_ACCESS_TOKEN`、應用程式的用戶端 ID 與密鑰。
-同一應用程式應固定使用同一組權限範圍；用不同範圍取得權杖會取代既有權杖。
-CLI 以權限 `0600` 的檔案快取用戶端憑證換得的權杖，剩不到 24 小時時更新；遇到 `401` 會重新取得權杖，再遇到 `401` 就報錯。
+一個 OAuth 應用程式只用一組 `LINEAR_OAUTH_SCOPE`，所有使用該應用程式的機器與排程工作都要設定相同的值。
+Linear 為某個權限範圍核發權杖時，會撤銷該應用程式其他範圍的所有權杖；兩個範圍不同的程序會不斷撤銷對方的權杖，最後以 `Linear still rejected the OAuth token after a refresh` 報錯。
+需要另一組權限範圍時，請另建一個應用程式。
+CLI 以權限 `0600` 的檔案快取用戶端憑證換得的權杖，剩不到 24 小時時更新；遇到 `401` 會重新取得權杖，同時進行中的請求共用這一個新權杖，再遇到 `401` 就報錯。
 
 以應用程式驗證時，CLI 先查 `local.toon` 的 `current_user`，再查 `LINEAR_TTT_USER` 來判定「我」是誰；Linear 的 `viewer` 代表應用程式，不代表個人。
 兩者都未設定時，需要辨識使用者的指令會報錯，不會改查所有人。
@@ -472,7 +474,7 @@ ttt config teams     # 選擇團隊
 | `LINEAR_ACCESS_TOKEN` | Linear OAuth 存取權杖；未設定個人金鑰時使用。 |
 | `LINEAR_CLIENT_ID` | Linear OAuth 應用程式 ID；前兩種憑證未設定時，搭配密鑰使用。 |
 | `LINEAR_CLIENT_SECRET` | Linear OAuth 應用程式的密鑰。 |
-| `LINEAR_OAUTH_SCOPE` | 應用程式權杖的權限範圍；預設為 `read,write`。 |
+| `LINEAR_OAUTH_SCOPE` | 應用程式權杖的權限範圍；預設為 `read,write`。使用該應用程式的每個地方都要設定相同範圍。 |
 | `LINEAR_OAUTH_TOKEN_CACHE` | 權杖快取路徑；預設為 `$XDG_STATE_HOME/team-toon-tack/linear-oauth-<hash>.json`，未設定狀態目錄時使用 `~/.local/state`。 |
 | `LINEAR_TTT_USER` | 未設定 `current_user` 時採用的 OAuth 身分（電子郵件地址、設定中的使用者代碼或 Linear ID）。 |
 | `TRELLO_API_KEY` | Trello 必填的 API 金鑰。 |

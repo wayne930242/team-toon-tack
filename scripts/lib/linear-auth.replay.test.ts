@@ -2,7 +2,8 @@
  * Replays of the AuthToken bug paths (docs/state-models/auth). Linear's
  * token endpoint and GraphQL endpoint are faked; a second process is
  * simulated inside the fake at the step boundary the model names.
- * Red on main d313895; skipped until the fix named above it lands.
+ * Red on main d313895. AuthToken#2 is Linear's behaviour: ttt documents the
+ * one-scope-per-app rule and names it in the error.
  */
 import { afterEach, beforeEach, test } from "bun:test";
 import assert from "node:assert/strict";
@@ -138,11 +139,15 @@ test("control: a second process with the same scope does not disturb this one", 
 	assert.equal(r.status, 200);
 });
 
-// Red until B16.
-test.skip("AuthToken#2 NoSpuriousAuthFailure: a process with another LINEAR_OAUTH_SCOPE makes valid credentials fail", async () => {
+test("AuthToken#2 NoSpuriousAuthFailure: a process with another LINEAR_OAUTH_SCOPE makes valid credentials fail, and the error names the scope rule", async () => {
 	linearWithScopes(true);
 	await prepareLinearAuth({ env: vars });
 	resolveLinearCredential(vars);
-	// Rule: with valid credentials no request fails with an auth error
-	await assert.doesNotReject(call("tok1"));
+	// Linear revokes the app's tokens of other scopes when it mints one, so
+	// the rule holds only with one LINEAR_OAUTH_SCOPE per app (the READMEs).
+	// ttt cannot prevent it; the failure says what to fix.
+	await assert.rejects(
+		call("tok1"),
+		/same LINEAR_OAUTH_SCOPE: Linear revokes an app's tokens of other scopes/,
+	);
 });

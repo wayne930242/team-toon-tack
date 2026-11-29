@@ -18,6 +18,10 @@ local.toon
 # Cycle data (synced from Linear, regenerated on each sync)
 cycle.toon
 
+# ttt's own directory: .env holds LINEAR_API_KEY or the Trello token,
+# orders/ and local/ hold the team's work orders and board
+.ttt/
+
 # Bun lockfile (optional, remove if you want to lock versions)
 # bun.lockb
 

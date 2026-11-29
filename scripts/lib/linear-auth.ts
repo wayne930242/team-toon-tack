@@ -315,7 +315,7 @@ function installAuthFetch(config: OAuthConfig, env: Env): void {
 		const second = await base(input, withBearer(init, token));
 		if (second.status === 401) {
 			throw new LinearAuthError(
-				`Linear still rejected the OAuth token after a refresh. Check ${ENV_CLIENT_ID}, ${ENV_CLIENT_SECRET} and ${ENV_OAUTH_SCOPE}.`,
+				`Linear still rejected the OAuth token after a refresh. Check ${ENV_CLIENT_ID} and ${ENV_CLIENT_SECRET}, and that every process using this app sets the same ${ENV_OAUTH_SCOPE}: Linear revokes an app's tokens of other scopes when it mints one.`,
 			);
 		}
 		return second;
