@@ -212,14 +212,14 @@ async function completeTask(task: Task, run: DoneRun): Promise<DoneOutcome> {
 		}
 	} else if (statusSource === "local") {
 		const sourceName = getSourceName(config);
-		console.log(`Local: ${task.id} marked as completed`);
 		console.log(
 			`(${sourceName} status not updated - use 'sync --update' to push)`,
 		);
 	}
 
-	// Sync full issue data from remote (including new comment)
-	if (sourceCapabilities(config).fullReadBack) {
+	// Sync full issue data from remote (including new comment). In local
+	// mode the source was not written: its status would undo the completion
+	if (completionResult && sourceCapabilities(config).fullReadBack) {
 		// Let remote status determine local status; wait out read-after-write lag
 		// so a stale read is not recorded as the local state
 		const syncedTask = await syncUntilStatus(
@@ -246,8 +246,8 @@ async function completeTask(task: Task, run: DoneRun): Promise<DoneOutcome> {
 			}
 		}
 	} else {
-		// For Trello, skip full sync (would require adapter-based syncSingleIssue)
-		// Just update local status
+		// Local mode, or a source without the full read-back: record the
+		// completion here
 		applyLocalStatus(task, "complete");
 		const saved = await updateCycleData((existingData) => {
 			if (!existingData) return null;

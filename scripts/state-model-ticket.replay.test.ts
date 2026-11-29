@@ -73,8 +73,7 @@ test.skip("TicketStatus#1b ClaimExitMeansShared: an in-progress status name the 
 
 // --- TicketStatus: DoneExitMeansRecorded (status_source: local, Linear) -----
 
-// Red until B1.
-test.skip("TicketStatus#3 DoneExitMeansRecorded: done in local mode on Linear records completion locally", async () => {
+test("TicketStatus#3 DoneExitMeansRecorded: done in local mode on Linear records completion locally", async () => {
 	const ws = makeLinearWorkspace(
 		{ "MP-1": { state: "s-progress" } },
 		{ localConfig: { status_source: "local" } },
@@ -272,8 +271,7 @@ test.skip("CycleCache#3 ExclusiveClaim: a second machine's stale cache cannot cl
 	);
 });
 
-// Red until B1.
-test.skip("TicketStatus#3b DoneExitMeansRecorded: done after a local-mode claim turns the ticket back to pending", async () => {
+test("TicketStatus#3b DoneExitMeansRecorded: done after a local-mode claim turns the ticket back to pending", async () => {
 	const ws = makeLinearWorkspace(
 		{ "MP-1": { state: "s-todo" } },
 		{ localConfig: { status_source: "local" } },
