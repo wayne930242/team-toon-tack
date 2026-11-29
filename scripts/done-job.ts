@@ -18,7 +18,7 @@ import {
 import { type CommitInfo, getLatestCommit } from "./lib/git.js";
 import { getStatusTransitions } from "./lib/linear.js";
 import { sourceIssueToTask } from "./lib/remote-task.js";
-import { fetchIssueDetail, syncSingleIssue } from "./lib/sync.js";
+import { fetchIssueDetail, syncSingleIssue } from "./lib/sync/single.js";
 import {
 	type Config,
 	type CycleData,

@@ -10,9 +10,9 @@ import {
 	preserveLocalTaskFields,
 	saveCycleData,
 	type Task,
-} from "../utils.js";
-import { getStatusTransitions } from "./linear.js";
-import { mapRemoteToLocalStatus } from "./status-helpers.js";
+} from "../../utils.js";
+import { getStatusTransitions } from "../linear.js";
+import { mapRemoteToLocalStatus } from "../status-helpers.js";
 
 export interface FetchIssueOptions {
 	client?: LinearClient;

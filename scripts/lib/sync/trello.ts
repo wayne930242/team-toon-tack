@@ -1,0 +1,276 @@
+/**
+ * `ttt sync` on Trello: push (--update), fetch the board's cards, convert,
+ * merge, save.
+ */
+import {
+	type Attachment,
+	type Comment,
+	type Config,
+	getUserEmails,
+	type LocalConfig,
+	loadCycleData,
+	preserveLocalTaskFields,
+	type Task,
+} from "../../utils.js";
+import { createAdapter } from "../adapters/index.js";
+import {
+	clearAllOutput,
+	clearIssueImages,
+	downloadTrelloFile,
+	ensureOutputDir,
+} from "../files.js";
+import { MAX_FETCHED_ISSUES } from "../linear.js";
+import { getSyncStatuses, resolveLocalStatus } from "../status-helpers.js";
+import { downloadEmbeddedImages } from "./images.js";
+import type { SyncOptions } from "./linear.js";
+import { mergeSynced, saveSynced, sortByPriority } from "./merge.js";
+import { pushLocalStatuses } from "./push.js";
+
+export async function syncTrello(
+	config: Config,
+	localConfig: LocalConfig,
+	options: SyncOptions,
+) {
+	const { shouldUpdate, syncAll, singleIssueId, outputPath } = options;
+	const trelloCredentials = {
+		apiKey: config.source?.trello?.apiKey ?? process.env.TRELLO_API_KEY,
+		token: config.source?.trello?.token ?? process.env.TRELLO_TOKEN,
+	};
+	const downloadTrelloAttachment = (
+		url: string,
+		issueId: string,
+		attachmentId: string,
+		outputDir: string,
+	) =>
+		downloadTrelloFile(
+			url,
+			issueId,
+			attachmentId,
+			outputDir,
+			trelloCredentials,
+		);
+
+	// Create adapter
+	const adapter = createAdapter(config);
+
+	// Validate connection
+	const isConnected = await adapter.validateConnection();
+	if (!isConnected) {
+		console.error("Error: Failed to connect to Trello.");
+		console.error(
+			"Check your TRELLO_API_KEY and TRELLO_TOKEN environment variables.",
+		);
+		process.exit(1);
+	}
+
+	// Ensure output directory exists
+	await ensureOutputDir(outputPath);
+
+	// Clear previous output for full sync (not single-issue)
+	if (!singleIssueId) {
+		await clearAllOutput(outputPath);
+	}
+
+	// Build excluded labels set
+	const excludedLabels = new Set(localConfig.exclude_labels ?? []);
+
+	// Get team (board) ID
+	const teamId = config.teams[localConfig.team]?.id;
+	if (!teamId) {
+		console.error(`Error: Team "${localConfig.team}" not found in config.`);
+		process.exit(1);
+	}
+
+	// Get status transitions
+	const statusTransitions = config.status_transitions || {
+		todo: "Todo",
+		in_progress: "In Progress",
+		done: "Done",
+	};
+	const syncStatuses = getSyncStatuses(statusTransitions);
+
+	// Load existing data
+	const existingData = await loadCycleData();
+	const existingTasksMap = new Map(existingData?.tasks.map((t) => [t.id, t]));
+
+	// Phase 1: Push local status changes if --update
+	if (shouldUpdate && existingData) {
+		// Statuses are lists; their ids come from the board
+		const statuses = await adapter.getStatuses(teamId);
+		const statusIdMap = new Map(statuses.map((s) => [s.name, s.id]));
+		await pushLocalStatuses(existingData.tasks, {
+			sourceName: "Trello",
+			targetFor: (task) => {
+				if (task.localStatus === "in-progress") {
+					return task.status !== statusTransitions.in_progress
+						? statusTransitions.in_progress
+						: undefined;
+				}
+				if (task.localStatus === "completed") {
+					return task.status !== statusTransitions.done
+						? statusTransitions.done
+						: undefined;
+				}
+				return undefined;
+			},
+			statusId: (name) => statusIdMap.get(name),
+			write: (task, statusId) =>
+				adapter.updateIssueStatus(task.sourceId ?? task.linearId, statusId),
+		});
+	}
+
+	// Phase 2: Fetch issues
+	const statusDesc = syncAll
+		? "all statuses"
+		: `${syncStatuses.join("/")} status`;
+	const filterLabels = localConfig.labels;
+	const userEmails = await getUserEmails();
+	const labelDesc =
+		filterLabels && filterLabels.length > 0
+			? ` with labels: ${filterLabels.join(", ")}`
+			: "";
+	const assigneeDesc =
+		userEmails.length > 0 ? ` assigned to ${userEmails.join(", ")}` : "";
+	console.log(`Fetching cards (${statusDesc})${assigneeDesc}${labelDesc}...`);
+
+	let issues: Awaited<ReturnType<typeof adapter.getIssues>>;
+	if (singleIssueId) {
+		// Sync single issue
+		console.log(`Fetching card ${singleIssueId}...`);
+		const issue = await adapter.searchIssue(singleIssueId);
+		issues = issue ? [issue] : [];
+	} else {
+		issues = await adapter.getIssues({
+			teamId,
+			statusNames: syncAll ? undefined : syncStatuses,
+			labelNames: filterLabels,
+			assigneeEmails: userEmails.length > 0 ? userEmails : undefined,
+			excludeLabels: localConfig.exclude_labels,
+			limit: MAX_FETCHED_ISSUES,
+		});
+	}
+
+	if (issues.length === 0) {
+		console.log(`No cards found${labelDesc}.`);
+	} else {
+		console.log(`Found ${issues.length} cards. Processing...`);
+	}
+
+	// Phase 3: Convert to tasks
+	const tasks: Task[] = [];
+	let processedCount = 0;
+	const totalIssues = issues.length;
+
+	for (const issue of issues) {
+		processedCount++;
+		process.stdout.write(`\r  Processing ${processedCount}/${totalIssues}...`);
+
+		// Skip if any label is in excluded list
+		if (issue.labels.some((name) => excludedLabels.has(name))) {
+			continue;
+		}
+
+		// Fetch full issue details (comments, attachments) per card
+		const fullIssue = await adapter.getIssue(issue.sourceId);
+		const comments: Comment[] =
+			fullIssue?.comments?.map((c) => ({
+				id: c.id,
+				body: c.body,
+				createdAt: c.createdAt,
+				user: c.user,
+			})) ?? [];
+		const attachments: Attachment[] =
+			fullIssue?.attachments?.map((a) => ({
+				id: a.id,
+				title: a.title,
+				url: a.url,
+				sourceType: a.sourceType,
+			})) ?? [];
+
+		await clearIssueImages(outputPath, issue.id);
+
+		for (const attachment of attachments) {
+			const localPath = await downloadTrelloAttachment(
+				attachment.url,
+				issue.id,
+				attachment.id,
+				outputPath,
+			);
+			if (localPath) {
+				attachment.localPath = localPath;
+			}
+		}
+
+		await downloadEmbeddedImages(
+			[
+				fullIssue?.description ?? issue.description,
+				...comments
+					.map((comment) => comment.body)
+					.filter((body): body is string => Boolean(body)),
+			],
+			issue.id,
+			attachments,
+			outputPath,
+			downloadTrelloAttachment,
+			"Trello",
+			"trello",
+		);
+
+		// Preserve local status or infer from remote status
+		let localStatus: Task["localStatus"] = "pending";
+		if (existingTasksMap.has(issue.id)) {
+			const existing = existingTasksMap.get(issue.id);
+			localStatus = resolveLocalStatus(
+				existing?.localStatus,
+				issue.status,
+				statusTransitions,
+				localConfig,
+			);
+		} else {
+			localStatus = resolveLocalStatus(
+				undefined,
+				issue.status,
+				statusTransitions,
+				localConfig,
+			);
+		}
+
+		const existingTask = existingTasksMap.get(issue.id);
+		const task: Task = preserveLocalTaskFields(
+			{
+				id: issue.id,
+				linearId: issue.sourceId, // For backwards compatibility
+				sourceId: issue.sourceId,
+				sourceType: "trello",
+				title: issue.title,
+				status: issue.status,
+				localStatus,
+				assignee: issue.assigneeEmail,
+				priority: issue.priority,
+				labels: issue.labels,
+				description: issue.description,
+				parentIssueId: issue.parentIssueId,
+				url: issue.url,
+				attachments: attachments.length > 0 ? attachments : undefined,
+				comments: comments.length > 0 ? comments : undefined,
+			},
+			existingTask,
+		);
+
+		tasks.push(task);
+	}
+
+	sortByPriority(tasks, config.priority_order);
+	// Trello has no cycle: the board stands in for it
+	const boardName = config.teams[localConfig.team]?.name ?? "Board";
+	await saveSynced(
+		{ cycleId: teamId, cycleName: boardName },
+		mergeSynced(tasks, existingData, singleIssueId, config.priority_order),
+	);
+
+	if (singleIssueId) {
+		console.log(`\n✅ Synced card ${singleIssueId}.`);
+	} else {
+		console.log(`\n✅ Synced ${tasks.length} cards from ${boardName}.`);
+	}
+}
