@@ -45,6 +45,10 @@ describe("takesLease", () => {
 		["claim", ["MP-1"], true],
 		["cancel", ["MP-1"], true],
 		["a-command-added-later", [], true],
+		["claim", ["--help"], false],
+		["init", ["-h"], false],
+		["order", ["close", "app/2026-11-12-a", "--help"], false],
+		["status", ["--set", "done", "-h"], false],
 	] as [string, string[], boolean][])("%s %j → %p", (command, args, leased) => {
 		expect(takesLease(command, args)).toBe(leased);
 	});

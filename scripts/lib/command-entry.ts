@@ -18,10 +18,13 @@ import {
 
 /**
  * True unless the command only reads: show, skill, a status without
- * `--set`, a config show, an order list or show, and help and version.
- * `migrate` takes none: it guards itself with its marker.
+ * `--set`, a config show, an order list or show, help and version, and any
+ * command asked for its help (`--help` or `-h` anywhere: every command then
+ * prints its help and writes nothing). `migrate` takes none: it guards
+ * itself with its marker.
  */
 export function takesLease(command: string, args: readonly string[]): boolean {
+	if (args.includes("--help") || args.includes("-h")) return false;
 	switch (command) {
 		case "show":
 		case "skills":
