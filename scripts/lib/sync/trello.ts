@@ -24,7 +24,7 @@ import { resolvePull } from "../local-status.js";
 import { getSyncStatuses } from "../status-helpers.js";
 import { downloadEmbeddedImages } from "./images.js";
 import type { SyncOptions } from "./linear.js";
-import { mergeSynced, saveSynced, sortByPriority } from "./merge.js";
+import { saveSynced } from "./merge.js";
 import { pushLocalStatuses } from "./push.js";
 
 export async function syncTrello(
@@ -261,13 +261,19 @@ export async function syncTrello(
 		tasks.push(task);
 	}
 
-	sortByPriority(tasks, config.priority_order);
 	// Trello has no cycle: the board stands in for it
 	const boardName = config.teams[localConfig.team]?.name ?? "Board";
-	await saveSynced(
-		{ cycleId: teamId, cycleName: boardName },
-		mergeSynced(tasks, existingData, singleIssueId, config.priority_order),
-	);
+	await saveSynced({ cycleId: teamId, cycleName: boardName }, tasks, {
+		singleIssueId,
+		priorityOrder: config.priority_order,
+		pull: (task, cached) =>
+			resolvePull(
+				cached.localStatus,
+				task.status,
+				statusTransitions,
+				localConfig,
+			),
+	});
 
 	if (singleIssueId) {
 		console.log(`\n✅ Synced card ${singleIssueId}.`);

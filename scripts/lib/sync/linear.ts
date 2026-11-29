@@ -31,7 +31,7 @@ import { fetchIssuesPaged, MAX_FETCHED_ISSUES } from "../linear.js";
 import { resolvePull } from "../local-status.js";
 import { getSyncStatuses } from "../status-helpers.js";
 import { downloadEmbeddedImages } from "./images.js";
-import { mergeSynced, saveSynced, sortByPriority } from "./merge.js";
+import { saveSynced } from "./merge.js";
 import { pushLocalStatuses } from "./push.js";
 
 export interface SyncOptions {
@@ -466,11 +466,17 @@ export async function syncLinear(
 		);
 	}
 
-	sortByPriority(tasks, config.priority_order);
-	await saveSynced(
-		{ cycleId: cycleId ?? `team:${teamId}`, cycleName },
-		mergeSynced(tasks, existingData, singleIssueId, config.priority_order),
-	);
+	await saveSynced({ cycleId: cycleId ?? `team:${teamId}`, cycleName }, tasks, {
+		singleIssueId,
+		priorityOrder: config.priority_order,
+		pull: (task, cached) =>
+			resolvePull(
+				cached.localStatus,
+				task.status,
+				statusTransitions,
+				localConfig,
+			),
+	});
 
 	if (singleIssueId) {
 		console.log(`\n✅ Synced issue ${singleIssueId}.`);

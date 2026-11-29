@@ -10,11 +10,12 @@ import {
 	type StatusTransitions,
 	withRetry,
 } from "../../utils.js";
+import { writeFileAtomic } from "../atomic-file.js";
 import { buildConfig, buildLocalConfig } from "../config-builder.js";
 import type { LocalBoard } from "../local/types.js";
 import { renameTickets, stampFor } from "../order/store.js";
 import type { MigrateOptions } from "./linear.js";
-import { type MigrationFile, writeFileAtomic } from "./mapping.js";
+import type { MigrationFile } from "./mapping.js";
 import type { LinearTarget } from "./target.js";
 
 export async function switchToLinear(

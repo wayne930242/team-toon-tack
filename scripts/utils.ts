@@ -12,6 +12,8 @@ import {
 	sourceTypeOf,
 } from "./lib/adapters/registry.js";
 import type { SourceIssue } from "./lib/adapters/types.js";
+import { writeFileAtomic } from "./lib/atomic-file.js";
+import { withFileLock } from "./lib/file-lock.js";
 import {
 	authMode,
 	createLinearClient,
@@ -471,8 +473,7 @@ export async function loadCycleData(): Promise<CycleData | null> {
 }
 
 export async function saveCycleData(data: CycleData): Promise<void> {
-	const toonString = encode(data);
-	await fs.writeFile(getPaths().cyclePath, toonString, "utf-8");
+	await writeFileAtomic(getPaths().cyclePath, encode(data));
 }
 
 /**
@@ -480,15 +481,30 @@ export async function saveCycleData(data: CycleData): Promise<void> {
  * `change` gets the current data (null when there is none) and returns
  * what to write, or null to write nothing. Returns what was written, else
  * the data `change` saw.
+ *
+ * The read and the write happen under `cycle.toon.lock`, and `change` sees
+ * the file as it is then, not as the command read it at start: a command
+ * changes its own tickets in it, so two commands at once keep both
+ * changes. The write is atomic.
  */
 export async function updateCycleData(
 	change: (current: CycleData | null) => CycleData | null | undefined,
 ): Promise<CycleData | null> {
-	const current = await loadCycleData();
-	const next = change(current);
-	if (!next) return current;
-	await saveCycleData(next);
-	return next;
+	const { cyclePath } = getPaths();
+	return withFileLock(
+		`${cyclePath}.lock`,
+		(holder) =>
+			new Error(
+				`${cyclePath} is locked by ${holder}. Wait for that command to finish; if none runs, remove ${cyclePath}.lock.`,
+			),
+		async () => {
+			const current = await loadCycleData();
+			const next = change(current);
+			if (!next) return current;
+			await saveCycleData(next);
+			return next;
+		},
+	);
 }
 
 /** Put `tasks` into `data`: each replaces the task of its id, else is appended. */
@@ -502,13 +518,11 @@ export function putTasks(data: CycleData, tasks: Task[]): CycleData {
 }
 
 export async function saveConfig(config: Config): Promise<void> {
-	const toonString = encode(config);
-	await fs.writeFile(getPaths().configPath, toonString, "utf-8");
+	await writeFileAtomic(getPaths().configPath, encode(config));
 }
 
 export async function saveLocalConfig(config: LocalConfig): Promise<void> {
-	const toonString = encode(config);
-	await fs.writeFile(getPaths().localPath, toonString, "utf-8");
+	await writeFileAtomic(getPaths().localPath, encode(config));
 }
 
 // Get first team key from config

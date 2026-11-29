@@ -210,8 +210,7 @@ test("control: two claims one after the other both stay in cycle.toon", async ()
 	});
 });
 
-// Red until B5.
-test.skip("CycleCache#1 NoLostLocalChange: two claims at once both stay in cycle.toon", async () => {
+test("CycleCache#1 NoLostLocalChange: two claims at once both stay in cycle.toon", async () => {
 	const ws = makeLinearWorkspace({
 		"MP-1": { state: "s-todo" },
 		"MP-2": { state: "s-todo" },
@@ -233,8 +232,7 @@ test.skip("CycleCache#1 NoLostLocalChange: two claims at once both stay in cycle
 	});
 });
 
-// Red until B5.
-test.skip("CycleCache#2 NoLostLocalChange: a sync running across a claim keeps the claim", async () => {
+test("CycleCache#2 NoLostLocalChange: a sync running across a claim keeps the claim", async () => {
 	const ws = makeLinearWorkspace(
 		{ "MP-1": { state: "s-todo" } },
 		{ localConfig: { status_source: "local" } },

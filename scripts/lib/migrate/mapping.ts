@@ -7,6 +7,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { decode, encode } from "@toon-format/toon";
 import { withRetry } from "../../utils.js";
+import { writeFileAtomic } from "../atomic-file.js";
 import { localBoardDir } from "../local/store.js";
 
 export class MigrateError extends Error {}
@@ -84,16 +85,6 @@ export async function readMapping(): Promise<MigrationFile | undefined> {
 			`${mappingPath()}: ${error instanceof Error ? error.message : error}`,
 		);
 	}
-}
-
-/** Write to a temp file, then rename: a crash leaves the old file or the new. */
-export async function writeFileAtomic(
-	file: string,
-	content: string,
-): Promise<void> {
-	const temp = `${file}.${process.pid}.tmp`;
-	await fs.writeFile(temp, content, "utf8");
-	await fs.rename(temp, file);
 }
 
 export async function writeMapping(mapping: MigrationFile): Promise<void> {
