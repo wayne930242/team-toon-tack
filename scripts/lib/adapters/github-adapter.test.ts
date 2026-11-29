@@ -202,9 +202,37 @@ test("assignees are logins; the current user is matched among several", async ()
 });
 
 test("users are the repo's assignable logins", async () => {
-	const { adapter } = github({}, {}, { assignable: ["wayne930242", "octocat"] });
+	const { adapter } = github(
+		{},
+		{},
+		{ assignable: ["wayne930242", "octocat"] },
+	);
 	expect((await adapter.getUsers("x")).map((u) => u.login)).toEqual([
 		"wayne930242",
 		"octocat",
 	]);
+});
+
+test("one assignee is asked of GitHub (assignee=<login>); several are matched here (rv1-F005)", async () => {
+	const issues: Record<string, ForgeIssueSeed> = {
+		"1": { assignees: ["wayne930242"] },
+		"2": { assignees: ["octocat"] },
+		"3": { assignees: ["hubot"] },
+	};
+	const one = github(issues);
+	const mine = await one.adapter.getIssues({
+		teamId: "x",
+		assigneeEmails: ["wayne930242"],
+	});
+	expect(mine.map((i) => i.id)).toEqual(["SKALD-1"]);
+	expect(one.requests.filter((r) => r.includes("/issues?"))).toEqual([
+		"GET repos/wayne930242/skald/issues?state=all&assignee=wayne930242&per_page=100&page=1",
+	]);
+	const two = github(issues);
+	const ours = await two.adapter.getIssues({
+		teamId: "x",
+		assigneeEmails: ["wayne930242", "octocat"],
+	});
+	expect(ours.map((i) => i.id)).toEqual(["SKALD-2", "SKALD-1"]);
+	expect(two.requests.some((r) => r.includes("assignee="))).toBe(false);
 });

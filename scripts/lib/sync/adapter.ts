@@ -36,6 +36,18 @@ import {
 	updateTarget,
 } from "./push.js";
 
+/** One issue past the cap is asked for, so a cut-off list is known. */
+export const FETCH_LIMIT = MAX_FETCHED_ISSUES + 1;
+
+/** At most the cap; warns, as Linear's sync does, when more matched. */
+export function capFetched(issues: SourceIssue[]): SourceIssue[] {
+	if (issues.length <= MAX_FETCHED_ISSUES) return issues;
+	console.warn(
+		`\nWarning: stopped at ${MAX_FETCHED_ISSUES} issues; more matched the filter.`,
+	);
+	return issues.slice(0, MAX_FETCHED_ISSUES);
+}
+
 export interface AdapterSyncHooks {
 	/** The source's name in messages ("Pushed 3 status updates to Trello.") */
 	sourceName: string;
@@ -210,14 +222,16 @@ export async function syncThroughAdapter(
 					singleIssue,
 			];
 		} else {
-			issues = await adapter.getIssues({
-				teamId,
-				statusNames: syncAll ? undefined : syncStatuses,
-				labelNames: filterLabels,
-				assigneeEmails: userEmails.length > 0 ? userEmails : undefined,
-				excludeLabels: localConfig.exclude_labels,
-				limit: MAX_FETCHED_ISSUES,
-			});
+			issues = capFetched(
+				await adapter.getIssues({
+					teamId,
+					statusNames: syncAll ? undefined : syncStatuses,
+					labelNames: filterLabels,
+					assigneeEmails: userEmails.length > 0 ? userEmails : undefined,
+					excludeLabels: localConfig.exclude_labels,
+					limit: FETCH_LIMIT,
+				}),
+			);
 			// Local work that left the filter (sent to review), or a ticket
 			// whose local status waits for a push, stays while it is open
 			const have = new Set(issues.map((i) => i.id));

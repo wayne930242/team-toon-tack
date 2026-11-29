@@ -182,9 +182,12 @@ export class GitHubAdapter implements TaskSourceAdapter {
 
 		const matching = (items: GhIssue[]) =>
 			items.map((raw) => this.toIssue(raw)).filter(keep);
+		// One login is asked of GitHub; several are matched here
+		const [only] = assignees.size === 1 ? [...assignees] : [];
+		const byAssignee = only ? `&assignee=${encodeURIComponent(only)}` : "";
 		const raw = await fetchAllPages<GhIssue>(
 			this.transport,
-			`${this.base}/issues?state=${closedWanted ? "all" : "open"}`,
+			`${this.base}/issues?state=${closedWanted ? "all" : "open"}${byAssignee}`,
 			"listing issues",
 			{ until: (items) => matching(items).length >= limit },
 		);
