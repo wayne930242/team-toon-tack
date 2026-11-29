@@ -13,6 +13,8 @@ import {
 export interface SourceTarget {
 	adapter: TaskSourceAdapter;
 	status: SourceStatus;
+	/** Every status of the team at the source */
+	statuses: SourceStatus[];
 }
 
 export type Outcome<T> = { ok: true; value: T } | { ok: false; reason: string };
@@ -43,7 +45,7 @@ export async function resolveSourceTarget(
 				reason: `the source has no status "${statusName}" (it has ${statuses.map((s) => s.name).join(", ") || "none"})`,
 			};
 		}
-		return { ok: true, value: { adapter, status } };
+		return { ok: true, value: { adapter, status, statuses } };
 	} catch (error) {
 		return {
 			ok: false,

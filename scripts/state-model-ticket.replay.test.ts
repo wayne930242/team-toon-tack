@@ -248,8 +248,7 @@ test("CycleCache#2 NoLostLocalChange: a sync running across a claim keeps the cl
 
 // --- CycleCache: ExclusiveClaim (stale cache on a second machine) -------------
 
-// Red until C2.
-test.skip("CycleCache#3 ExclusiveClaim: a second machine's stale cache cannot claim a ticket already In Progress", async () => {
+test("CycleCache#3 ExclusiveClaim: a second machine's stale cache cannot claim a ticket already In Progress", async () => {
 	const boxA = makeLinearWorkspace({ "MP-1": { state: "s-todo" } });
 	const boxB = makeLinearWorkspace(
 		{ "MP-1": { state: "s-todo" } },

@@ -41,8 +41,10 @@ const NO_PENDING_MESSAGE = "✅ 沒有待處理的任務，所有工作已完成
 const HELP = `Usage: ttt claim [issue-id...] [options]
 
 Claim ticket(s): move them to in-progress locally and on the remote source.
-In remote mode the source moves first: a ticket it refuses stays as it was,
-and claim exits 1.
+In remote mode claim reads each ticket at the source first and refuses one
+another agent already moved on (in progress, in review, done); this narrows,
+but cannot close, the window in which two machines both claim it. Then the
+source moves first: a ticket it refuses stays as it was, and claim exits 1.
 Alias: ttt work-on
 
 Arguments:
@@ -294,6 +296,56 @@ async function pushRemoteStatus(
 }
 
 /**
+ * Read the ticket at the source before claiming it: one another agent
+ * already moved on (in progress, in review, done, canceled) is refused,
+ * whatever this machine's cycle.toon says. This narrows the window in which
+ * two machines both claim a ticket; it cannot close it, since the source
+ * offers no compare-and-set on status.
+ */
+async function stillFree(
+	remote: SourceTarget,
+	task: Task,
+	config: Config,
+	localConfig: LocalConfig,
+	sourceName: string,
+): Promise<boolean> {
+	let status: string | undefined;
+	try {
+		status = (await remote.adapter.searchIssue(task.id))?.status;
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		console.error(
+			`❌ ${sourceName}: ${task.id} 未更新 (cannot read it: ${message})`,
+		);
+		return false;
+	}
+	if (status === undefined) {
+		console.error(
+			`❌ ${sourceName}: ${task.id} 未更新 (not found at the source)`,
+		);
+		return false;
+	}
+	const type = remote.statuses.find((s) => s.name === status)?.type;
+	const moved =
+		mapRemoteToLocalStatus(
+			status,
+			getStatusTransitions(config),
+			localConfig,
+		) !== "pending" ||
+		type === "started" ||
+		type === "completed" ||
+		type === "canceled";
+	if (moved) {
+		console.error(
+			`❌ ${sourceName}: ${task.id} is already ${status} at the source; not claimed. 'ttt sync ${task.id}' refreshes this machine's copy. (claim checks the source first: that narrows, but cannot close, the window in which two machines both claim a ticket.)`,
+		);
+		return false;
+	}
+	task.status = status;
+	return true;
+}
+
+/**
  * Claim the tickets: at the source first in remote mode, then in
  * cycle.toon. A ticket the source refused is left as it was. Returns the
  * tickets claimed.
@@ -324,6 +376,12 @@ async function applyClaims(
 
 	const claimed: Task[] = [];
 	for (const task of toClaim) {
+		if (
+			remote &&
+			!(await stillFree(remote, task, config, localConfig, sourceName))
+		) {
+			continue;
+		}
 		if (
 			remote &&
 			!(await pushRemoteStatus(
