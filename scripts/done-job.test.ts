@@ -312,7 +312,7 @@ test("ttt done --from-remote -m on a Done ticket whose comment cannot be posted 
 	const workspace = makeLinearWorkspace({ "MP-1": { state: "s-done" } });
 	const repo = makeRepo();
 
-	const { exitCode, stdout } = await runCli(
+	const { exitCode, stdout, stderr } = await runCli(
 		workspace,
 		"done-job.ts",
 		["MP-1", "--from-remote", "-m", "merged", "--repo", repo.dir],
@@ -320,5 +320,5 @@ test("ttt done --from-remote -m on a Done ticket whose comment cannot be posted 
 	);
 
 	assert.equal(exitCode, 1, stdout);
-	assert.match(stdout + "", /MP-1/);
+	assert.match(stderr, /MP-1 is Done, but the completion comment is missing/);
 });
