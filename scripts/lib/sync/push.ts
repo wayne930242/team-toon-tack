@@ -56,6 +56,11 @@ export interface PushResult {
 	failed: string[];
 }
 
+/** The progress line a push starts with; the caller prints it before its queries. */
+export function announcePush(sourceName: string): void {
+	console.log(`Pushing local status changes to ${sourceName}...`);
+}
+
 /**
  * Push every task that needs it. A ticket that fails is reported and the
  * rest still go; the caller exits non-zero when any failed.
@@ -64,7 +69,6 @@ export async function pushLocalStatuses(
 	tasks: Task[],
 	plan: PushPlan,
 ): Promise<PushResult> {
-	console.log(`Pushing local status changes to ${plan.sourceName}...`);
 	let pushCount = 0;
 	const failed: string[] = [];
 

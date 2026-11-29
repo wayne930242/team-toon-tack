@@ -34,6 +34,7 @@ import { getSyncStatuses } from "../status-helpers.js";
 import { downloadEmbeddedImages } from "./images.js";
 import { saveSynced } from "./merge.js";
 import {
+	announcePush,
 	type PushResult,
 	pushLocalStatuses,
 	reportPushFailures,
@@ -400,6 +401,7 @@ export async function syncLinear(
 		const toPush = single
 			? existingData.tasks.filter((t) => t.id === single.identifier)
 			: existingData.tasks;
+		announcePush("Linear");
 		pushed = await pushLocalStatuses(toPush, {
 			sourceName: "Linear",
 			targetFor: (task) => updateTarget(task, statusTransitions, localConfig),

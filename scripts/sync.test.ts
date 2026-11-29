@@ -436,3 +436,16 @@ test("sync (Linear): --update reads cycle.toon after the cycle query, so a compl
 		false,
 	);
 });
+
+test("sync (Trello): --update says it is pushing before it reads the board's lists (B-F007)", async () => {
+	const ws = makeTrelloWorkspace(
+		{ TodoCard: { list: "list-todo" } },
+		{ localConfig: { status_source: "local" } },
+	);
+	const run = await runCli(ws, "sync.ts", ["--update"], {
+		MOCK_TRELLO_FAIL_LISTS: "1",
+	});
+	assert.equal(run.exitCode, 1);
+	assert.match(run.stdout, /Pushing local status changes to Trello\.\.\./);
+	assert.match(run.stderr, /Trello API error \(500\)/);
+});

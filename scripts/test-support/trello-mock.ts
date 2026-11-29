@@ -12,6 +12,7 @@
  * Failure switches, each a comma-separated list of shortLinks:
  * MOCK_TRELLO_FAIL_UPDATE refuses a card move, MOCK_TRELLO_FAIL_COMMENT a
  * comment, MOCK_TRELLO_FAIL_GET answers a card read with a 500.
+ * MOCK_TRELLO_FAIL_LISTS=1 answers the board's list query with a 500.
  * MOCK_TRELLO_GATEWAY_ECHO=1 answers every request with a 502 whose body
  * echoes the request URL, key and token included, as some gateways do.
  */
@@ -103,6 +104,9 @@ function respond(
 	const board = load();
 	if (path === "/1/members/me") return json({ id: "me", username: "me" });
 	if (path === `/1/boards/${BOARD}/lists`) {
+		if (process.env.MOCK_TRELLO_FAIL_LISTS) {
+			return fail(500, "Internal server error");
+		}
 		return json(
 			board.lists.map((l, pos) => ({
 				...l,

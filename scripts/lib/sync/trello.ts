@@ -26,6 +26,7 @@ import { downloadEmbeddedImages } from "./images.js";
 import { isLocalWork, type SyncOptions } from "./linear.js";
 import { saveSynced } from "./merge.js";
 import {
+	announcePush,
 	type PushResult,
 	pushLocalStatuses,
 	reportPushFailures,
@@ -124,6 +125,7 @@ export async function syncTrello(
 						(t.sourceId ?? t.linearId) === singleIssue.sourceId,
 				)
 			: existingData.tasks;
+		announcePush("Trello");
 		// Statuses are lists; their ids come from the board
 		const statuses = await adapter.getStatuses(teamId);
 		const statusIdMap = new Map(statuses.map((s) => [s.name, s.id]));
