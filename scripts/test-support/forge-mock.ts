@@ -292,7 +292,10 @@ export function answer(
 			body: {
 				number: Number(pullPath[1]),
 				state: seed.state ?? "open",
-				head: { ref: seed.head ?? "" },
+				head: {
+					ref: seed.head ?? "",
+					repo: { full_name: seed.fork ? "someone/fork" : state.repo },
+				},
 			},
 		};
 	}

@@ -244,6 +244,8 @@ function answerRead(
 				iid: Number(mergeRequest[1]),
 				state: (seed.state ?? "open") === "open" ? "opened" : "closed",
 				source_branch: seed.head ?? "",
+				source_project_id: seed.fork ? 999 : state.projectId,
+				target_project_id: state.projectId,
 			},
 		};
 	}

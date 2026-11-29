@@ -19,6 +19,8 @@ export interface ForgeIssueSeed {
 	pull?: boolean;
 	/** A pull request's head branch */
 	head?: string;
+	/** A pull request whose head branch is in a fork */
+	fork?: boolean;
 	/** GitLab: the issue type (default issue) */
 	kind?: "issue" | "incident" | "task";
 	/** The parent issue's number (sub-issues) */

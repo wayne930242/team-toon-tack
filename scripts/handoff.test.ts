@@ -25,6 +25,7 @@ function workspace() {
 			"3": { labels: [LABEL], assignees: ["wayne930242"] },
 			"7": { pull: true, head: repo.branch },
 			"8": { pull: true, head: repo.branch, state: "closed" },
+			"9": { pull: true, head: repo.branch, fork: true },
 		},
 		{ labels: { in_progress: LABEL } },
 	);
@@ -122,14 +123,24 @@ test("each value that fails verification is refused before the preview", async (
 		],
 		[["--pr", "8"], /--pr 8 is not open/],
 		[["--pr", "3"], /--pr 3 is not a pull request/],
+		[["--pr", "9"], /--pr 9 comes from another repository/],
+		[["--next", "two\nlines"], /--next must be one line/],
+		[["--blocker", "a\nb"], /--blocker must be one line/],
+		[["--next", "Check tests[2]: a,b"], /would not read back/],
+		[
+			["--reviewed-head", repo.pushed, "--review", "x [1]: y"],
+			/would not read back/,
+		],
 		[["--order", "skald/2026-11-30-a"], /not a work order/],
 	];
 	for (const [extra, refusal] of cases) {
 		const args = base();
+		const inPlace = extra[0] === "--head" || extra[0] === "--next";
 		if (extra[0] === "--head") args[4] = extra[1];
+		if (extra[0] === "--next") args[6] = extra[1];
 		const shown = await run(ws, [
 			...args,
-			...(extra[0] === "--head" ? [] : extra),
+			...(inPlace ? [] : extra),
 			"--dry-run",
 		]);
 		expect(shown.exitCode, extra.join(" ")).toBe(1);
@@ -257,6 +268,7 @@ test("on GitLab, --pr is an open merge request of the branch, and --release take
 			"3": { labels: [LABEL], assignees: ["wayne930242", "octocat"] },
 			"7": { pull: true, head: repo.branch },
 			"8": { pull: true, head: "other" },
+			"9": { pull: true, head: repo.branch, fork: true },
 		},
 		{
 			labels: { in_progress: LABEL },
@@ -266,6 +278,9 @@ test("on GitLab, --pr is an open merge request of the branch, and --release take
 	const wrong = await run(ws, [...base(["--pr", "8"]), "--dry-run"]);
 	expect(wrong.exitCode).toBe(1);
 	expect(wrong.stderr).toContain("--pr 8 is the pull request of other");
+	const fork = await run(ws, [...base(["--pr", "9"]), "--dry-run"]);
+	expect(fork.exitCode).toBe(1);
+	expect(fork.stderr).toContain("--pr 9 comes from another repository");
 	const shown = await preview(ws, ["--pr", "!7", "--release"]);
 	expect(shown.body).toContain("pr: 7");
 	const posted = await run(ws, [
@@ -280,4 +295,38 @@ test("on GitLab, --pr is an open merge request of the branch, and --release take
 	expect(issue.assignees).toEqual(["octocat"]);
 	expect(issue.labels).toEqual([LABEL]);
 	expect(posted.stderr).toContain("still assigned to octocat, label kept");
+});
+
+test("--release that the source refuses posts nothing and exits 1", async () => {
+	const ws = workspace();
+	const shown = await preview(ws, ["--release"]);
+	const posted = await runCli(
+		ws,
+		"handoff.ts",
+		[...base(["--release"]), "--digest", shown.digest, "--at", shown.at],
+		{ MOCK_FORGE_FAIL_WRITE: "unassign:500" },
+		undefined,
+		repo.checkout,
+	);
+	expect(posted.exitCode).toBe(1);
+	expect(posted.stderr).toContain("release of SKALD-3 refused");
+	expect(comments(ws)).toEqual([]);
+});
+
+test("--release that succeeds but whose post fails says so and exits 1", async () => {
+	const ws = workspace();
+	const shown = await preview(ws, ["--release"]);
+	const posted = await runCli(
+		ws,
+		"handoff.ts",
+		[...base(["--release"]), "--digest", shown.digest, "--at", shown.at],
+		{ MOCK_FORGE_FAIL_WRITE: "comments:500" },
+		undefined,
+		repo.checkout,
+	);
+	expect(posted.exitCode).toBe(1);
+	expect(posted.stderr).toContain(
+		"released; handoff not posted: preview again without --release",
+	);
+	expect(readForge(ws).issues["3"].assignees).toEqual([]);
 });

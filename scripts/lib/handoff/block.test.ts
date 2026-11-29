@@ -5,6 +5,7 @@ import {
 	handoffBody,
 	parseHandoffs,
 	parseTestArg,
+	readsBack,
 	sameMarker,
 } from "./block.js";
 
@@ -71,4 +72,10 @@ test("--tests reads <cmd> @ <sha> = <result> at the last separators", () => {
 	});
 	expect(parseTestArg("bun test")).toBeNull();
 	expect(parseTestArg("bun test = pass")).toBeNull();
+});
+
+test("a block whose text would not decode as written does not read back", () => {
+	expect(readsBack(HANDOFF)).toBe(true);
+	expect(readsBack({ ...HANDOFF, next: "Check tests[2]: a,b" })).toBe(false);
+	expect(readsBack({ ...HANDOFF, review: "x [1]: y" })).toBe(false);
 });

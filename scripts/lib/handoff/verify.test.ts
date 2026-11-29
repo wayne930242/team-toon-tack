@@ -66,15 +66,24 @@ test("a reviewed head or a test commit is the head or its ancestor", () => {
 });
 
 test("the PR is open on the branch; the order is here and holds the ticket", () => {
-	expect(verifyPullRequest(5, branch, { open: true, branch })).toBe(5);
+	expect(
+		verifyPullRequest(5, branch, { open: true, branch, sameRepo: true }),
+	).toBe(5);
+	expect(() =>
+		verifyPullRequest(5, branch, { open: true, branch, sameRepo: false }),
+	).toThrow(/comes from another repository/);
 	expect(() => verifyPullRequest(5, branch, null)).toThrow(
 		/not a pull request/,
 	);
-	expect(() => verifyPullRequest(5, branch, { open: false, branch })).toThrow(
-		/not open/,
-	);
 	expect(() =>
-		verifyPullRequest(5, branch, { open: true, branch: "other" }),
+		verifyPullRequest(5, branch, { open: false, branch, sameRepo: true }),
+	).toThrow(/not open/);
+	expect(() =>
+		verifyPullRequest(5, branch, {
+			open: true,
+			branch: "other",
+			sameRepo: true,
+		}),
 	).toThrow(/pull request of other/);
 	const order = {
 		id: "skald/2026-11-30-a",
