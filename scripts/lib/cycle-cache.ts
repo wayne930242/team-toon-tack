@@ -165,7 +165,10 @@ export interface TicketWrite<W extends Writer = Writer> {
 /** What one command writes to cycle.toon. */
 export interface CacheWrite<W extends Writer = Writer> {
 	tickets?: TicketWrite<W>[];
-	/** Ids of tickets to drop, as cycle.toon holds them before this write */
+	/**
+	 * Ids of tickets to drop, as cycle.toon holds them before this write:
+	 * every row under the id goes
+	 */
 	remove?: string[];
 	/**
 	 * The cycle cycle.toon holds after the write (a sync, a migration). With
@@ -263,10 +266,13 @@ export async function writeTickets<W extends Writer>(
 			touched.add(index);
 		}
 		checkRenames(tasks, before, touched);
-		const removed = new Set(
-			(write.remove ?? []).flatMap((id) => rows.get(id) ?? []),
-		);
-		tasks = tasks.filter((_, index) => !removed.has(index));
+		// Every row under a removed id, as cycle.toon held it before the
+		// write or as the write added it (F012)
+		const dropped = new Set(write.remove);
+		tasks = tasks.filter((task, index) => {
+			const id = index < before.length ? before[index].id : task.id;
+			return !dropped.has(id);
+		});
 		if (write.sortedIds) {
 			const rank = new Map(write.sortedIds.map((id, index) => [id, index]));
 			const last = write.sortedIds.length;

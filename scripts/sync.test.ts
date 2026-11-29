@@ -782,3 +782,20 @@ test("sync (Linear): a sync that fails after its push still records the reviews 
 		undefined,
 	);
 });
+
+test("sync (Linear): a full sync drops every copy of a ticket that left the filter (F012)", async () => {
+	const ws = makeLinearWorkspace({
+		"MP-1": { state: "s-backlog" },
+		"MP-2": { state: "s-todo" },
+	});
+	editCycle(ws, (d) => {
+		d.tasks.push({ ...d.tasks[0] });
+	});
+	assert.equal(readCycle(ws).tasks.filter((t) => t.id === "MP-1").length, 2);
+	const run = await runCli(ws, "sync.ts", []);
+	assert.equal(run.exitCode, 0, run.stderr);
+	assert.deepEqual(
+		readCycle(ws).tasks.map((t) => t.id),
+		["MP-2"],
+	);
+});

@@ -8,7 +8,11 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { decode, encode } from "@toon-format/toon";
-import type { CycleData, Task } from "../utils.js";
+import {
+	type CycleData,
+	removeTaskFromCycleData,
+	type Task,
+} from "../utils.js";
 import { loadCycleData, writeTickets } from "./cycle-cache.js";
 
 const savedToonDir = process.env.TOON_DIR;
@@ -164,5 +168,18 @@ test("only migrate renames a ticket", async () => {
 			tickets: [{ id: "MP-1", fields: { id: "MP-9" } }],
 		})),
 		/sync may not rename MP-1 to MP-9/,
+	);
+});
+
+test("a removal drops every row cycle.toon holds under the id (F012)", async () => {
+	workspace([
+		task("MP-1", { title: "first" }),
+		task("MP-2"),
+		task("MP-1", { title: "second" }),
+	]);
+	await removeTaskFromCycleData("MP-1", await loadCycleData());
+	assert.deepEqual(
+		(await loadCycleData())?.tasks.map((t) => t.id),
+		["MP-2"],
 	);
 });
