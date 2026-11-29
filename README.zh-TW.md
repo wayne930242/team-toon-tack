@@ -2,7 +2,7 @@
 
 繁體中文 | [English](./README.md)
 
-`ttt` 是給 Claude Code、Codex 等程式開發代理使用的任務指令工具，支援 Linear、Trello、本機看板和 GitHub issue（唯讀預覽）。
+`ttt` 是給 Claude Code、Codex 等程式開發代理使用的任務指令工具，支援 Linear、Trello、本機看板和 GitHub issue。
 代理可以直接從本機的 TOON 快取讀取週期資料，不必反覆呼叫 API 或 MCP。
 
 ## 為什麼用 ttt
@@ -142,10 +142,9 @@ ttt init --source local --team MP --statuses 'Todo,In Progress,Review:started,Sh
 分配任務編號時會上鎖，已分配的編號不會重複使用。
 看板留在 Git 不追蹤的 `.ttt` 裡；請備份或 [移轉到 Linear](#ttt-migrate)。
 
-### GitHub（唯讀預覽）
+### GitHub
 
-GitHub 工作區透過已登入的 [GitHub CLI](https://cli.github.com) 讀取單一儲存庫的 issue；ttt 執行 `gh api`，從不讀取權杖。
-這一版只能讀：`claim`、`done`、`comment`、`create`、`assign`、`edit`、`cancel`、`status --set`、`sync --update`，以及會移動票的工單步驟，在 GitHub 上都會在送出任何請求前拒絕執行。
+GitHub 工作區透過已登入的 [GitHub CLI](https://cli.github.com) 處理單一儲存庫的 issue；ttt 執行 `gh api`，從不讀取權杖。
 
 ```bash
 gh auth login --hostname github.com
@@ -160,6 +159,22 @@ ttt init --source github --repo owner/name --in-progress-label "status: in progr
 每個指令都接受 `42`、`'#42'`（要加引號，`#` 在 shell 會開始註解）、大小寫皆可的 `SKALD-42`、`wayne930242/skald#42` 或 issue 網址。
 其他儲存庫或主機的票，以及 pull request（其網址、`!42`，或 GitHub 回報為 pull request 的編號）都會被拒絕。
 狀態由 issue 推得：`Open`、對應的標籤（審查中優先於進行中）、`Closed`，以及 `Not planned`（以不處理或重複關閉）。
+
+把票移到某個狀態時，ttt 加上該狀態的標籤、拿掉另一個對應標籤，再開啟或關閉 issue：`ttt done` 以完成關閉，`ttt cancel` 以不處理關閉，而以不處理關閉的 issue 一律不會重新開啟。
+沒有對應標籤的儲存庫仍可 `sync`、`show`、`create`、`comment`、`done` 和 `cancel`。
+`claim`、`status --set in-progress` 和 `order rework` 需要 `source.github.labels.in_progress`；`status --set in-review` 和 `order review` 需要 `source.github.labels.in_review`。
+少了它們，這些指令會在送出任何請求前拒絕，並指出要設定的鍵；`status_transitions` 也要設成同一個名稱（`in_progress`、`testing`），或用標籤旗標重跑初始化。
+對應的標籤若儲存庫沒有，指令會拒絕並列出儲存庫既有的標籤，因為 GitHub 在加標籤時會自動建立它。
+GitHub issue 沒有優先度或估點欄位，所以 `--priority` 和 `--estimate` 會被拒絕；`--parent` 建立子 issue，在無法使用子 issue 的儲存庫會被拒絕；關聯（`--blocks`、`--related`）會被拒絕。
+`create -a <帳號>` 和 `assign` 接受設定檔裡的帳號，與 `gh issue create -a` 相同；儲存庫無法指派的帳號會被拒絕，否則 GitHub 會默默丟掉它。
+
+在 GitHub 上領票時，ttt 先讀 issue，加上進行中標籤，把你加為負責人（其他負責人保留），再讀一次 issue。
+只有第二次讀到標籤、讀到你，而且沒有先前不在的人被指派時，才以 0 結束。
+已在進行中且指派給你的票再領一次，什麼都不寫。
+寫入後有兩種拒絕，每次都會收回自己寫的部分：
+
+- **有人搶領：** 在你寫入和讀回之間，有別人被指派，代表另一台機器同時領了這張票。ttt 只拿掉你的指派，以 1 結束並顯示 `contested by <帳號>`；標籤保留，因為對方也加了它。
+- **只寫成一半：** 標籤加上了，你卻不是負責人（GitHub 會默默丟掉沒有儲存庫權限的帳號，或寫入失敗），或有人拿掉了標籤。ttt 拿掉它加的標籤和你的指派，以 1 結束。
 
 ### 完成模式
 
@@ -538,7 +553,7 @@ ttt config teams     # 選擇團隊
 | 狀態 | 工作流程狀態 | 清單 | 附有類型的狀態 | 開啟／關閉與對應的標籤 |
 | 標籤 | 標籤 | 標籤 | 標籤 | 標籤 |
 | 衝刺週期 | Cycle | 不支援 | `current_cycle`（選用） | 不支援 |
-| 上層 | 上層任務 | 不支援 | `parent` | 尚未支援 |
+| 上層 | 上層任務 | 不支援 | `parent` | 子 issue（`create --parent`） |
 | 關聯 | 阻擋／相關 | 不支援 | `relations` | 不支援 |
 
 ## 授權

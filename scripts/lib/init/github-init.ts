@@ -132,17 +132,20 @@ export async function initGitHub(
 
 	console.log("\n✅ Initialization complete!\n");
 	console.log("Configuration summary:");
-	console.log("  Source: GitHub (read-only preview)");
+	console.log("  Source: GitHub");
 	console.log(`  Repository: ${project} on ${host}`);
 	console.log(
 		`  Tickets: ${key}-<number> (also 42, '#42', ${project}#42, or the issue URL)`,
 	);
 	console.log(`  User: ${login}`);
 	console.log(
-		`  In Progress label: ${inProgress ?? "(none: claim is refused)"}`,
+		`  In Progress label: ${inProgress ?? "(none: claim is refused until source.github.labels.in_progress is set)"}`,
 	);
-	console.log(`  In Review label: ${inReview ?? "(none)"}`);
+	console.log(
+		`  In Review label: ${inReview ?? "(none: order review is refused until source.github.labels.in_review is set)"}`,
+	);
 	console.log("\nNext steps:");
 	console.log("  1. Run sync: ttt sync");
 	console.log(`  2. Read a ticket: ttt show ${key}-1 --remote`);
+	if (inProgress) console.log(`  3. Claim one: ttt claim ${key}-1`);
 }

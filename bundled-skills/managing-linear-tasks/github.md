@@ -1,12 +1,11 @@
 ---
-description: GitHub issues (source github, read-only preview): init through gh, ticket id forms, what reads and what is refused.
+description: GitHub issues (source github): init through gh, ticket id forms, label-mapped statuses, the claim proof and its refusals, and what is refused.
 ---
 
-# GitHub issues (read-only preview)
+# GitHub issues
 
-A workspace whose `config.toon` has `source: { type: github }` reads the issues of one repository through the logged-in GitHub CLI.
+A workspace whose `config.toon` has `source: { type: github }` works on the issues of one repository through the logged-in GitHub CLI.
 ttt runs `gh api`; it never reads or prints the token.
-This release reads only: every command that would write to GitHub refuses with "GitHub writes arrive in the next release" before any request.
 
 ## Setup
 
@@ -35,19 +34,42 @@ Refused, before anything is read or written:
 - another repo or another host: "SKALD workspaces take wayne930242/skald on github.com only";
 - a pull request or merge request (`.../pull/42`, `!42`, or a number GitHub answers as a pull request): "is a pull request; ttt tickets are issues".
 
-## What works
+`ttt estimate 42 3` sets 3 hours on `SKALD-42`; one number alone (`ttt estimate 3`) is the current ticket's hours.
 
-- `ttt sync`: open issues assigned to you (all of them with no `current_user`), pull requests left out, comments included. `ttt sync SKALD-3` syncs one issue; a failed lookup changes nothing.
-- `ttt show`, `ttt show SKALD-3`, `ttt show 3 --remote`, `ttt show --remote` (the repo's issues for you).
-- `ttt status` without `--set`, `ttt estimate` (local only).
+## Statuses
 
 Statuses come from the issue: `Open`, the mapped in-progress and in-review labels (in review wins), `Closed`, and `Not planned` (closed as not planned or duplicate).
+Moving a ticket adds the target's label, removes the other mapped label, then opens or closes the issue.
+`ttt done` closes as completed and `ttt cancel` as not planned; an issue closed as not planned is never reopened: `ttt done` on it fails and says so.
 An issue with several assignees is yours when you are among them.
 
-## What is refused in this release
+## What a repo without mapped labels can do
 
-`claim`, `done`, `comment`, `create`, `assign`, `edit`, `cancel`, `status --set`, `sync --update`, and `ttt order review|rework|return|close`, and `ttt config teams|filters|status` (Linear only).
-For now, write with `gh` itself: `gh issue create --repo owner/name -a <login>`, `gh issue comment`, `gh issue close`.
+`sync`, `show`, `create`, `comment`, `assign`, `edit`, `done`, and `cancel` work.
+`claim`, `status --set in-progress`, and `order rework` refuse naming `source.github.labels.in_progress`; `status --set in-review` and `order review` refuse naming `source.github.labels.in_review`.
+They refuse before any request, and list the repo's labels. Ask the user which existing labels stand for In Progress and In Review; never create one with `gh label create` yourself.
+A mapped label the repo lacks is refused the same way, at the command.
+
+## Claiming
+
+`ttt claim SKALD-42` reads the issue, adds the in-progress label, adds you as an assignee (others stay), and reads it again.
+Exit 0 means that read showed the label, you, and no new assignee besides you.
+A ticket already in progress and assigned to you is a re-claim: nothing is written.
+
+| Exit 1 says | What happened | What to do |
+| --- | --- | --- |
+| `is already <label> (assigned to X)` | Someone holds it | Pick another ticket; do not retry |
+| `contested by <login>` | Another machine claimed it at the same moment; your assignment was taken back, the label stays | Leave it to them; if both backed off, ask the user |
+| `GitHub did not keep <login> as an assignee` | GitHub dropped you (no access to the repo); the label was taken back | Ask the user for repo access |
+| `the "<label>" label is gone` | Someone took the label off meanwhile; your assignment was taken back | Check the issue at GitHub before claiming again |
+| `no label stands for In Progress` | No label mapped | See the previous section |
+
+## Writing
+
+- `ttt create -t "..." -a <login> -l bug` matches `gh issue create -a <login> -l bug`; a login the repo cannot assign is refused, since GitHub would drop it silently. `--parent SKALD-1` makes a sub-issue, refused where sub-issues are unavailable.
+- `ttt comment SKALD-42 -m "..."`, `ttt done SKALD-42 -m "..."` (one completion comment, also across reruns), `ttt cancel SKALD-42 --yes`.
+- `ttt edit -l` sets the other labels and keeps the status label.
+- Refused: `--priority`, `--estimate` (GitHub has no such fields), `--blocks`, `--blocked-by`, `--related`, and `ttt config teams|filters|status` (Linear only).
 
 ## Failures
 

@@ -2,7 +2,7 @@
 
 [繁體中文](./README.zh-TW.md) | English
 
-`ttt` is a task CLI for Linear, Trello, a local board, or GitHub issues (read-only preview), built for coding agents such as Claude Code and Codex.
+`ttt` is a task CLI for Linear, Trello, a local board, or GitHub issues, built for coding agents such as Claude Code and Codex.
 Agents can read cycle data from a local TOON cache instead of making repeated API or MCP calls.
 
 ## Why ttt
@@ -142,10 +142,9 @@ Both issues record each blocks, blocked-by, or related link.
 Issue numbers are allocated under a lock and never reused.
 The board lives outside Git in `.ttt`; back it up or [migrate it to Linear](#ttt-migrate).
 
-### GitHub (read-only preview)
+### GitHub
 
-A GitHub workspace reads the issues of one repository through the logged-in [GitHub CLI](https://cli.github.com); ttt runs `gh api` and never reads the token.
-This release reads only: `claim`, `done`, `comment`, `create`, `assign`, `edit`, `cancel`, `status --set`, `sync --update`, and the order steps that move tickets refuse on GitHub before any request.
+A GitHub workspace works on the issues of one repository through the logged-in [GitHub CLI](https://cli.github.com); ttt runs `gh api` and never reads the token.
 
 ```bash
 gh auth login --hostname github.com
@@ -160,6 +159,22 @@ Users are matched by GitHub login, not email; `--user` defaults to gh's logged-i
 Every command takes a ticket as `42`, `'#42'` (quoted, since `#` starts a shell comment), `SKALD-42` in any case, `wayne930242/skald#42`, or the issue URL.
 Another repo or host, and a pull request (its URL, `!42`, or a number GitHub answers as a pull request), are refused.
 Statuses come from the issue: `Open`, the mapped labels (in review wins over in progress), `Closed`, and `Not planned` (closed as not planned or duplicate).
+
+Moving a ticket to a status adds that status's label, removes the other mapped label, then opens or closes the issue: `ttt done` closes it as completed, `ttt cancel` closes it as not planned, and an issue closed as not planned is never reopened.
+A repo without mapped labels can still `sync`, `show`, `create`, `comment`, `done`, and `cancel`.
+`claim`, `status --set in-progress`, and `order rework` need `source.github.labels.in_progress`; `status --set in-review` and `order review` need `source.github.labels.in_review`.
+Without them these commands refuse before any request and name the key to set; set the same name in `status_transitions` (`in_progress`, `testing`), or rerun init with the label flags.
+A mapped label the repo lacks is refused with the repo's labels listed, since GitHub would create it on an add.
+GitHub issues have no priority or estimate field, so `--priority` and `--estimate` are refused; `--parent` makes a sub-issue and is refused where sub-issues are unavailable; relations (`--blocks`, `--related`) are refused.
+`create -a <login>` and `assign` take a configured login, as `gh issue create -a` does, and refuse one the repo cannot assign, which GitHub would drop silently.
+
+A claim on GitHub reads the issue, adds the in-progress label, adds you as an assignee (the other assignees stay), and reads the issue again.
+It exits 0 only when that second read shows the label, you, and no one assigned who was not there before.
+A re-claim of a ticket already in progress and assigned to you writes nothing.
+It refuses in two ways after writing, and takes back its own part each time:
+
+- **Contested:** someone else was assigned between your write and your read, so another machine claimed the ticket at the same time. The claim removes only your assignment and exits 1 with `contested by <login>`; the label stays, since the other claimer added it too.
+- **Partial:** the label landed but you are not an assignee (GitHub drops a login without access to the repo silently, or the write failed), or someone took the label off. The claim removes the label it added and your assignment, and exits 1.
 
 ### Completion modes
 
@@ -538,7 +553,7 @@ Keep `.ttt` out of Git.
 | Status | Workflow state | List | Status with a type | Open/closed and mapped labels |
 | Tag | Label | Label | Label | Label |
 | Sprint | Cycle | Not supported | `current_cycle` (optional) | Not supported |
-| Parent | Parent issue | Not supported | `parent` | Not supported yet |
+| Parent | Parent issue | Not supported | `parent` | Sub-issue (`create --parent`) |
 | Relations | Blocks / related | Not supported | `relations` | Not supported |
 
 ## License

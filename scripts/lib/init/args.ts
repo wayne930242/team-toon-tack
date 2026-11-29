@@ -206,7 +206,7 @@ LOCAL SOURCE (a work board in .ttt/local, no Linear/Trello login):
                         Done, Canceled)
   Re-running init keeps the board's issues, numbering, and statuses.
 
-GITHUB SOURCE (read-only preview: sync and show; writes arrive next release):
+GITHUB SOURCE (statuses from labels the repo already has; ttt never creates one):
   --repo <owner/name>   The one repository whose issues this workspace takes
   --host <host>         GitHub host (default: github.com)
   --key <KEY>           Ticket key, tickets are KEY-<number> (default: the
