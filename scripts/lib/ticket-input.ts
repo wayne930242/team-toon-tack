@@ -1,0 +1,33 @@
+/**
+ * Ticket arguments, read the one way every command reads them: through the
+ * configured source's `parseTicketInput` (lib/adapters/registry.ts).
+ */
+import type { Config } from "../utils.js";
+import { sourceOf } from "./adapters/registry.js";
+import type { TicketInput } from "./adapters/types.js";
+
+/** What `input` names in this workspace, or why it names no ticket here. */
+export function parseTicketId(config: Config, input: string): TicketInput {
+	return sourceOf(config).parseTicketInput(input, config);
+}
+
+/**
+ * The ticket id `input` names. An input the source refuses (another repo,
+ * a pull request) exits 1 before the command reads or writes anything.
+ */
+export function resolveTicketInput(config: Config, input: string): string {
+	const parsed = parseTicketId(config, input);
+	if (!parsed.ok) {
+		console.error(`Error: ${parsed.reason}`);
+		process.exit(1);
+	}
+	return parsed.id;
+}
+
+/** Each of `inputs` resolved, in order, once each. */
+export function resolveTicketInputs(
+	config: Config,
+	inputs: string[],
+): string[] {
+	return [...new Set(inputs.map((input) => resolveTicketInput(config, input)))];
+}

@@ -4,6 +4,8 @@
 import fs from "node:fs/promises";
 import { parseOrderId } from "../lib/order/model.js";
 import { OrderError } from "../lib/order/types.js";
+import { resolveTicketInputs } from "../lib/ticket-input.js";
+import { loadConfig } from "../utils.js";
 
 export type FlagKind = "value" | "list" | "switch";
 
@@ -66,4 +68,12 @@ export async function readText(source: string): Promise<string> {
 	const chunks: Buffer[] = [];
 	for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk));
 	return Buffer.concat(chunks).toString("utf8");
+}
+
+/**
+ * Ticket arguments read as every command reads them (the source's
+ * parseTicketInput): `mp-1` is MP-1, and another repo's id is refused.
+ */
+export async function ticketArgs(inputs: string[]): Promise<string[]> {
+	return resolveTicketInputs(await loadConfig(), inputs);
 }

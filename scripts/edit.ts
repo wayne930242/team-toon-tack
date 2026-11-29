@@ -7,7 +7,9 @@ import type {
 	UpdateIssueFields,
 } from "./lib/adapters/types.js";
 import { recordSourceRead } from "./lib/cycle-cache.js";
+import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
+	findTaskByIssueId,
 	getSourceName,
 	getSourceType,
 	getTaskSourceId,
@@ -176,6 +178,12 @@ Examples:
 
 	const parsed = parseArgs(args);
 	const config = await loadConfig();
+	if (parsed.issueId !== undefined) {
+		parsed.issueId = resolveTicketInput(config, parsed.issueId);
+	}
+	for (const relation of parsed.relations) {
+		relation.issueId = resolveTicketInput(config, relation.issueId);
+	}
 	const cycleData = await loadCycleData();
 
 	let task: Task | undefined;
@@ -186,9 +194,9 @@ Examples:
 			process.exit(1);
 		}
 	} else {
-		task = cycleData?.tasks.find(
-			(t) => t.id === parsed.issueId || t.id === parsed.issueId?.toUpperCase(),
-		);
+		task = cycleData
+			? findTaskByIssueId(cycleData.tasks, parsed.issueId)
+			: undefined;
 		if (!task) {
 			const adapter = createAdapter(config);
 			const issue = await adapter.searchIssue(parsed.issueId);

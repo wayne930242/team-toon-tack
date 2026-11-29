@@ -4,8 +4,10 @@ import { select } from "@inquirer/prompts";
 import { createAdapter } from "./lib/adapters/index.js";
 import { writeTickets } from "./lib/cycle-cache.js";
 import { assigneeFields } from "./lib/remote-task.js";
+import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
 	type Config,
+	findTaskByIssueId,
 	getSourceType,
 	getTaskSourceId,
 	loadConfig,
@@ -50,9 +52,9 @@ async function findTask(
 		return inProgress;
 	}
 
-	const localTask = cycleData?.tasks.find(
-		(t) => t.id === issueId || t.id === issueId.toUpperCase(),
-	);
+	const localTask = cycleData
+		? findTaskByIssueId(cycleData.tasks, issueId)
+		: undefined;
 	if (localTask) return localTask;
 
 	const adapter = createAdapter(config);
@@ -100,7 +102,12 @@ Examples:
 
 	const parsed = parseArgs(args);
 	const config = await loadConfig();
-	const task = await findTask(parsed.issueId, config);
+	const task = await findTask(
+		parsed.issueId === undefined
+			? undefined
+			: resolveTicketInput(config, parsed.issueId),
+		config,
+	);
 
 	let assigneeKey = parsed.assignee;
 	if (!assigneeKey) {

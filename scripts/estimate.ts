@@ -1,7 +1,13 @@
 #!/usr/bin/env bun
 import { input, select } from "@inquirer/prompts";
 import { writeTickets } from "./lib/cycle-cache.js";
-import { findTaskByIssueId, loadCycleData, type Task } from "./utils.js";
+import { resolveTicketInput } from "./lib/ticket-input.js";
+import {
+	findTaskByIssueId,
+	loadConfig,
+	loadCycleData,
+	type Task,
+} from "./utils.js";
 
 /**
  * The estimate is the one field ttt estimate writes: the rest stays as
@@ -150,7 +156,12 @@ Examples:
 		process.exit(0);
 	}
 
-	const { issueId, hours, note, clear } = parseEstimateArgs(args);
+	const parsed = parseEstimateArgs(args);
+	const { hours, note, clear } = parsed;
+	const issueId =
+		parsed.issueId === undefined
+			? undefined
+			: resolveTicketInput(await loadConfig(), parsed.issueId);
 	const data = await loadCycleData();
 
 	if (!data) {

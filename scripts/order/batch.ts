@@ -37,7 +37,7 @@ import { renderOrderBlock } from "../lib/order/transfer.js";
 import { OrderError } from "../lib/order/types.js";
 import { getStatusTransitions } from "../lib/status-helpers.js";
 import { loadConfig, loadCycleData, loadLocalConfig } from "../utils.js";
-import { parseFlags, requireId } from "./args.js";
+import { parseFlags, requireId, ticketArgs } from "./args.js";
 import {
 	countByState,
 	describeTicket,
@@ -113,10 +113,11 @@ export async function cmdSet(args: string[]): Promise<void> {
 	});
 	const usage = "set <id> <ticket> [--branch --mr --head --review --tests]";
 	const id = requireId(parsed, usage);
-	const ticketId = parsed.positional[1];
-	if (!ticketId || parsed.positional.length > 2) {
+	const ticketArg = parsed.positional[1];
+	if (!ticketArg || parsed.positional.length > 2) {
 		throw new OrderError(`Usage: ttt order ${usage}`);
 	}
+	const [ticketId] = await ticketArgs([ticketArg]);
 	const stamp = stampFor(await loadLocalConfig());
 	const order = await updateOrder(id, (o) => {
 		setTicket(
@@ -141,7 +142,7 @@ export async function cmdSet(args: string[]): Promise<void> {
 export async function cmdReview(args: string[]): Promise<void> {
 	const parsed = parseFlags(args, { "--status": "value" });
 	const id = requireId(parsed, "review <id> <ticket>... [--status <name>]");
-	const ticketIds = [...new Set(parsed.positional.slice(1))];
+	const ticketIds = await ticketArgs(parsed.positional.slice(1));
 	if (ticketIds.length === 0) {
 		throw new OrderError("Usage: ttt order review <id> <ticket>...");
 	}

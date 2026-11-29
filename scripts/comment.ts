@@ -2,6 +2,7 @@
 
 import { createAdapter } from "./lib/adapters/index.js";
 import { assigneeFields } from "./lib/remote-task.js";
+import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
 	type Config,
 	findTaskByIssueId,
@@ -82,11 +83,15 @@ Examples:
 	}
 
 	const config = await loadConfig();
+	const argTicket =
+		argIssueId === undefined
+			? undefined
+			: resolveTicketInput(config, argIssueId);
 	const data = await loadCycleData();
 
 	// Find task
 	let task: Task | undefined;
-	let issueId = argIssueId;
+	let issueId = argTicket;
 
 	if (!issueId) {
 		if (!data) {

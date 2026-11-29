@@ -136,6 +136,14 @@ export interface SourceIssue {
 	relations?: SourceRelation[];
 }
 
+/**
+ * What a user typed as a ticket, read by the source: the ticket id ttt
+ * keeps it under, or why the input names no ticket of this workspace.
+ */
+export type TicketInput =
+	| { ok: true; id: string }
+	| { ok: false; reason: string };
+
 // ============================================
 // Adapter interface
 // ============================================

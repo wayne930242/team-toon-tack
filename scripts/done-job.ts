@@ -22,6 +22,7 @@ import { applyLocalStatus } from "./lib/local-status.js";
 import { sourceIssueToTask } from "./lib/remote-task.js";
 import { getStatusTransitions } from "./lib/status-helpers.js";
 import { fetchIssueDetail, syncSingleIssue } from "./lib/sync/single.js";
+import { resolveTicketInputs } from "./lib/ticket-input.js";
 import {
 	type Config,
 	type CycleData,
@@ -363,7 +364,7 @@ async function doneJob() {
 	const localConfig = await loadLocalConfig();
 	const data = await loadCycleData();
 
-	let issueIds = argIssueIds;
+	let issueIds = resolveTicketInputs(config, argIssueIds);
 	if (fromRemote) {
 		if (issueIds.length === 0) {
 			console.error("--from-remote requires an issue ID.");

@@ -15,6 +15,7 @@ import {
 	getStatusTransitions,
 	targetStatusOf,
 } from "./lib/status-helpers.js";
+import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
 	type Config,
 	findTaskByIssueId,
@@ -125,7 +126,10 @@ Examples:
 
 	// Find task
 	let task: Task | undefined;
-	let issueId = argIssueId;
+	let issueId =
+		argIssueId === undefined
+			? undefined
+			: resolveTicketInput(config, argIssueId);
 
 	if (!issueId) {
 		const inProgressTasks = data.tasks.filter(

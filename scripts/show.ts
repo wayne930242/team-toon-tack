@@ -3,6 +3,7 @@ import {
 	createAdapter,
 	type SourceStatus,
 	sourceCapabilities,
+	sourceOf,
 } from "./lib/adapters/index.js";
 import {
 	displayTaskFull,
@@ -12,8 +13,10 @@ import {
 import { carryLocalStatus } from "./lib/local-status.js";
 import { assigneeFields, sourceIssueToTask } from "./lib/remote-task.js";
 import { getStatusTransitions, getSyncStatuses } from "./lib/status-helpers.js";
+import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
 	assigneesOf,
+	findTaskByIssueId,
 	getSourceName,
 	getSourceType,
 	getUserIdentities,
@@ -461,12 +464,19 @@ Examples:
 	}
 
 	// Find issue ID: Linear-style (MP-123) or Trello shortLink (8+ alphanumeric)
-	const issueId = args.find(
+	const showConfig = await loadConfig();
+	const issueArg = args.find(
 		(arg, i) =>
 			!optionValues.has(i) &&
 			!arg.startsWith("-") &&
-			(arg.match(/^[A-Z]+-\d+$/i) || arg.match(/^[A-Za-z0-9]{8,}$/)),
+			(arg.match(/^[A-Z]+-\d+$/i) ||
+				arg.match(/^[A-Za-z0-9]{8,}$/) ||
+				sourceOf(showConfig).singleIssueId.test(arg)),
 	);
+	const issueId =
+		issueArg === undefined
+			? undefined
+			: resolveTicketInput(showConfig, issueArg);
 
 	const remoteOnlyFlag = filters.creator
 		? "--creator"
@@ -569,7 +579,7 @@ Examples:
 		let hasLocal = false;
 		const data = await loadCycleData();
 		if (data) {
-			const localTask = data.tasks.find((t) => t.id === issueId);
+			const localTask = data.tasks.find((t) => t.id === task.id);
 			if (localTask) {
 				carryLocalStatus(task, localTask);
 				hasLocal = true;
@@ -591,9 +601,7 @@ Examples:
 		process.exit(1);
 	}
 
-	const task = data.tasks.find(
-		(t) => t.id === issueId || t.id === issueId.toUpperCase(),
-	);
+	const task = findTaskByIssueId(data.tasks, issueId);
 	if (!task) {
 		console.error(`Issue ${issueId} not found in local data.`);
 		console.error("Use --remote to fetch from Linear.");

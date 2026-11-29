@@ -1,4 +1,5 @@
 import { sourceOf } from "./lib/adapters/registry.js";
+import { resolveTicketInput } from "./lib/ticket-input.js";
 import { getPaths, loadConfig, loadLocalConfig } from "./utils.js";
 
 async function sync() {
@@ -63,9 +64,11 @@ Examples:
 	const source = sourceOf(config);
 
 	// Parse issue ID argument (if provided)
-	const singleIssueId = args.find(
+	const singleArg = args.find(
 		(arg) => !arg.startsWith("-") && source.singleIssueId.test(arg),
 	);
+	const singleIssueId =
+		singleArg === undefined ? undefined : resolveTicketInput(config, singleArg);
 
 	// How the source syncs (the registry's wiring); the local board is its
 	// own source and has none

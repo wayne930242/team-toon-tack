@@ -11,7 +11,11 @@ import type { SyncOptions } from "../sync/linear.js";
 import { LinearAdapter } from "./linear-adapter.js";
 import { LocalAdapter } from "./local-adapter.js";
 import { TrelloAdapter } from "./trello-adapter.js";
-import type { TaskSourceAdapter, TaskSourceType } from "./types.js";
+import type {
+	TaskSourceAdapter,
+	TaskSourceType,
+	TicketInput,
+} from "./types.js";
 
 export interface SourceCapabilities {
 	/** Tickets live in dated cycles */
@@ -68,6 +72,12 @@ export interface SourceEntry {
 	/** A ticket id `ttt sync <id>` takes as a single ticket */
 	singleIssueId: RegExp;
 	/**
+	 * What a typed ticket names: the id ttt keeps it under, or a refusal
+	 * (another repo, a pull request). Every command reads ticket arguments
+	 * through it (resolveTicketInput)
+	 */
+	parseTicketInput: (input: string, config: Config) => TicketInput;
+	/**
 	 * What the source can do. It may depend on the config: a forge claims
 	 * only when an in-progress label is mapped
 	 */
@@ -104,6 +114,18 @@ function trelloAdapter(config: Config): TaskSourceAdapter {
 }
 
 const TEAM_KEY_ID = /^[A-Z]+-\d+$/i;
+
+/** A team key in any case is the upper-case key; anything else as typed. */
+function keyedTicketInput(input: string): TicketInput {
+	const id = input.trim();
+	return { ok: true, id: TEAM_KEY_ID.test(id) ? id.toUpperCase() : id };
+}
+
+/** A Trello card id is case-sensitive: it is taken as typed. */
+const asTyped = (input: string): TicketInput => ({
+	ok: true,
+	id: input.trim(),
+});
 /** A Trello card's shortLink (what ttt shows as its id) or its full id */
 const TRELLO_CARD_ID = /^(?:[A-Za-z0-9]{8}|[0-9a-f]{24})$/;
 
@@ -116,6 +138,7 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 			description: "Full feature support with cycles and workflows",
 		},
 		singleIssueId: TEAM_KEY_ID,
+		parseTicketInput: keyedTicketInput,
 		capabilitiesOf: () => ({
 			cycles: true,
 			parents: true,
@@ -146,6 +169,7 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 			description: "Board-based task management with lists as statuses",
 		},
 		singleIssueId: TRELLO_CARD_ID,
+		parseTicketInput: asTyped,
 		capabilitiesOf: () => ({
 			cycles: false,
 			parents: false,
@@ -177,6 +201,7 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 				"Issues kept as TOON files in .ttt/local; move them to Linear later with 'ttt migrate'",
 		},
 		singleIssueId: TEAM_KEY_ID,
+		parseTicketInput: keyedTicketInput,
 		capabilitiesOf: () => ({
 			cycles: true,
 			parents: true,

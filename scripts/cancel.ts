@@ -1,7 +1,9 @@
 #!/usr/bin/env bun
 import { confirm } from "@inquirer/prompts";
 import { createAdapter } from "./lib/adapters/index.js";
+import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
+	findTaskByIssueId,
 	getTaskSourceId,
 	loadConfig,
 	loadCycleData,
@@ -28,20 +30,21 @@ Examples:
 		process.exit(0);
 	}
 
-	const issueId = args.find((a) => !a.startsWith("-"));
+	const issueArg = args.find((a) => !a.startsWith("-"));
 	const skipConfirm = args.includes("-y") || args.includes("--yes");
 
-	if (!issueId) {
+	if (!issueArg) {
 		console.error("Issue ID is required. Usage: ttt cancel <issue-id>");
 		process.exit(1);
 	}
 
 	const config = await loadConfig();
+	const issueId = resolveTicketInput(config, issueArg);
 	const cycleData = await loadCycleData();
 
-	const task = cycleData?.tasks.find(
-		(t) => t.id === issueId || t.id === issueId.toUpperCase(),
-	);
+	const task = cycleData
+		? findTaskByIssueId(cycleData.tasks, issueId)
+		: undefined;
 
 	const displayId = task?.id ?? issueId;
 	const displayTitle = task ? ` (${task.title})` : "";

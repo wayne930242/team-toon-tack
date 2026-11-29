@@ -18,6 +18,7 @@ import {
 	stampFor,
 	withdrawClaimedTickets,
 } from "./lib/order/store.js";
+import { resolveTicketInputs } from "./lib/ticket-input.js";
 import {
 	assigneesOf,
 	getSourceName,
@@ -49,7 +50,10 @@ async function claim() {
 	const localConfig = await loadLocalConfig();
 	const pendingTasks = getPendingTasks(data, config, localConfig);
 
-	const issueIds = await resolveIssueIds(positional, pendingTasks);
+	const issueIds = resolveTicketInputs(
+		config,
+		await resolveIssueIds(positional, pendingTasks),
+	);
 
 	// Availability Check — resolve the whole batch before mutating anything
 	const resolved = await resolveTasks(data, issueIds, config, localConfig);

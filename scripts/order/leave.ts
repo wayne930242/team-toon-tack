@@ -48,7 +48,7 @@ import {
 	loadCycleData,
 	loadLocalConfig,
 } from "../utils.js";
-import { parseFlags, readText, requireId } from "./args.js";
+import { parseFlags, readText, requireId, ticketArgs } from "./args.js";
 import { describeTicket, printReopened } from "./print.js";
 
 export async function cmdDrop(args: string[]): Promise<void> {
@@ -58,10 +58,11 @@ export async function cmdDrop(args: string[]): Promise<void> {
 		"--notice": "switch",
 	});
 	const id = requireId(parsed, usage);
-	const ticketId = parsed.positional[1];
-	if (!ticketId || parsed.positional.length > 2) {
+	const ticketArg = parsed.positional[1];
+	if (!ticketArg || parsed.positional.length > 2) {
 		throw new OrderError(`Usage: ttt order ${usage}`);
 	}
+	const [ticketId] = await ticketArgs([ticketArg]);
 	const stamp = stampFor(await loadLocalConfig());
 	const dropped = await updateOrder(id, (o) =>
 		dropTicket(o, ticketId, parsed.values["--reason"] ?? "", stamp),
@@ -131,10 +132,11 @@ export async function cmdRework(args: string[]): Promise<void> {
 	const parsed = parseFlags(args, { "--reason": "value" });
 	const usage = "rework <id> <ticket> --reason <text>";
 	const id = requireId(parsed, usage);
-	const ticketId = parsed.positional[1];
-	if (!ticketId || parsed.positional.length > 2) {
+	const ticketArg = parsed.positional[1];
+	if (!ticketArg || parsed.positional.length > 2) {
 		throw new OrderError(`Usage: ttt order ${usage}`);
 	}
+	const [ticketId] = await ticketArgs([ticketArg]);
 	const reason = parsed.values["--reason"] ?? "";
 	if (!reason.trim()) throw new OrderError("rework needs --reason <text>.");
 	const config = await loadConfig();
@@ -174,7 +176,7 @@ export async function cmdReturn(args: string[]): Promise<void> {
 	const parsed = parseFlags(args, { "--reason": "value" });
 	const usage = "return <id> <ticket>... --reason <text>";
 	const id = requireId(parsed, usage);
-	const ticketIds = [...new Set(parsed.positional.slice(1))];
+	const ticketIds = await ticketArgs(parsed.positional.slice(1));
 	if (ticketIds.length === 0) {
 		throw new OrderError(`Usage: ttt order ${usage}`);
 	}
@@ -287,7 +289,7 @@ export async function cmdCarry(args: string[]): Promise<void> {
 	});
 	const usage =
 		"carry <ticket>... --to <id|auto> [--project <p>] [--from <id> | --text <file|->]";
-	const ticketIds = [...new Set(parsed.positional)];
+	const ticketIds = await ticketArgs(parsed.positional);
 	if (ticketIds.length === 0) throw new OrderError(`Usage: ttt order ${usage}`);
 	const to = parsed.values["--to"];
 	if (!to) throw new OrderError("carry needs --to <id|auto>.");
