@@ -209,12 +209,16 @@ ttt init --force                                    # 覆寫既有設定
 ```bash
 ttt sync                 # 抓取 Todo 與 In Progress 的票
 ttt sync --all           # 連其他狀態一起抓
-ttt sync MP-123          # 只抓指定的票
+ttt sync MP-123          # 只抓指定的票（Trello 用卡片的 shortLink）
 ttt sync --update        # 先推送本機的狀態變更再抓取
 ```
 
 同步會依 `local.toon` 的 `current_user` 與已設定的標籤篩選；清空 `current_user` 即可同步全團隊，但 Linear OAuth 仍須指定使用者身分。
-既有的本機狀態和工時估計會保留。
+工時估計會保留。
+remote 模式下每張票的狀態以來源為準；local 模式下本機狀態會保留，直到來源那邊有人移動這張票。
+在這台機器上進行中或審查中的票，只要在來源仍未結案，即使已不符篩選條件，也會留在 `cycle.toon`。
+只有 `--update` 會寫入來源：進行中推到進行中狀態，審查中推到測試狀態，已完成推到完成狀態，與 remote 模式的 `ttt done` 結果相同。
+同步失敗，或來源沒有指定的票時，結束代碼為 1，`cycle.toon` 不變。
 本機看板直接寫入磁碟，不需同步。
 
 ### `ttt claim`
@@ -229,12 +233,15 @@ ttt claim MP-123 --order auto --project app  # 同時記進工單
 ```
 
 已完成、已取消、審查中或受阻的票會列出並略過。
+remote 模式下，領票前會先到來源讀取每張票；不論快取怎麼寫，來源上已在進行中、審查中、已完成或已取消的票都會遭拒。這能縮小兩台機器同時領到同一張票的時間窗，但無法完全避免，因為來源的狀態更新沒有比對後寫入（compare-and-set）的機制。
+來源拒絕移動的票維持原狀，`claim` 的結束代碼為 1。
 快取沒有的票會從來源查回並存入快取，預覽時則不寫入；有任何一張票完全查不到，就一張也不領。
 之後執行完整同步時，週期外的票會從快取移除；仍可用 `ttt done --from-remote` 完成這些票。
 
 `next` 按優先度選出指派給你的待辦票；若本機看板沒有指派給你的待辦票，就選未指派且處於 Todo 狀態的票，負責人仍留空。
 `--order` 接受工單 ID 或 `auto`；後者會使用 `--project` 指定專案的開放工單（預設為存放 `.ttt` 的目錄），沒有就開下一張。
 工單若不能收票，整批會在領票前遭拒。
+票會先記進工單再移動來源狀態；來源拒絕的票會再從工單移除。
 
 ### `ttt estimate`
 
@@ -266,6 +273,7 @@ ttt done MP-123 --commit 1a2b3c4 --repo ~/projects/app  # 記下另一個工作�
 所有 ID 都須先查到並確認可處理；有任何 ID 不存在或不符合條件，整批都不會開始更新。
 已完成的票，以及 `strict_review` 模式下已在測試狀態的票，會列出並略過。
 每張票都有一行結果；驗證通過後，單張票的失敗不會中斷其餘票，但只要有失敗，結束代碼就不為零。
+加上 `--message` 時，結束代碼為 0 代表來源上已有完成留言；若狀態已移動但留言失敗，`done` 會回報 `the completion comment is missing` 並以 1 結束，重跑時只會補貼一次留言。
 列車合併後若要整批結案，請用 [`ttt order`](#ttt-order)。
 
 ### `ttt status`
@@ -281,6 +289,7 @@ ttt status MP-123 --set blocked    # 標為受阻
 
 `--set` 可用 `+1`、`-1`、`+2` 或 `-2` 在 `pending` → `in-progress` → `completed` 之間移動，也可直接指定這三個狀態。
 用 `todo` 或 `done` 可指定來源對應的狀態；Linear 若已設定受阻狀態，`blocked` 會同步到 Linear。
+remote 模式下，來源拒絕的變更不會改動這張票，結束代碼為 1。
 
 ### `ttt show`
 
@@ -394,13 +403,13 @@ ttt order close app/2026-11-11-a --merged 9a8b7c6 --version v1.2.0
 | `set` | 記下票的資料，並附加測試紀錄。 |
 | `review` | 把票移到測試；用 `--status` 指定要移到的狀態。 |
 | `train` | 記下列車分支與 MR。 |
-| `seal` | 停止收票，記下通過驗證的 head。 |
+| `seal` | 停止收票，記下通過驗證的 head；每張票都須有針對目前 head 的審查結果，除非加上 `--force`。 |
 | `drop` | 剔除指定的票並用 `--reason` 記下原因；`--notice` 會印出退回通知。 |
 | `rework` | 在同一張工單把票送回進行中。 |
 | `return` | 把票連同紀錄退回。 |
 | `carry` | 把票連同紀錄帶到另一張工單（`--to`、`--from`、`--text`）。 |
 | `export` | 印出可交接的區塊；`--handoff` 會將本機副本改為唯讀。 |
-| `import` | 讀取工單或退回通知（`--id`、`--force`、`--returns`、`--order`）。 |
+| `import` | 讀取已交接的工單或退回通知（`--id`、`--force`、`--returns`、`--order`）。 |
 | `reclaim` | 對方退回工單卻未匯出時，取回寫入權。 |
 | `close` | 合併後整批結案。 |
 

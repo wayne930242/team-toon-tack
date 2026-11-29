@@ -82,3 +82,4 @@ If a `--set` operation is performed, the remote task is added to local cycle dat
 |-------|----------|
 | `No in-progress task` | Specify issue-id or run `ttt claim` first |
 | `Issue not found` | Issue doesn't exist in remote either — check the ID |
+| `未更新` on `--set` (exit 1) | The source refused the change and nothing changed here; fix the cause and rerun |

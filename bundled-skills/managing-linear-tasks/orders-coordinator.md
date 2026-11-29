@@ -38,16 +38,17 @@ When the head moves afterwards, `show` marks it `stale: reviewed <old>, head now
 
 `rework` puts the ticket in progress in the order and at the source, with the assignee unchanged.
 On a sealed order it also reopens the order and clears the gated head, because the gate no longer covers the batch: gate the new head and seal again.
+`set --head` or `--review`, `drop`, and `return` on a sealed order reopen it the same way.
 
 ## Train and handoff
 
 1. Link the train: `ttt order train <order> --branch <train branch> --mr <!n>`. A train rebuilt under a new name is recorded the same way; the order's code need not match the train's name.
-2. When the train's closing gate is green, seal on the gated head: `ttt order seal <order> --gated-head <sha>`. Every ticket must be in review, dropped, or returned, so first drop the ones still in progress (first row above). Seal warns about each stale review.
-3. `ttt order export <order> --handoff`, and put the printed block in the train's merge request description under `Work order`. Your copy is read-only from here.
+2. When the train's closing gate is green, seal on the gated head: `ttt order seal <order> --gated-head <sha>`. Every ticket must be in review, dropped, or returned, so first drop the ones still in progress (first row above). Each ticket in review needs a review recorded on its current head (`ttt order set <order> <ticket> --review "<verdict>"`); seal refuses a missing or stale one. `--force` seals over it only when whoever owns the train accepts the gap.
+3. `ttt order export <order> --handoff`, and put the printed block in the train's merge request description under `Work order`. Your copy is read-only from here. A plain `export` (without `--handoff`) is for reading: `import` refuses it, because you could still write.
 
 ## After the handoff
 
 - **A return notice** (a `toon ttt-return` block from the integrator): `ttt order carry <tickets> --to auto --project <p> --text <file|->` takes the tickets on and records the notice on your copy. To record it without carrying: `ttt order import <file|->`. A text that holds both the order block and a notice needs `--returns`.
-- **The whole train comes back**: `ttt order import <file|->` of the integrator's `export --handoff` block makes you the writer again; when no block came back, `ttt order reclaim <order>`. Then `rework` the tickets that need fixing, record the fixes, seal with the new gated head, and export again.
+- **The whole train comes back**: `ttt order import <file|->` of the integrator's `export --handoff` block makes you the writer again; your own block from the MR description does not (import refuses it as not newer); when no block came back, `ttt order reclaim <order>`. Then `rework` the tickets that need fixing, record the fixes, seal with the new gated head, and export again.
 
 `ttt order show <order>` prints every ticket's state and history and the order's log; `ttt order --help` lists every command.

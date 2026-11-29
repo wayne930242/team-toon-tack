@@ -209,12 +209,16 @@ Refresh `cycle.toon` from the configured source.
 ```bash
 ttt sync                 # Fetch Todo and In Progress issues
 ttt sync --all           # Include other statuses
-ttt sync MP-123          # Fetch a specific issue
+ttt sync MP-123          # Fetch a specific issue (on Trello, the card's shortLink)
 ttt sync --update        # Push local status changes before fetching
 ```
 
 Sync filters by `current_user` in `local.toon` and by any configured labels; leave `current_user` empty for a team-wide sync unless using Linear OAuth, which requires an identity.
-Existing local status and effort estimates are preserved.
+Effort estimates are preserved.
+In remote mode each ticket takes its status from the source; in local mode a local status stays until the source moves the ticket.
+A ticket in progress or in review here stays in `cycle.toon` while it is open at the source, even when it left the filter.
+Only `--update` writes to the source: in-progress goes to the in-progress status, in-review to the testing status, and completed to the done status, where remote-mode `ttt done` leaves it.
+A sync that fails, or a ticket the source does not have, exits 1 and leaves `cycle.toon` unchanged.
 A local board writes directly to disk and has nothing to sync.
 
 ### `ttt claim`
@@ -229,12 +233,15 @@ ttt claim MP-123 --order auto --project app  # Also record the ticket in a work 
 ```
 
 Completed, canceled, in-review, and blocked tickets are reported and skipped.
+In remote mode, claim reads each ticket at the source first and refuses one that is already in progress, in review, done, or canceled there, whatever the cache says; this narrows the window in which two machines both claim a ticket, but cannot close it, because the source offers no compare-and-set on status.
+A ticket the source refuses to move is left as it was, and claim exits 1.
 An ID missing from the cache is fetched from the source and stored unless previewing; if an ID cannot be found at all, nothing is claimed.
 A later full sync removes cached tickets outside the cycle; `ttt done --from-remote` can still complete them.
 
 `next` selects your pending tickets by priority; on a local board, if none are assigned to you, it picks unassigned Todo tickets and leaves them unassigned.
 `--order` accepts an explicit order ID or `auto`, which uses the open order for `--project` (default: the directory holding `.ttt`) or opens the next one.
 An order that cannot take the ticket is rejected before anything is claimed.
+The ticket joins the order before the source moves, and a ticket the source refuses leaves the order again.
 
 ### `ttt estimate`
 
@@ -266,6 +273,7 @@ Options apply to every ID, and IDs repeated with different capitalization count 
 Every ID must resolve before any ticket moves; an unknown or ineligible ID aborts the batch before completion starts.
 Tickets already done, or already at the testing status under `strict_review`, are reported and skipped.
 Each ticket gets a result line; after validation, a failing ticket does not stop the rest, and any failure gives a nonzero exit code.
+With `--message`, exit 0 means the completion comment exists at the source; if the status moved but the comment failed, `done` reports `the completion comment is missing` and exits 1, and a rerun posts the comment once.
 Use [`ttt order`](#ttt-order) to close an entire train batch after merge.
 
 ### `ttt status`
@@ -281,6 +289,7 @@ ttt status MP-123 --set blocked    # Mark it as blocked
 
 `--set` accepts `+1`, `-1`, `+2`, or `-2` to move through `pending` → `in-progress` → `completed`, or those names to set the status directly.
 Use `todo` or `done` to target the corresponding source status; `blocked` syncs to Linear if a blocked status is configured.
+In remote mode a change the source refuses leaves the ticket as it was and exits 1.
 
 ### `ttt show`
 
@@ -394,13 +403,13 @@ ttt order close app/2026-11-11-a --merged 9a8b7c6 --version v1.2.0
 | `set` | Record ticket metadata and append test runs. |
 | `review` | Move tickets to testing; `--status` overrides the destination. |
 | `train` | Record the train branch and MR. |
-| `seal` | Stop taking tickets and record the gated head. |
+| `seal` | Stop taking tickets and record the gated head; requires a review on each ticket's current head unless `--force`. |
 | `drop` | Exclude a ticket with `--reason`; `--notice` prints a return notice. |
 | `rework` | Send a ticket back to in-progress within the order. |
 | `return` | Hand tickets back with their history. |
 | `carry` | Bring tickets and their history into another order (`--to`, `--from`, `--text`). |
 | `export` | Print a transferable block; `--handoff` makes the local copy read-only. |
-| `import` | Read an order or return notice (`--id`, `--force`, `--returns`, `--order`). |
+| `import` | Read a handed-off order or a return notice (`--id`, `--force`, `--returns`, `--order`). |
 | `reclaim` | Take back the pen if the order came back without an export. |
 | `close` | Complete the batch after merge. |
 

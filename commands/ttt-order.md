@@ -106,7 +106,9 @@ Commands:
         Each --tests appends one run; the sha defaults to the ticket's
         head, the result to "pass". A review is bound to the head it was
         recorded on: when --head moves without a new --review, show marks
-        the review stale (reviewed <old>, head now <new>).
+        the review stale (reviewed <old>, head now <new>). On a sealed
+        order, --head or --review opens it again and clears its gated
+        head. A merged order refuses set.
   review <id> <ticket>... [--status <name>]
         Move tickets to the testing status (assignee unchanged) and mark
         them in-review. An open order adopts a ticket it does not hold yet,
@@ -114,11 +116,20 @@ Commands:
         tickets are left where they are.
   train <id> [--branch <b>] [--mr <mr>]
         Record the train branch and its merge request.
-  seal <id> --gated-head <sha>
+  seal <id> --gated-head <sha> [--force]
         Fix the batch: no more tickets. Every ticket must be in review,
-        dropped, or returned. Sealing again records a new gated head.
-  drop <id> <ticket> --reason <text>
+        dropped, or returned, and each one in review needs a review
+        verdict recorded on its current head ('set --review'); --force
+        seals over a missing or stale one. Sealing again records a new
+        gated head.
+        A later set --head/--review, drop, rework, or return opens the
+        order again and clears the gated head: gate and seal it anew.
+  drop <id> <ticket> --reason <text> [--notice]
         Leave a ticket out of the batch; its remote status is not touched.
+        A sealed order opens again; a merged order refuses drop (return
+        the ticket instead).
+        --notice also prints a return notice block for the ticket on stdout
+        (the message goes to stderr), for the side that will carry it on.
   rework <id> <ticket> --reason <text>
         Send an in-review ticket back to work inside its order: in-progress
         here and at the source (assignee unchanged). A sealed order opens
@@ -127,8 +138,13 @@ Commands:
         Writer (normally the integrator): hand tickets back to their
         coordinator. Each is marked returned with who/when/why and keeps its
         record; its remote status goes back to in-progress (assignee
-        unchanged). Prints a return notice block for the coordinator.
-        Close skips returned tickets. Safe to repeat.
+        unchanged); a ticket canceled at the source stays canceled. Prints
+        a return notice block for the coordinator. Close skips returned
+        tickets. A sealed order opens again; a merged one stays merged.
+        Safe to repeat.
+        On a closed order nothing changes and --reason is optional: tickets
+        that were dropped or returned (not ones carried on) are printed as a
+        notice, so carry --text takes them with their history.
   carry <ticket>... --to <id|auto> [--project <p>] [--from <id> | --text <file|->]
         Coordinator: take tickets into another open order with their branch,
         MR, head, review, and test runs, plus a carried_from record. auto is
@@ -144,6 +160,9 @@ Commands:
         --handoff makes this copy read-only: the receiver writes from now on.
   import <file|-> [--id <id>] [--force] [--returns | --order]
         Read the block out of any text and become the order's writer.
+        Only a block exported with --handoff imports; a copy this machine
+        handed off takes only the receiver's later handoff, not its own
+        block back or an older one. --force skips both checks.
         A return notice is recorded on your copy instead, even a handed-off
         one, and does not change who writes. When the text holds both, pick
         with --returns or --order.
@@ -153,7 +172,8 @@ Commands:
         After the train merged: complete every in-review ticket through the
         configured completion mode, and comment MR, merge commit, version,
         and order id on each. Dropped and returned tickets are untouched.
-        Safe to rerun.
+        With status_source: local too, close completes the tickets at the
+        source. One close of an order runs at a time; safe to rerun.
 ```
 
 The default project is the directory that holds `.ttt`.
@@ -166,7 +186,8 @@ The writer's name is `TTT_ACTOR`, else `<current_user>@<hostname>`.
 | `was handed off ... read-only` | Import the returned copy, or `ttt order reclaim <id>` |
 | `takes no more tickets` | The order is sealed: claim with `--order auto` to use the next one |
 | `Cannot seal ...: MP-x still in progress` | `ttt order review <id> MP-x` or `ttt order drop <id> MP-x --reason ...` |
-| `is not sealed` on close | `ttt order seal <id> --gated-head <sha>` first; a `rework` reopens a sealed order |
+| seal refuses a missing or stale review | `ttt order set <id> MP-x --review '<verdict>'` on the current head, then seal; `--force` seals over it |
+| `is not sealed` on close | `ttt order seal <id> --gated-head <sha>` first; `rework`, `return`, `drop`, and `set --head`/`--review` reopen a sealed order |
 | `is Canceled at the source` on close | `ttt order drop <id> MP-x --reason canceled`, then rerun close |
 | `no longer in review` on close | The ticket moved since the seal: `ttt order return` or `drop` it, or put it back in review |
 | `is still in-review in order ..., which was handed off` on carry | The order's writer returns the ticket first (`ttt order return`), then carry with the notice (`--text`) |
@@ -174,4 +195,6 @@ The writer's name is `TTT_ACTOR`, else `<current_user>@<hostname>`.
 | `is In Review, not Done` on close | The completion mode stops at testing; move it to Done or change `completion_mode`, then rerun |
 | `already in order ...` on review | A ticket rides one order per project; drop it there first |
 | `already exists here as a writable copy` on import | Check which copy is current; replace the local one with `--force` |
+| `was not handed off` on import | Ask the writer for `ttt order export <id> --handoff`; `--force` imports a plain export anyway |
+| `is not newer than the one this machine handed off` on import | Import the receiver's handoff block, not your own or an older one; `ttt order reclaim <id>` when none came back |
 | `No work order block found` | Pass text that contains the block printed by `ttt order export` |

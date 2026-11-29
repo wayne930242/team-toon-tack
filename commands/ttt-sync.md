@@ -6,7 +6,7 @@ arguments:
     description: Optional specific issue ID to sync (e.g., MP-624)
     required: false
   - name: flags
-    description: "Additional flags: --all (all statuses), --update (push local changes)"
+    description: "Additional flags: --all (all statuses), --update (push local changes to the source)"
     required: false
 ---
 
@@ -42,12 +42,21 @@ ttt sync {{ issue-id }} {{ flags }}
 ```
 Usage: ttt sync [issue-id] [--all] [--update]
 
+Sync issues from Linear to local cycle.ttt file. With the local source
+(ttt init --source local) there is nothing to sync: commands write the board.
+
 Arguments:
-  issue-id    Optional. Sync only this specific issue (e.g., MP-624)
+  issue-id    Optional. Sync only this specific issue (e.g., MP-624; on
+              Trello the card's shortLink, e.g., aB3dE5fG). A ticket the
+              source does not have, or a failed lookup, exits 1 and
+              changes nothing.
 
 Options:
   --all       Sync all issues regardless of status (default: only Todo/In Progress)
-  --update    Push local status changes to Linear (for local mode users)
+  --update    Push local status changes to the source first (for local mode
+              users): in-progress to the in-progress status, in-review to
+              the testing status, completed to the done status. Without it,
+              sync never writes to the source.
 ```
 
 ## After Execution
@@ -65,3 +74,5 @@ Report to the user:
 | `No cycle data found` | Cycle may not exist in Linear; ask user to verify |
 | `No config found` | Run `ttt init` first |
 | Network error | Retry once, then report to user |
+| Exit 1, `cycle.toon` unchanged | The sync failed or the ticket is not at the source; read the message, fix, rerun |
+| `Unknown source type` | Fix `source.type` in `config.toon` (linear, trello, local) |

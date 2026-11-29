@@ -102,3 +102,4 @@ Additionally:
 | `❌ MP-x failed` in a batch | Fix the cause and rerun the same command; done tickets are skipped |
 | `不在進行中狀態` (task is Todo) | `ttt claim <id>` first, or `ttt done <id> --from-remote` |
 | `No commits found` | Commit your changes first |
+| `the completion comment is missing` (exit 1) | The status moved but the comment did not land; rerun the same command, which posts it once |

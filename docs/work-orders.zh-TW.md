@@ -19,6 +19,7 @@
 每個專案只能有一張開放工單；`ttt claim --order auto` 會使用該工單，封單後則開下一張。
 未指定 ID 時，工單 ID 為 `<project>/<YYYY-MM-DD>-<next letter>`。
 若明確指定的工單不能收票，指令會在領任何票前失敗。
+票會先記進工單，再移動任務來源的狀態；來源拒絕的票會再從工單移除。
 
 票的狀態有 `in-progress`、`in-review`、`dropped`、`returned` 和 `done`。
 已剔除或退回的票不妨礙封單或結案；`close` 不會完成這些票，其他工單可以收下它們。
@@ -31,11 +32,14 @@
 只要不違反一票一工單的規則，開放工單就能收下原本不在工單裡的票；Done 和 Canceled 的票維持原狀。
 
 `set --review` 把審查結果綁定到該票目前的 head，存在 `review_head`。
-若 `set --head` 改了 head 卻沒附新審查結果，`show` 會顯示 `stale: reviewed <old>, head now <new>`，`seal` 也會警告。
+若 `set --head` 改了 head 卻沒附新審查結果，`show` 會顯示 `stale: reviewed <old>, head now <new>`。
 沒有 `review_head` 的舊紀錄不會標示過期；測試紀錄保留當時執行的 SHA。
 
 `seal` 會停止收票，且要求每張票都在審查中、已剔除或已退回。
+每張審查中的票都須有針對目前 head 的審查結果；`seal --force` 可在審查結果缺漏或過期時仍封單。
 再次封單會記下新的驗證通過 head。
+已封單的工單遇到 `set --head` 或 `--review`、`drop`、`return` 時，會和 `rework` 一樣重新開放並清除通過驗證的 head；須重新驗證並封單。
+已合併的工單拒絕 `set` 與 `drop`；合併沒帶上的票請用 `return` 退回。
 `rework` 會把審查中的票在工單與任務來源都移回 `in-progress`，負責人不變。
 已封單的工單會重新開放並清除原先通過驗證的 head；用 `set` 記下新的 head 與驗證紀錄，再執行 `review` 並重新封單。
 
@@ -72,7 +76,9 @@ ttt order carry MP-2 --to auto --project app --text notice.md
 
 `export` 會印出工單區塊，可貼到 MR 說明或交接單。
 `export --handoff` 會把本機副本改為唯讀；接收方用 `import` 取得寫入權。
-匯入工單時，不加 `--force` 就不會覆寫可寫入的本機副本，也一律不接受較舊的修訂版。
+只有以 `--handoff` 匯出的區塊能匯入：一般匯出後，寄出方仍能寫入。
+可寫入的本機副本一律不會被覆寫；本機已交接的副本只接受接收方之後交接回來的版本，不接受自己交出的那個區塊，也不接受交接前的舊區塊。
+`--force` 會略過這些檢查。
 用 `--id` 可從輸入中選擇指定工單。
 
 匯入退回通知會在本機副本記下通知，就算該副本已交接也一樣；寫入者不變。
@@ -85,6 +91,8 @@ ttt order carry MP-2 --to auto --project app --text notice.md
 每張審查中的票都走與 `ttt done` 相同的完成流程，因此會套用 `completion_mode` 和上層任務更新規則。
 每張完成的票會收到一則留言，記下該票的 MR、合併 commit、版本（若有提供）與工單 ID。
 已剔除或退回的票不會異動。
+`status_source: local` 時，`close` 一樣會在任務來源完成這些票。
+同一張工單一次只跑一個 `close`：第二次執行會等第一次結束，最多五分鐘，再略過已完成的票。
 
 若任務來源的票已取消，或封單後已移出審查狀態，須先剔除該票或把它送回審查，才能結案。
 結案要求票進入 Done；若完成模式把票留在測試狀態，該票處理失敗，工單維持 `merged` 而不會進入 `closed`。
@@ -101,7 +109,7 @@ ttt order carry MP-2 --to auto --project app --text notice.md
 | `set` | `<id> <ticket> [--branch <b>] [--mr <mr>] [--head <sha>] [--review <verdict>] [--tests "<cmd> [@ <sha>] [= <result>]"]...` |
 | `review` | `<id> <ticket>... [--status <name>]` |
 | `train` | `<id> [--branch <b>] [--mr <mr>]` |
-| `seal` | `<id> --gated-head <sha>` |
+| `seal` | `<id> --gated-head <sha> [--force]` |
 | `drop` | `<id> <ticket> --reason <text> [--notice]` |
 | `rework` | `<id> <ticket> --reason <text>` |
 | `return` | `<id> <ticket>... --reason <text>`（工單已結案時可省略原因） |

@@ -19,6 +19,7 @@ The stages are `open` → `sealed` → `merged` → `closed`.
 A project can have only one open order; `ttt claim --order auto` uses it or opens the next one after a seal.
 Without an explicit ID, the order ID is `<project>/<YYYY-MM-DD>-<next letter>`.
 An explicit claim into an order that cannot take the ticket fails before anything is claimed.
+The ticket joins the order before the source moves; a ticket the source refuses leaves the order again.
 
 Ticket states are `in-progress`, `in-review`, `dropped`, `returned`, and `done`.
 A dropped or returned ticket does not block sealing or closing, is never completed by `close`, and can go into another order.
@@ -31,11 +32,14 @@ It uses `--status` if specified, otherwise `status_transitions.testing`, then `d
 An open order can adopt a ticket it does not yet hold, subject to the one-order rule; Done and Canceled tickets are left where they are.
 
 `set --review` binds the verdict to the current ticket head in `review_head`.
-When `set --head` changes the head without a new review, `show` reports `stale: reviewed <old>, head now <new>` and `seal` warns.
+When `set --head` changes the head without a new review, `show` reports `stale: reviewed <old>, head now <new>`.
 Older records without `review_head` are not marked stale; test runs retain the SHAs they ran on.
 
 `seal` stops new tickets from entering and requires every ticket to be in review, dropped, or returned.
+Each ticket in review needs a review recorded on its current head; `seal --force` seals over a missing or stale review.
 Sealing again records a new gated head.
+On a sealed order, `set --head` or `--review`, `drop`, and `return` reopen the order and clear its gated head, as `rework` does; gate and seal it again.
+A merged order refuses `set` and `drop`; return a ticket the merge did not carry.
 `rework` moves an in-review ticket back to `in-progress` in the order and at the source without changing the assignee.
 A sealed order reopens and its gated head is cleared; record the new head and evidence with `set`, run `review`, and seal again.
 
@@ -72,7 +76,9 @@ ttt order carry MP-2 --to auto --project app --text notice.md
 
 `export` prints a fenced order block for an MR description or a handoff note.
 `export --handoff` makes the local copy read-only; the receiver uses `import` to take over as writer.
-Importing an order never overwrites a writable local copy without `--force` and never accepts an older revision.
+Only a block exported with `--handoff` imports: a plain export leaves its sender writing too.
+A writable local copy is never overwritten, and a copy this machine handed off takes only the receiver's later handoff, never its own block back or a block older than the handoff.
+`--force` skips these checks.
 Use `--id` to select a particular order from the input.
 
 Importing a return notice records it on the local copy, even if handed off, without changing who writes it.
@@ -85,6 +91,8 @@ Run `close --merged <sha>` after the train has merged; `--dry-run` previews with
 Each in-review ticket uses the same completion handler as `ttt done`, so the configured `completion_mode` and parent-issue updates apply.
 Each completed ticket gets one comment with its MR, the merge commit, the version when supplied, and the order ID.
 Dropped and returned tickets are untouched.
+With `status_source: local`, close completes the tickets at the source too.
+One close of an order runs at a time: a second run waits for the first, up to five minutes, then skips the tickets it finished.
 
 A ticket canceled at the source or moved out of review since the seal prevents closing until it is dropped or sent back to review.
 Close requires the Done status; a ticket that the completion mode leaves at testing fails and keeps the order `merged` rather than `closed`.
@@ -101,7 +109,7 @@ Rerun after resolving the failures; tickets already done are skipped and not com
 | `set` | `<id> <ticket> [--branch <b>] [--mr <mr>] [--head <sha>] [--review <verdict>] [--tests "<cmd> [@ <sha>] [= <result>]"]...` |
 | `review` | `<id> <ticket>... [--status <name>]` |
 | `train` | `<id> [--branch <b>] [--mr <mr>]` |
-| `seal` | `<id> --gated-head <sha>` |
+| `seal` | `<id> --gated-head <sha> [--force]` |
 | `drop` | `<id> <ticket> --reason <text> [--notice]` |
 | `rework` | `<id> <ticket> --reason <text>` |
 | `return` | `<id> <ticket>... --reason <text>` (reason optional on closed orders) |

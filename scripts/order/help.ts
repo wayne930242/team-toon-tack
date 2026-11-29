@@ -79,7 +79,8 @@ Commands:
         Read the block out of any text and become the order's writer.
         Only a block exported with --handoff imports; a copy this machine
         handed off takes only the receiver's later handoff, not its own
-        block back or an older one. --force skips both checks. A return notice is recorded on your copy instead, even a handed-off
+        block back or an older one. --force skips both checks.
+        A return notice is recorded on your copy instead, even a handed-off
         one, and does not change who writes. When the text holds both, pick
         with --returns or --order.
   reclaim <id>

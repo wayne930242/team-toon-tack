@@ -10,7 +10,7 @@ Importing it makes you the order's one writer; the coordinator's copy is read-on
 
 ## At receipt
 
-1. Import from the checkout that holds `.ttt`: `glab mr view <n> -R <repo> | ttt order import -` (GitHub: `gh pr view <n> -R <repo> --json body -q .body | ttt order import -`; a saved file: `ttt order import <file>`).
+1. Import from the checkout that holds `.ttt`: `glab mr view <n> -R <repo> | ttt order import -` (GitHub: `gh pr view <n> -R <repo> --json body -q .body | ttt order import -`; a saved file: `ttt order import <file>`). Import takes only a block exported with `--handoff`; a plain export is refused, so ask the coordinator for the handoff block.
 2. `ttt order show <order>`: check the ticket list against what you were told rides the train, the gated head against the train's head, and each ticket's review and test runs. A review marked `stale` was given on an older head. While the gated head is the head you merge, reuse the recorded runs instead of running them again.
 
 ## While integrating
@@ -29,19 +29,19 @@ For a ticket that will ride a later train use `return`, not `drop`: the coordina
 Repeating `return` prints the notice again and changes nothing.
 `drop --notice` prints the same kind of notice for the dropped ticket (message on stderr, block alone on stdout). On a closed order `return` takes no `--reason`, moves nothing at the source, and writes nothing to the order: it prints the notice for tickets that were dropped or returned, with their whole record, so the coordinator's `carry --text -` keeps branch, MR, head, review, and test runs. It refuses done tickets and tickets that were carried on to another order (send that order's notice instead), so you never post the whole closed order block for this.
 
-`rework` on a sealed order reopens it and clears the gated head, so `close` refuses until you seal again on the head you gated.
+`rework`, `return`, `drop`, and `set --head` or `--review` on a sealed order reopen it and clear the gated head, so `close` refuses until you seal again on the head you gated. A merged order refuses `set` and `drop`: `return` a ticket the merge did not carry.
 
 ## After the merge
 
 1. `ttt order close <order> --merged <merge sha> --version <version> --dry-run`, and read what it would do.
 2. The same command without `--dry-run`. Each in-review ticket goes through the configured completion mode to the done status and gets one comment with its MR, the merge commit, the version, and the order id. Dropped and returned tickets are left alone and do not keep the order open.
-3. Exit code 1 means a ticket failed and the order stays `merged`: fix the cause named on that ticket's line and rerun the same command. Done tickets are skipped, and no comment is posted twice.
+3. Exit code 1 means a ticket failed and the order stays `merged`: fix the cause named on that ticket's line and rerun the same command. Done tickets are skipped, and no comment is posted twice. One close of an order runs at a time; a second waits for the first. With `status_source: local`, close still completes the tickets at the source.
 
 `close` is what records the merge on each ticket, so a train's tickets are never closed one by one with `ttt done`.
 
 | `close` says | Do |
 |--------------|----|
-| `is not sealed` | A `rework` reopened the order: seal again with the head you gated |
+| `is not sealed` | A `rework`, `return`, `drop`, or `set` reopened the order: seal again with the head you gated |
 | `is still in-progress in the order` | `ttt order review` it when it is in the merge; else `return` or `drop` it |
 | `is Canceled at the source` | `ttt order drop <order> <ticket> --reason canceled`, then rerun |
 | `no longer in review` | It moved since the seal: `ttt order review` it when it is in the merge, else `return` it |
