@@ -10,7 +10,11 @@ import {
 	sourceTypeOf,
 	unknownSourceMessage,
 } from "./lib/adapters/registry.js";
-import type { SourceIssue, TaskSourceType } from "./lib/adapters/types.js";
+import type {
+	SourceIssue,
+	TaskSourceType,
+	TicketRef,
+} from "./lib/adapters/types.js";
 import { writeFileAtomic } from "./lib/atomic-file.js";
 import { fieldsOf, WRITERS, writeTickets } from "./lib/cycle-cache.js";
 import {
@@ -23,6 +27,7 @@ import {
 } from "./lib/linear-auth.js";
 import { refuseDuringMigration } from "./lib/migration-marker.js";
 import { type AncestorSearch, getPaths } from "./lib/paths.js";
+import { sourceIssueToTask as remoteIssueToTask } from "./lib/remote-task.js";
 
 export {
 	loadCycleData,
@@ -44,7 +49,10 @@ export interface TeamConfig {
 
 export interface UserConfig {
 	id: string;
+	/** May be empty for a forge user, who is matched by login */
 	email: string;
+	/** The user's login at a forge (GitHub, GitLab) */
+	login?: string;
 	displayName: string;
 	role?: string;
 }
@@ -174,7 +182,15 @@ export interface Task {
 		| "in-review"
 		| "completed"
 		| "blocked";
+	/**
+	 * Who stands for the ticket: the current user when the source assigns
+	 * it to them among others, else its first assignee
+	 */
 	assignee?: string;
+	/** Every assignee, by owner identity; kept only when there are several */
+	assignees?: string[];
+	/** A forge ticket's place at its host */
+	ref?: TicketRef;
 	priority: number;
 	labels: string[];
 	branch?: string;
@@ -280,10 +296,16 @@ export function getCurrentUserKeys(localConfig: LocalConfig): string[] {
 	return localConfig.current_user ? [localConfig.current_user] : [];
 }
 
-/** Get emails for all configured current users. Returns empty array if no users configured (team-wide mode). */
-export async function getUserEmails(): Promise<string[]> {
-	const localConfig = await loadLocalConfig();
-	const config = await loadConfig();
+/**
+ * The owner identities (the registry's `ownerIdentity`: an email, or a
+ * forge login) of all configured current users. Empty when no user is
+ * configured (team-wide mode), except for an app actor told whose tickets
+ * to track.
+ */
+export function getUserIdentities(
+	config: Config,
+	localConfig: LocalConfig,
+): string[] {
 	const userKeys = getCurrentUserKeys(localConfig);
 
 	if (userKeys.length === 0) {
@@ -292,7 +314,7 @@ export async function getUserEmails(): Promise<string[]> {
 
 	// Each source matches a user by its owner identity (the registry's wiring)
 	const { ownerIdentity } = sourceOf(config);
-	const emails: string[] = [];
+	const identities: string[] = [];
 	for (const key of userKeys) {
 		const user = config.users[key];
 		if (!user) {
@@ -302,10 +324,29 @@ export async function getUserEmails(): Promise<string[]> {
 		}
 		const identity = ownerIdentity(user);
 		if (identity) {
-			emails.push(identity);
+			identities.push(identity);
 		}
 	}
-	return emails;
+	return identities;
+}
+
+/**
+ * @deprecated Use getUserIdentities(config, localConfig): a forge matches
+ * users by login, not email. Loads both configs and returns the current
+ * users' owner identities.
+ */
+export async function getUserEmails(): Promise<string[]> {
+	const localConfig = await loadLocalConfig();
+	const config = await loadConfig();
+	return getUserIdentities(config, localConfig);
+}
+
+/** Every assignee of a cached ticket, by owner identity. */
+export function assigneesOf(
+	task: Pick<Task, "assignee" | "assignees">,
+): string[] {
+	if (task.assignees && task.assignees.length > 0) return task.assignees;
+	return task.assignee ? [task.assignee] : [];
 }
 
 /**
@@ -534,37 +575,5 @@ export function sourceIssueToTask(
 	sourceType: TaskSourceType,
 	localStatus: Task["localStatus"] = "pending",
 ): Task {
-	return {
-		id: issue.id,
-		linearId: issue.sourceId,
-		sourceId: issue.sourceId,
-		sourceType,
-		title: issue.title,
-		status: issue.status,
-		localStatus,
-		assignee: issue.assigneeEmail,
-		priority: issue.priority,
-		labels: issue.labels,
-		description: issue.description,
-		parentIssueId: issue.parentIssueId,
-		url: issue.url,
-		attachments: issue.attachments?.map((a) => ({
-			id: a.id,
-			title: a.title,
-			url: a.url,
-			sourceType: a.sourceType,
-		})),
-		comments: issue.comments?.map((c) => ({
-			id: c.id,
-			body: c.body,
-			createdAt: c.createdAt,
-			user: c.user,
-		})),
-		// Only sources that have them add these keys, so cycle.toon for
-		// other sources stays as it was
-		...(issue.estimate !== undefined ? { points: issue.estimate } : {}),
-		...(issue.relations
-			? { relations: issue.relations.map((r) => ({ ...r })) }
-			: {}),
-	};
+	return { ...remoteIssueToTask(issue, sourceType), localStatus };
 }

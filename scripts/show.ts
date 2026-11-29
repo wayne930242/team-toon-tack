@@ -10,12 +10,13 @@ import {
 	PRIORITY_LABELS,
 } from "./lib/display.js";
 import { carryLocalStatus } from "./lib/local-status.js";
-import { sourceIssueToTask } from "./lib/remote-task.js";
+import { assigneeFields, sourceIssueToTask } from "./lib/remote-task.js";
 import { getStatusTransitions, getSyncStatuses } from "./lib/status-helpers.js";
 import {
+	assigneesOf,
 	getSourceName,
 	getSourceType,
-	getUserEmails,
+	getUserIdentities,
 	loadConfig,
 	loadCycleData,
 	loadLocalConfig,
@@ -150,13 +151,14 @@ async function fetchIssueFromRemote(issueId: string): Promise<Task | null> {
 	const config = await loadConfig();
 	const adapter = createAdapter(config);
 	const sourceType = getSourceType(config);
+	const me = getUserIdentities(config, await loadLocalConfig());
 
 	const issue = await adapter.searchIssue(issueId);
 	if (!issue) {
 		return null;
 	}
 
-	return sourceIssueToTask(issue, sourceType);
+	return sourceIssueToTask(issue, sourceType, me);
 }
 
 /**
@@ -231,13 +233,15 @@ function scopeEscapesLocalCache(
 function matchesAssignee(task: Task, scope: AssigneeScope): boolean {
 	switch (scope.kind) {
 		case "user":
-			return (
-				!!task.assignee && scope.emails.includes(task.assignee.toLowerCase())
+			return assigneesOf(task).some((a) =>
+				scope.emails.includes(a.toLowerCase()),
 			);
 		case "unassigned":
-			return !task.assignee;
+			return assigneesOf(task).length === 0;
 		case "match":
-			return !!task.assignee?.toLowerCase().includes(scope.needle);
+			return assigneesOf(task).some((a) =>
+				a.toLowerCase().includes(scope.needle),
+			);
 		case "any":
 			return true;
 	}
@@ -295,6 +299,7 @@ async function searchIssuesFromRemote(
 	const adapter = createAdapter(config);
 	const sourceType = getSourceType(config);
 	const teamId = config.teams[localConfig.team]?.id;
+	const me = getUserIdentities(config, localConfig);
 
 	if (!teamId) {
 		console.error(`Team "${localConfig.team}" not found in config.`);
@@ -352,7 +357,7 @@ async function searchIssuesFromRemote(
 		title: issue.title,
 		status: issue.status,
 		localStatus: "pending",
-		assignee: issue.assigneeEmail,
+		...assigneeFields(issue, me),
 		priority: issue.priority,
 		labels: issue.labels,
 		description: issue.description,
@@ -480,7 +485,10 @@ Examples:
 	// List mode: no specific issue ID. Filters are optional; --remote runs the
 	// same query live instead of reading the cache.
 	if (!issueId) {
-		const userEmails = await getUserEmails();
+		const userEmails = getUserIdentities(
+			await loadConfig(),
+			await loadLocalConfig(),
+		);
 		// A creator search is about tickets nobody may have assigned to the user,
 		// so it must not inherit the default current_user assignee scope.
 		const scope =

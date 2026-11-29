@@ -1,6 +1,7 @@
 /** A remote-mode claim at the source: read it first, then move it, then store it. */
 import { type TicketWrite, writeTickets } from "../lib/cycle-cache.js";
 import { applyLocalStatus } from "../lib/local-status.js";
+import { assigneeFields } from "../lib/remote-task.js";
 import {
 	type Outcome,
 	resolveSourceTarget,
@@ -14,6 +15,7 @@ import {
 import {
 	type Config,
 	getSourceName,
+	getUserIdentities,
 	type LocalConfig,
 	type Task,
 } from "../utils.js";
@@ -146,10 +148,15 @@ export async function readAtSource(
 		);
 		process.exit(1);
 	}
+	const assigned = assigneeFields(
+		issue,
+		getUserIdentities(config, localConfig),
+	);
 	const view: Task = {
 		...task,
 		status: issue.status,
-		assignee: issue.assigneeEmail,
+		assignee: assigned.assignee,
+		assignees: assigned.assignees,
 	};
 	const type = remote.statuses.find((s) => s.name === issue.status)?.type;
 	applyLocalStatus(
@@ -182,6 +189,7 @@ export function claimWrite(task: Task, read: boolean): TicketWrite<"claim"> {
 					localStatus: task.localStatus,
 					status: task.status,
 					assignee: task.assignee,
+					assignees: task.assignees,
 				}
 			: { localStatus: task.localStatus },
 		add: task,

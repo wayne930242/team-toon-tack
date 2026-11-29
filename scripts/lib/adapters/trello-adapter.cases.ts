@@ -116,6 +116,7 @@ test("TrelloAdapter.createIssue creates exactly one card and returns its real id
 				statusId: "list-todo",
 				assigneeId: "member-1",
 				assigneeEmail: undefined,
+				assignees: [],
 				priority: 2,
 				labels: ["Bug", "High"],
 				url: "https://trello.com/c/REAL1234/governance-ticket",

@@ -15,11 +15,13 @@ import {
 } from "../lib/status-helpers.js";
 import {
 	appActorUserEmails,
+	assigneesOf,
 	type Config,
 	type CycleData,
 	findTaskByIssueId,
 	getPrioritySortIndex,
 	getSourceType,
+	getUserIdentities,
 	type LocalConfig,
 	type Task,
 } from "../utils.js";
@@ -70,8 +72,8 @@ export function getPendingTasks(
 		});
 	const pending = data.tasks.filter((t) => t.localStatus === "pending");
 	if (currentUserEmails.length === 0) return byPriority(pending); // No filter = all users
-	const mine = pending.filter(
-		(t) => t.assignee && currentUserEmails.includes(t.assignee.toLowerCase()),
+	const mine = pending.filter((t) =>
+		assigneesOf(t).some((a) => currentUserEmails.includes(a.toLowerCase())),
 	);
 	if (mine.length > 0 || !sourceCapabilities(config).handsOutUnassigned) {
 		return byPriority(mine);
@@ -79,7 +81,9 @@ export function getPendingTasks(
 	const todo = getStatusTransitions(config).todo;
 	const todoNames = Array.isArray(todo) ? todo : [todo];
 	return byPriority(
-		pending.filter((t) => !t.assignee && todoNames.includes(t.status)),
+		pending.filter(
+			(t) => assigneesOf(t).length === 0 && todoNames.includes(t.status),
+		),
 	);
 }
 
@@ -112,7 +116,11 @@ export async function fetchRemoteTask(
 		const adapter = createAdapter(config);
 		const issue = await adapter.searchIssue(issueId);
 		if (!issue) return null;
-		const task = sourceIssueToTask(issue, getSourceType(config));
+		const task = sourceIssueToTask(
+			issue,
+			getSourceType(config),
+			getUserIdentities(config, localConfig),
+		);
 		applyLocalStatus(
 			task,
 			"pull",

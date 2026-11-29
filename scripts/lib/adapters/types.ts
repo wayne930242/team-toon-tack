@@ -92,6 +92,17 @@ export interface SourceRelation {
 }
 
 /**
+ * Where a forge ticket lives: GitHub or GitLab, the host, the repo or
+ * project path, and the issue's number there (GitLab: its IID).
+ */
+export interface TicketRef {
+	provider: "github" | "gitlab";
+	host: string;
+	project: string;
+	number: number;
+}
+
+/**
  * Unified issue/card concept
  */
 export interface SourceIssue {
@@ -103,6 +114,15 @@ export interface SourceIssue {
 	statusId: string; // Status ID (for updates)
 	assigneeId?: string;
 	assigneeEmail?: string;
+	/**
+	 * Everyone the source assigns the ticket to, by owner identity (the
+	 * registry's `ownerIdentity`: an email, or a forge login)
+	 */
+	assignees: string[];
+	/** A forge ticket's place at its host */
+	ref?: TicketRef;
+	/** The number names a pull or merge request, not an issue */
+	isPullRequest?: boolean;
 	priority: number; // Normalized to 0-4 (0=none, 1=urgent, 2=high, 3=medium, 4=low)
 	labels: string[];
 	url?: string;

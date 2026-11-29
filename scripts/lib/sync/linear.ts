@@ -11,7 +11,7 @@ import {
 	type CycleInfo,
 	getLinearClient,
 	getTeamId,
-	getUserEmails,
+	getUserIdentities,
 	type LocalConfig,
 	loadCycleData,
 	type StatusTransitions,
@@ -450,7 +450,7 @@ export async function syncLinear(
 		// Phase 4: fetch the issues with full content
 		const filterLabels = localConfig.labels;
 		const syncStatuses = getSyncStatuses(statusTransitions);
-		const userEmails = await getUserEmails();
+		const userEmails = getUserIdentities(config, localConfig);
 		const labelDesc =
 			filterLabels && filterLabels.length > 0
 				? ` with labels: ${filterLabels.join(", ")}`

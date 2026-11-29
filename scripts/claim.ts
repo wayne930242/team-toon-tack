@@ -19,8 +19,9 @@ import {
 	withdrawClaimedTickets,
 } from "./lib/order/store.js";
 import {
+	assigneesOf,
 	getSourceName,
-	getUserEmails,
+	getUserIdentities,
 	loadConfig,
 	loadCycleData,
 	loadLocalConfig,
@@ -105,9 +106,11 @@ async function claim() {
 		(o) => sourceRead.has(o.task) && o.action === "already-in-progress",
 	);
 	if (inProgressAtSource.length > 0) {
-		const mine = new Set((await getUserEmails()).map((e) => e.toLowerCase()));
+		const mine = new Set(
+			getUserIdentities(config, localConfig).map((e) => e.toLowerCase()),
+		);
 		const taken = inProgressAtSource.filter(
-			({ task }) => !task.assignee || !mine.has(task.assignee.toLowerCase()),
+			({ task }) => !assigneesOf(task).some((a) => mine.has(a.toLowerCase())),
 		);
 		if (taken.length > 0) {
 			const sourceName = getSourceName(config);

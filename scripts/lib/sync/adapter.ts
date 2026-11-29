@@ -8,7 +8,7 @@ import {
 	type Attachment,
 	type Comment,
 	type Config,
-	getUserEmails,
+	getUserIdentities,
 	type LocalConfig,
 	loadCycleData,
 	type Task,
@@ -17,6 +17,7 @@ import {
 import { createAdapter, type SourceIssue } from "../adapters/index.js";
 import { clearAllOutput, clearIssueImages, ensureOutputDir } from "../files.js";
 import { MAX_FETCHED_ISSUES } from "../linear-paging.js";
+import { assigneeFields } from "../remote-task.js";
 import { getSyncStatuses, mapRemoteToLocalStatus } from "../status-helpers.js";
 import {
 	isLocalWork,
@@ -170,7 +171,7 @@ export async function syncThroughAdapter(
 			? "all statuses"
 			: `${syncStatuses.join("/")} status`;
 		const filterLabels = localConfig.labels;
-		const userEmails = await getUserEmails();
+		const userEmails = getUserIdentities(config, localConfig);
 		const labelDesc =
 			filterLabels && filterLabels.length > 0
 				? ` with labels: ${filterLabels.join(", ")}`
@@ -292,7 +293,8 @@ export async function syncThroughAdapter(
 						statusTransitions,
 						localConfig,
 					),
-					assignee: issue.assigneeEmail,
+					...assigneeFields(issue, userEmails),
+					...(issue.ref ? { ref: { ...issue.ref } } : {}),
 					priority: issue.priority,
 					labels: issue.labels,
 					description: issue.description,

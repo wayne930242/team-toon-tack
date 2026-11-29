@@ -1,5 +1,7 @@
 #!/usr/bin/env bun
+
 import { createAdapter } from "./lib/adapters/index.js";
+import { assigneeFields } from "./lib/remote-task.js";
 import {
 	type Config,
 	findTaskByIssueId,
@@ -43,7 +45,7 @@ async function fetchTaskFromRemote(
 		title: issue.title,
 		status: issue.status,
 		localStatus: "pending",
-		assignee: issue.assigneeEmail,
+		...assigneeFields(issue),
 		priority: issue.priority,
 		labels: issue.labels,
 		description: issue.description,

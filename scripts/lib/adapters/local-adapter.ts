@@ -126,6 +126,7 @@ export class LocalAdapter implements TaskSourceAdapter {
 			statusId: status?.id ?? "",
 			assigneeId: issue.assignee,
 			assigneeEmail: this.userById(issue.assignee)?.email || undefined,
+			assignees: emailsOf(this.userById(issue.assignee)?.email),
 			priority: issue.priority,
 			labels: [...issue.labels],
 			parentIssueId: issue.parent,
@@ -513,4 +514,9 @@ export class LocalAdapter implements TaskSourceAdapter {
 			currentCycle: (await this.getCurrentCycle(board.team.key)) ?? undefined,
 		};
 	}
+}
+
+/** A one-assignee source's assignee set. */
+function emailsOf(email: string | undefined): string[] {
+	return email ? [email] : [];
 }

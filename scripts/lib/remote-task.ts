@@ -1,10 +1,31 @@
 import type { Task } from "../utils.js";
 import type { SourceIssue, TaskSourceType } from "./adapters/index.js";
 
-/** Build a local Task from an issue fetched live from the source. */
+/**
+ * Who stands for a ticket in cycle.toon: `assignee` is the current user
+ * when they are among the source's assignees (`me`, owner identities),
+ * else the first; `assignees` is kept only when there are several, so a
+ * one-assignee source's cycle.toon keeps its shape.
+ */
+export function assigneeFields(
+	issue: Pick<SourceIssue, "assignees" | "assigneeEmail">,
+	me: string[] = [],
+): Pick<Task, "assignee" | "assignees"> {
+	const all = issue.assignees ?? [];
+	const mine = new Set(me.map((m) => m.toLowerCase()));
+	const assignee =
+		all.find((a) => mine.has(a.toLowerCase())) ?? all[0] ?? issue.assigneeEmail;
+	return all.length > 1 ? { assignee, assignees: [...all] } : { assignee };
+}
+
+/**
+ * Build a local Task from an issue fetched live from the source; `me` are
+ * the current user's owner identities.
+ */
 export function sourceIssueToTask(
 	issue: SourceIssue,
 	sourceType: TaskSourceType,
+	me: string[] = [],
 ): Task {
 	return {
 		id: issue.id,
@@ -14,7 +35,7 @@ export function sourceIssueToTask(
 		title: issue.title,
 		status: issue.status,
 		localStatus: "pending",
-		assignee: issue.assigneeEmail,
+		...assigneeFields(issue, me),
 		priority: issue.priority,
 		labels: issue.labels,
 		description: issue.description,
@@ -35,6 +56,7 @@ export function sourceIssueToTask(
 		// Only sources that have them add these keys, so cycle.toon for
 		// other sources stays as it was
 		...(issue.estimate !== undefined ? { points: issue.estimate } : {}),
+		...(issue.ref ? { ref: { ...issue.ref } } : {}),
 		...(issue.relations
 			? { relations: issue.relations.map((r) => ({ ...r })) }
 			: {}),

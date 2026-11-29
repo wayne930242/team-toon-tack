@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+
 import { createAdapter } from "./lib/adapters/index.js";
 import { type TicketWrite, writeTickets } from "./lib/cycle-cache.js";
 import { displayTaskWithStatus, getStatusIcon } from "./lib/display.js";
@@ -7,6 +8,7 @@ import {
 	applySteps,
 	stepLocalStatus,
 } from "./lib/local-status.js";
+import { assigneeFields } from "./lib/remote-task.js";
 import { resolveSourceTarget, writeSourceStatus } from "./lib/source-status.js";
 import {
 	getFirstTodoStatus,
@@ -57,7 +59,7 @@ async function fetchTaskFromRemote(
 		title: issue.title,
 		status: issue.status,
 		localStatus: "pending",
-		assignee: issue.assigneeEmail,
+		...assigneeFields(issue),
 		priority: issue.priority,
 		labels: issue.labels,
 		description: issue.description,

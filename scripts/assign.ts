@@ -1,7 +1,9 @@
 #!/usr/bin/env bun
+
 import { select } from "@inquirer/prompts";
 import { createAdapter } from "./lib/adapters/index.js";
 import { writeTickets } from "./lib/cycle-cache.js";
+import { assigneeFields } from "./lib/remote-task.js";
 import {
 	type Config,
 	getSourceType,
@@ -68,7 +70,7 @@ async function findTask(
 		title: issue.title,
 		status: issue.status,
 		localStatus: "pending",
-		assignee: issue.assigneeEmail,
+		...assigneeFields(issue),
 		priority: issue.priority,
 		labels: issue.labels,
 		url: issue.url,
