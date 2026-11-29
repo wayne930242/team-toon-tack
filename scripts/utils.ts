@@ -528,12 +528,17 @@ export function putTasks(data: CycleData, tasks: Task[]): CycleData {
 	return data;
 }
 
+/** config.toon may hold source credentials (source.trello): a new one is private. */
 export async function saveConfig(config: Config): Promise<void> {
-	await writeFileAtomic(getPaths().configPath, encode(config));
+	await writeFileAtomic(getPaths().configPath, encode(config), {
+		newFileMode: 0o600,
+	});
 }
 
 export async function saveLocalConfig(config: LocalConfig): Promise<void> {
-	await writeFileAtomic(getPaths().localPath, encode(config));
+	await writeFileAtomic(getPaths().localPath, encode(config), {
+		newFileMode: 0o600,
+	});
 }
 
 // Get first team key from config
