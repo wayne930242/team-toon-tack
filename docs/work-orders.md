@@ -82,6 +82,7 @@ A writable local copy is never overwritten, and a copy this machine handed off t
 Use `--id` to select a particular order from the input.
 
 Importing a return notice records it on the local copy, even if handed off, without changing who writes it.
+A later import of the order keeps such a return when the imported copy does not know it, and refuses when that ticket is done in the imported copy.
 When the input contains both an order block and a return notice, use `--order` or `--returns` to select which to import.
 Write commands refuse on a handed-off copy: import the returned order, or use `reclaim` if it was returned without an export.
 

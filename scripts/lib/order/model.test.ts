@@ -687,3 +687,51 @@ test("seal refuses a review recorded before the ticket had a head, unless forced
 	sealOrder(order, "5d6e7f8", box, true);
 	assert.match(order.log.at(-1)?.event ?? "", /forced over MP-1/);
 });
+
+test("an import keeps a return this handed-off copy recorded that the imported copy does not know (A-F011)", () => {
+	const linuxBox = { by: "dev@linux", at: "2026-11-11T07:00:00.000Z" };
+	// box hands off to mac; mac hands off to linux
+	const local = { ...sealedOrder(), rev: 4 };
+	handOff(local, box);
+	const atMac = adoptImported(structuredClone(local), undefined, mac, false);
+	atMac.rev = 6;
+	handOff(atMac, mac);
+	const macExport = structuredClone(atMac);
+	const atLinux = adoptImported(
+		structuredClone(macExport),
+		undefined,
+		linuxBox,
+		false,
+	);
+	atLinux.rev = 7;
+	// linux returns MP-2; its notice lands on box's read-only copy
+	returnTickets(atLinux, ["MP-2"], "pair not ready", linuxBox);
+	applyReturnNotice(local, buildReturnNotice(atLinux, ["MP-2"], linuxBox), box);
+
+	// mac's older handoff reaches box: the return must not be dropped
+	const imported = adoptImported(structuredClone(macExport), local, box, false);
+	const mp2 = imported.tickets.find((t) => t.id === "MP-2");
+	assert.equal(mp2?.state, "returned");
+	assert.equal(mp2?.returned?.reason, "pair not ready");
+	assert.match(imported.log.at(-1)?.event ?? "", /kept the return of MP-2/);
+
+	// A copy that knows the return (and claimed it back since) is taken as it is
+	const known = structuredClone(atLinux);
+	known.tickets = known.tickets.map((t) =>
+		t.id === "MP-2" ? { id: "MP-2", state: "in-progress", tests: [] } : t,
+	);
+	handOff(known, linuxBox);
+	const later = adoptImported(known, local, box, false);
+	assert.equal(
+		later.tickets.find((t) => t.id === "MP-2")?.state,
+		"in-progress",
+	);
+
+	// One done in the imported copy cannot take the return: refused
+	const done = structuredClone(macExport);
+	for (const t of done.tickets) if (t.id === "MP-2") t.state = "done";
+	assert.throws(
+		() => adoptImported(done, local, box, false),
+		/MP-2.*done.*--force/,
+	);
+});
