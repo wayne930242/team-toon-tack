@@ -18,7 +18,12 @@ import {
 	type LocalStatus,
 } from "../local-status.js";
 import { mapRemoteToLocalStatus } from "../status-helpers.js";
-import { hasLocalIntent, reviewPushed, updateTarget } from "./push.js";
+import {
+	awaitsPush,
+	hasLocalIntent,
+	reviewPushed,
+	updateTarget,
+} from "./push.js";
 
 /** Sort tasks in place by the configured priority order. */
 export function sortByPriority(
@@ -41,6 +46,11 @@ export function sortByPriority(
 export interface SourceRead {
 	task: Task;
 	closed: boolean;
+	/**
+	 * A display filter (exclude_labels) hides the ticket: the merge keeps it
+	 * only while it carries local intent and is open at the source
+	 */
+	hidden?: boolean;
 }
 
 /** What the merge needs to know about the workspace. */
@@ -157,6 +167,20 @@ export function mergeTicket(
 	return next;
 }
 
+/** A hidden read is merged when its cached copy awaits a push and it is open. */
+function keepsHidden(
+	local: Task | undefined,
+	read: SourceRead,
+	input: MergeSyncInput,
+): boolean {
+	const { transitions, localConfig } = input.ctx;
+	return (
+		local !== undefined &&
+		!read.closed &&
+		awaitsPush(local, transitions, localConfig, input.pushed?.failed)
+	);
+}
+
 export interface MergeSyncInput {
 	/** cycle.toon as the sync read it before it pushed and fetched */
 	base: CycleData | null;
@@ -168,8 +192,11 @@ export interface MergeSyncInput {
 	keepAsIs?: ReadonlySet<string>;
 	/** A single-ticket sync: the id it was given */
 	singleIssueId?: string;
-	/** The push this sync ran first: its reviews are recorded on the tickets */
-	pushed?: { reviewed: string[]; at: string };
+	/**
+	 * The push this sync ran first: its reviews are recorded on the
+	 * tickets; a ticket it failed still waits for a push
+	 */
+	pushed?: { reviewed: string[]; failed?: string[]; at: string };
 	ctx: MergeContext;
 	priorityOrder?: string[];
 }
@@ -191,6 +218,10 @@ export function mergeSync(input: MergeSyncInput): Task[] {
 	const read = new Set<string>();
 	for (const r of input.reads) {
 		const id = r.task.id;
+		// A display filter never drops a ticket whose local change still
+		// waits for a push while it is open at the source (A-F006); any
+		// other hidden ticket is one the sync did not fetch
+		if (r.hidden && !keepsHidden(local.get(id), r, input)) continue;
 		read.add(id);
 		// A review this sync pushed is on record, so a later send-back shows
 		const merged = mergeTicket(

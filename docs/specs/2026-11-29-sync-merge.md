@@ -72,6 +72,8 @@ It is a pure function, so the unit tests and the model check it without a source
 ### A ticket the sync did not fetch
 
 A full sync fetches the tickets its filter returns, and those `openLocalWork` re-reads because B held local work or intent for them.
+A ticket a display filter hides (a label in `exclude_labels`) counts as not fetched, unless L holds intent for it, or its push in this run failed, and it is open at the source: then it is merged as fetched (A-F006).
+A display filter never deletes a ticket whose local change still waits for a push.
 
 | In B | In L | Result |
 | --- | --- | --- |

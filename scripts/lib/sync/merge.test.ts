@@ -174,3 +174,24 @@ test("mergeSync: an unfetched ticket stays when any field changed during the syn
 		["MP-1"],
 	);
 });
+
+test("mergeSync: a hidden ticket stays only while its local change waits and it is open (A-F006)", () => {
+	const at = { cycleId: "c", cycleName: "c", updatedAt: "" };
+	const waiting = task({ localStatus: "completed", status: "In Progress" });
+	const merge = (local: Task, status: string, closed = false) =>
+		mergeSync({
+			base: { ...at, tasks: [local] },
+			local: { ...at, tasks: [local] },
+			reads: [{ task: task({ status }), closed, hidden: true }],
+			ctx: ctx("local"),
+		});
+	const [kept] = merge(waiting, "In Review");
+	assert.equal(kept?.localStatus, "completed", "still waits for its Done push");
+	assert.equal(kept?.status, "In Review");
+	assert.deepEqual(merge(waiting, "Canceled", true), [], "closed there");
+	assert.deepEqual(
+		merge(task({ status: "In Review", localStatus: "in-review" }), "In Review"),
+		[],
+		"nothing waits: the filter hides it",
+	);
+});

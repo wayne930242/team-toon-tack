@@ -34,6 +34,7 @@ import { type SourceRead, saveSynced } from "./merge.js";
 import {
 	announcePush,
 	awaitsPush,
+	cachedAwaitsPush,
 	type PushResult,
 	pushLocalStatuses,
 	reportPushFailures,
@@ -487,6 +488,12 @@ export async function syncLinear(
 		console.log(`Found ${nodes.length} issues. Processing...`);
 	}
 
+	const mayAwaitPush = cachedAwaitsPush(
+		existingData,
+		statusTransitions,
+		localConfig,
+		pushed?.failed,
+	);
 	const reads: SourceRead[] = [];
 	let processedCount = 0;
 
@@ -499,10 +506,10 @@ export async function syncLinear(
 			issueNode,
 		);
 
-		// Skip if any label is in excluded list
-		if (labelNames.some((name: string) => excludedLabels.has(name))) {
-			continue;
-		}
+		// A ticket an excluded label hides is read only when its cached copy
+		// waits for a push; the merge decides whether it stays
+		const hidden = labelNames.some((name: string) => excludedLabels.has(name));
+		if (hidden && !mayAwaitPush(issueLabel)) continue;
 
 		const { state, parent, attachments, comments } = await readIssueDetails(
 			issue,
@@ -516,6 +523,7 @@ export async function syncLinear(
 		const closed = state?.type === "completed" || state?.type === "canceled";
 		reads.push({
 			closed,
+			hidden,
 			task: {
 				id: issue.identifier,
 				linearId: issue.id,

@@ -621,7 +621,19 @@ function respond(
 			},
 		};
 	}
-	// Empty relation connections: `query issue_labels(`, `issue_attachments(`, ...
+	if (query.includes("query issue_labels(")) {
+		// The labels the issue carries, by labelIds
+		const ids = findByUuid(state, variables.id)?.[1].labelIds ?? [];
+		return {
+			issue: page(
+				"labels",
+				(state.labels ?? [])
+					.filter((l) => ids.includes(l.id))
+					.map((l) => ({ __typename: "IssueLabel", ...l })),
+			),
+		};
+	}
+	// Empty relation connections: `issue_attachments(`, `issue_children(`, ...
 	const relation = /query issue_(\w+)\(/.exec(query)?.[1];
 	if (relation) return { issue: page(relation, []) };
 	throw new Error(`Unmocked Linear query: ${query.slice(0, 80)}`);

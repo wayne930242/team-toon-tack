@@ -39,7 +39,8 @@ What it does:
     status until the source moves the ticket
   - Keeps tickets in progress or in review here while they are open at
     the source, even when they left the filter; so too a ticket whose push
-    failed, or a local change --update has not pushed yet
+    failed, or a local change --update has not pushed yet, even with a
+    label in exclude_labels
   - Keeps what another command wrote while the sync ran (a claim, an
     estimate), in any field
   - Updates config with new cycle info

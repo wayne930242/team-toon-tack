@@ -697,3 +697,62 @@ test("sync (Trello): --update does not reopen a card moved to Done since the cac
 		);
 	}
 });
+
+test("sync (Linear): an excluded label does not drop a local completion whose Done push was refused (A-F006)", async () => {
+	const ws = makeLinearWorkspace(
+		{ "MP-1": { state: "s-progress" }, "MP-2": { state: "s-todo" } },
+		{ localConfig: { status_source: "local", exclude_labels: ["wip"] } },
+	);
+	editCycle(ws, (d) => {
+		d.tasks[0].localStatus = "completed";
+	});
+	// Someone sends MP-1 to review and labels it wip, a label this machine hides
+	const remote = JSON.parse(readFileSync(ws.statePath, "utf8"));
+	remote.labels = [{ id: "l-wip", name: "wip" }];
+	remote.issues["MP-1"].state = "s-review";
+	remote.issues["MP-1"].labelIds = ["l-wip"];
+	writeFileSync(ws.statePath, JSON.stringify(remote));
+
+	const failed = await runCli(ws, "sync.ts", ["--update"], {
+		MOCK_LINEAR_FAIL_UPDATE: "MP-1",
+	});
+	assert.equal(failed.exitCode, 1, failed.stdout);
+	assert.match(failed.stderr, /Not pushed to Linear: MP-1/);
+	const cached = readCycle(ws).tasks.find((t) => t.id === "MP-1");
+	assert.equal(cached?.localStatus, "completed", "kept, as the CLI says");
+	assert.equal(cached?.status, "In Review");
+
+	const rerun = await runCli(ws, "sync.ts", ["--update"]);
+	assert.equal(rerun.exitCode, 0, rerun.stderr);
+	assert.equal(readRemote(ws)["MP-1"].status, "Done");
+	assert.deepEqual(readLocalStatuses(ws), { "MP-2": "pending" });
+});
+
+test("sync (Trello): an excluded label does not drop a local completion whose Done push was refused (A-F006)", async () => {
+	const ws = makeTrelloWorkspace(
+		{ WorkCard: { list: "list-progress" }, TodoCard: { list: "list-todo" } },
+		{ localConfig: { status_source: "local", exclude_labels: ["wip"] } },
+	);
+	editCycle(ws, (d) => {
+		const card = d.tasks.find((t) => t.id === "WorkCard");
+		if (card) card.localStatus = "completed";
+	});
+	const board = JSON.parse(readFileSync(ws.statePath, "utf8"));
+	board.cards.WorkCard.list = "list-review";
+	board.cards.WorkCard.labels = ["wip"];
+	writeFileSync(ws.statePath, JSON.stringify(board));
+
+	const failed = await runCli(ws, "sync.ts", ["--update"], {
+		MOCK_TRELLO_FAIL_UPDATE: "WorkCard",
+	});
+	assert.equal(failed.exitCode, 1, failed.stdout);
+	assert.match(failed.stderr, /Not pushed to Trello: WorkCard/);
+	const cached = readCycle(ws).tasks.find((t) => t.id === "WorkCard");
+	assert.equal(cached?.localStatus, "completed", "kept, as the CLI says");
+	assert.equal(cached?.status, "Review");
+
+	const rerun = await runCli(ws, "sync.ts", ["--update"]);
+	assert.equal(rerun.exitCode, 0, rerun.stderr);
+	assert.equal(readBoard(ws).WorkCard.status, "Done");
+	assert.equal(readLocalStatuses(ws).WorkCard, undefined);
+});

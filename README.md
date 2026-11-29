@@ -220,7 +220,7 @@ In remote mode each ticket takes its status from the source.
 In local mode a local change that waits for `--update` (a claim, a review, a completion) stays until the source shows it applied or closes the ticket, even when someone moved the ticket at the source meanwhile; the next `sync --update` pushes it from where the source has it now.
 A local status with nothing to push, such as blocked, stays until the source moves the ticket.
 A ticket in progress or in review here stays in `cycle.toon` while it is open at the source, even when it left the filter.
-So does a ticket whose push failed, or, in local mode, one whose local change `--update` has not pushed yet, so a later `sync --update` can still push it.
+So does a ticket whose push failed, or, in local mode, one whose local change `--update` has not pushed yet, so a later `sync --update` can still push it; a label in `exclude_labels` does not hide such a ticket while it is open at the source.
 A ticket another command added or changed in any field while the sync ran, such as a claim or an estimate, also stays, and a field another command wrote meanwhile keeps that command's value.
 [docs/specs/2026-11-29-sync-merge.md](docs/specs/2026-11-29-sync-merge.md) gives the merge rule.
 Only `--update` writes to the source: in-progress goes to the in-progress status, in-review to the testing status, and completed to the done status, where remote-mode `ttt done` leaves it.

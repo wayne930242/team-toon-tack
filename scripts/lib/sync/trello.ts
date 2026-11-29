@@ -26,6 +26,7 @@ import { type SourceRead, saveSynced } from "./merge.js";
 import {
 	announcePush,
 	awaitsPush,
+	cachedAwaitsPush,
 	type PushResult,
 	pushLocalStatuses,
 	reportPushFailures,
@@ -209,6 +210,12 @@ export async function syncTrello(
 	}
 
 	// Phase 3: Convert to tasks
+	const mayAwaitPush = cachedAwaitsPush(
+		existingData,
+		statusTransitions,
+		localConfig,
+		pushed?.failed,
+	);
 	const reads: SourceRead[] = [];
 	let processedCount = 0;
 	const totalIssues = issues.length;
@@ -217,10 +224,10 @@ export async function syncTrello(
 		processedCount++;
 		process.stdout.write(`\r  Processing ${processedCount}/${totalIssues}...`);
 
-		// Skip if any label is in excluded list
-		if (issue.labels.some((name) => excludedLabels.has(name))) {
-			continue;
-		}
+		// A card an excluded label hides is read only when its cached copy
+		// waits for a push; the merge decides whether it stays
+		const hidden = issue.labels.some((name) => excludedLabels.has(name));
+		if (hidden && !mayAwaitPush(issue.id)) continue;
 
 		// Fetch full issue details (comments, attachments) per card
 		const fullIssue = await adapter.getIssue(issue.sourceId);
@@ -271,6 +278,7 @@ export async function syncTrello(
 		// What the board says; the merge decides the local fields
 		reads.push({
 			closed: issue.status === statusTransitions.done,
+			hidden,
 			task: {
 				id: issue.id,
 				linearId: issue.sourceId, // For backwards compatibility
