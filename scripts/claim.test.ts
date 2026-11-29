@@ -326,3 +326,13 @@ test("ttt claim with an API key and no current_user still sees every user's tick
 
 	assert.equal(exitCode, 0);
 });
+
+test("ttt claim with two spellings of one ticket claims it once (B-F003)", async () => {
+	const dir = makeWorkspace();
+
+	const { stdout, stderr, exitCode } = await runClaim(dir, ["2", "MP-2"]);
+
+	assert.equal(exitCode, 0, stderr);
+	assert.equal(readStatuses(dir)["MP-2"], "in-progress");
+	assert.equal(stdout.match(/Local: MP-2 → in-progress/g)?.length, 1);
+});

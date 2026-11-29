@@ -228,16 +228,20 @@ async function resolveTasks(
 	const fetched = new Set<Task>();
 	const missing: string[] = [];
 
+	// Two spellings of one ticket (123 and MP-123) name it once
+	const add = (task: Task) => {
+		if (!tasks.some((t) => t.id === task.id)) tasks.push(task);
+	};
 	for (const issueId of issueIds) {
 		const local = findTaskByIssueId(data.tasks, issueId);
 		if (local) {
-			tasks.push(local);
+			add(local);
 			continue;
 		}
 		const remote = await fetchRemoteTask(issueId, config, localConfig);
 		if (remote) {
-			tasks.push(remote);
-			fetched.add(remote);
+			if (!tasks.some((t) => t.id === remote.id)) fetched.add(remote);
+			add(remote);
 		} else {
 			missing.push(issueId);
 		}
