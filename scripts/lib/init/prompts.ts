@@ -3,7 +3,7 @@
  */
 
 import { checkbox, confirm, select } from "@inquirer/prompts";
-import { SOURCES } from "../adapters/registry.js";
+import { DEFAULT_SOURCE_TYPE, SOURCES } from "../adapters/registry.js";
 import type { TaskSourceType } from "../adapters/types.js";
 import type { LinearLabel, LinearUser } from "../config-builder.js";
 import type { InitOptions } from "./types.js";
@@ -27,14 +27,14 @@ export async function selectTaskSource(
 	}
 
 	if (!options.interactive) {
-		return "linear"; // default
+		return DEFAULT_SOURCE_TYPE;
 	}
 
 	console.log("\n📦 Select Task Source:");
 	const source = await select({
 		message: "Which task management system do you use?",
 		choices: TASK_SOURCE_CHOICES,
-		default: "linear",
+		default: DEFAULT_SOURCE_TYPE,
 	});
 
 	return source;

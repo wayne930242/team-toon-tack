@@ -3,7 +3,11 @@
  */
 
 import { isValidSourceType } from "../adapters/index.js";
-import { unknownSourceMessage } from "../adapters/registry.js";
+import {
+	DEFAULT_SOURCE_TYPE,
+	SOURCES,
+	unknownSourceMessage,
+} from "../adapters/registry.js";
 import type { InitOptions, TaskSourceType } from "./types.js";
 
 /** `--source <type>`: an unknown or missing type stops init. */
@@ -12,7 +16,7 @@ function sourceArg(value: string | undefined): TaskSourceType {
 	console.error(
 		value
 			? `Error: ${unknownSourceMessage(value)}`
-			: "Error: --source needs a type: linear, trello, or local.",
+			: `Error: --source needs a type: ${Object.keys(SOURCES).join(", ")}.`,
 	);
 	process.exit(1);
 }
@@ -148,7 +152,9 @@ USAGE:
   ttt init [OPTIONS]
 
 OPTIONS:
-  -s, --source <type>   Task source: "linear" (default), "trello", or "local"
+  -s, --source <type>   Task source: ${Object.keys(SOURCES)
+		.map((type) => `"${type}"`)
+		.join(", ")} (default: "${DEFAULT_SOURCE_TYPE}")
   -k, --api-key <key>   Linear API key (or set LINEAR_API_KEY env)
   --trello-key <key>    Trello API key (or set TRELLO_API_KEY env)
   --trello-token <tok>  Trello token (or set TRELLO_TOKEN env)

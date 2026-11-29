@@ -228,6 +228,9 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 	},
 };
 
+/** The source of a config without `source`, and init's default. */
+export const DEFAULT_SOURCE_TYPE: TaskSourceType = "linear";
+
 export function isSourceType(type: unknown): type is TaskSourceType {
 	return typeof type === "string" && Object.hasOwn(SOURCES, type);
 }
@@ -243,7 +246,7 @@ export function unknownSourceMessage(type: unknown): string {
  * Linear.
  */
 export function sourceTypeOf(config: Config): TaskSourceType {
-	const type: unknown = config.source?.type ?? "linear";
+	const type: unknown = config.source?.type ?? DEFAULT_SOURCE_TYPE;
 	if (!isSourceType(type)) throw new Error(unknownSourceMessage(type));
 	return type;
 }

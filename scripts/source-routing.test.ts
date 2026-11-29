@@ -169,3 +169,17 @@ test("ttt config teams, filters, and status refuse on a source without Linear's 
 		expect(run.requests).toEqual([]);
 	}
 });
+
+test("init's --source error and help list the registry's types", async () => {
+	const ws = makeLinearWorkspace({});
+	const types = Object.keys(SOURCES);
+	const missing = await runCli(ws, "init.ts", ["--source"]);
+	expect(missing.exitCode).toBe(1);
+	expect(missing.stderr).toContain(
+		`--source needs a type: ${types.join(", ")}.`,
+	);
+	const help = await runCli(ws, "init.ts", ["--help"]);
+	expect(help.stdout).toContain(
+		`Task source: ${types.map((t) => `"${t}"`).join(", ")} (default: "linear")`,
+	);
+});
