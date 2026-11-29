@@ -88,24 +88,23 @@ function runCli(
 		const child = spawn(command, args, {
 			stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
 		});
-		let stdout = "";
-		let stderr = "";
-		child.stdout?.on("data", (chunk) => {
-			stdout += chunk;
-		});
-		child.stderr?.on("data", (chunk) => {
-			stderr += chunk;
-		});
+		// Bytes, decoded once at the end: a multibyte character split across
+		// two pipe chunks would otherwise become U+FFFD
+		const out: Buffer[] = [];
+		const err: Buffer[] = [];
+		child.stdout?.on("data", (chunk: Buffer) => out.push(chunk));
+		child.stderr?.on("data", (chunk: Buffer) => err.push(chunk));
+		const text = (chunks: Buffer[]) => Buffer.concat(chunks).toString("utf8");
 		child.on("error", (error: NodeJS.ErrnoException) => {
 			resolve({
 				code: null,
-				stdout,
-				stderr: stderr || error.message,
+				stdout: text(out),
+				stderr: text(err) || error.message,
 				missing: error.code === "ENOENT",
 			});
 		});
 		child.on("close", (code) => {
-			resolve({ code, stdout, stderr, missing: false });
+			resolve({ code, stdout: text(out), stderr: text(err), missing: false });
 		});
 		// A CLI that is missing or exits early closes stdin: that is reported
 		// by the run, not as an unhandled pipe error
