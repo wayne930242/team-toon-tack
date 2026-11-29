@@ -14,7 +14,7 @@ import {
 	printHelp,
 	selectTaskSource,
 } from "./lib/init/index.js";
-import { fileExists, getPaths } from "./utils.js";
+import { fileExists, getPaths, type TaskSourceType } from "./utils.js";
 
 async function init() {
 	const args = process.argv.slice(2);
@@ -69,14 +69,13 @@ async function init() {
 	// Select task source
 	const source = await selectTaskSource(options);
 
-	// Branch based on source
-	if (source === "trello") {
-		await initTrello(options, initPaths);
-	} else if (source === "local") {
-		await initLocal(options, initPaths);
-	} else {
-		await initLinear(options, initPaths);
-	}
+	// Each source has its own init flow
+	const flows: Record<TaskSourceType, typeof initLinear> = {
+		linear: initLinear,
+		trello: initTrello,
+		local: initLocal,
+	};
+	await (flows[source] ?? initLinear)(options, initPaths);
 }
 
 init().catch(console.error);

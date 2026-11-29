@@ -6,6 +6,11 @@ import type { LinearClient } from "@linear/sdk";
 // decode uses { strict: false } because encode() produces inline arrays
 // that strict mode rejects (RangeError: Expected 0 inline array items).
 import { decode, encode } from "@toon-format/toon";
+import {
+	sourceCapabilities,
+	sourceOf,
+	sourceTypeOf,
+} from "./lib/adapters/registry.js";
 import type { SourceIssue } from "./lib/adapters/types.js";
 import {
 	authMode,
@@ -366,7 +371,7 @@ export async function getUserEmails(): Promise<string[]> {
  * told whose tickets to track, via LINEAR_TTT_USER, or the command fails.
  */
 export function appActorUserEmails(config: Config): string[] {
-	if ((config.source?.type ?? "linear") !== "linear" || !isAppActor()) {
+	if (!sourceCapabilities(config).appActor || !isAppActor()) {
 		return [];
 	}
 	try {
@@ -498,18 +503,12 @@ export function getTeamId(config: Config, teamKey?: string): string {
 
 // Get source type from config, defaulting to "linear" for backwards compatibility
 export function getSourceType(config: Config): TaskSourceType {
-	return config.source?.type ?? "linear";
+	return sourceTypeOf(config);
 }
-
-const SOURCE_NAMES: Record<TaskSourceType, string> = {
-	linear: "Linear",
-	trello: "Trello",
-	local: "Local board",
-};
 
 /** The source's name in messages ("Linear: MP-1 → Done"). */
 export function getSourceName(config: Config): string {
-	return SOURCE_NAMES[getSourceType(config)] ?? "Linear";
+	return sourceOf(config).name;
 }
 
 // Helper to get sourceId from Task, falling back to linearId for backwards compatibility

@@ -5,6 +5,7 @@
 import type { Config } from "../../utils.js";
 import { LinearAdapter } from "./linear-adapter.js";
 import { LocalAdapter } from "./local-adapter.js";
+import { sourceTypeOf } from "./registry.js";
 import { TrelloAdapter } from "./trello-adapter.js";
 import type { TaskSourceAdapter, TaskSourceType } from "./types.js";
 
@@ -12,7 +13,7 @@ import type { TaskSourceAdapter, TaskSourceType } from "./types.js";
  * Get the source type from config, defaulting to "linear" for backwards compatibility
  */
 export function getSourceType(config: Config): TaskSourceType {
-	return config.source?.type ?? "linear";
+	return sourceTypeOf(config);
 }
 
 /**

@@ -2,7 +2,7 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { input, select } from "@inquirer/prompts";
-import { createAdapter } from "./lib/adapters/index.js";
+import { createAdapter, sourceCapabilities } from "./lib/adapters/index.js";
 import type {
 	CreateIssueOptions,
 	SourceLabel,
@@ -264,8 +264,11 @@ Examples:
 	const labelArg = parsed.label;
 	const statusName = parsed.status;
 	const parentId = parsed.parent;
-	if (sourceType === "trello" && parentId) {
-		console.error("Parent issues are not supported for Trello cards.");
+	const capabilities = sourceCapabilities(config);
+	if (!capabilities.parents && parentId) {
+		console.error(
+			`Parent issues are not supported for ${getSourceName(config)} cards.`,
+		);
 		process.exit(1);
 	}
 
@@ -326,8 +329,10 @@ Examples:
 		console.error(`${getSourceName(config)} has no estimate field.`);
 		process.exit(1);
 	}
-	let cycleData = sourceType === "trello" ? await loadCycleData() : null;
-	if (sourceType === "trello" && !cycleData) {
+	let cycleData = capabilities.createNeedsCycleData
+		? await loadCycleData()
+		: null;
+	if (capabilities.createNeedsCycleData && !cycleData) {
 		console.error("No cycle data found. Run ttt sync before creating a card.");
 		process.exit(1);
 	}
@@ -337,7 +342,7 @@ Examples:
 		config,
 		adapter,
 		teamId,
-		sourceType === "trello" && !statusName ? "todo" : statusName,
+		capabilities.createNeedsCycleData && !statusName ? "todo" : statusName,
 	);
 	const labelIds = await resolveLabelIds(config, labelArg, () =>
 		adapter.getLabels(teamId),
@@ -369,7 +374,7 @@ Examples:
 	console.log(`\n✅ Created ${issue.id}: ${issue.title}`);
 	if (issue.url) console.log(`   ${issue.url}`);
 
-	if (sourceType !== "trello") cycleData = await loadCycleData();
+	if (!capabilities.createNeedsCycleData) cycleData = await loadCycleData();
 	if (cycleData) {
 		const task = sourceIssueToTask(issue, sourceType);
 		await upsertTaskInCycleData(task, cycleData);

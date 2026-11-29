@@ -3,6 +3,7 @@
  * ttt migrate --to linear - move the local board into a Linear team
  */
 import type { LinearClient } from "@linear/sdk";
+import { sourceCapabilities } from "./lib/adapters/registry.js";
 import { createLinearClient } from "./lib/linear-auth.js";
 import {
 	MigrateBusyError,
@@ -95,7 +96,7 @@ async function migrate(): Promise<void> {
 
 	const config = await loadConfig();
 	const sourceType = getSourceType(config);
-	if (sourceType !== "local") {
+	if (!sourceCapabilities(config).localBoard) {
 		throw new MigrateError(
 			`This workspace's source is ${sourceType}; migrate moves a local board. (A finished migration leaves ${mappingPath()}.)`,
 		);

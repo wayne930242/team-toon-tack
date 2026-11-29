@@ -1,0 +1,104 @@
+/**
+ * The task sources ttt knows, by `source.type` in config.toon: each one's
+ * name, the shape of its ticket ids, and what it can do. A command asks the
+ * registry what the source can do instead of comparing its name, so a new
+ * source is one entry here and one adapter.
+ */
+import type { Config, TaskSourceType } from "../../utils.js";
+
+export interface SourceCapabilities {
+	/** Tickets live in dated cycles */
+	cycles: boolean;
+	/** A ticket can have a parent ticket */
+	parents: boolean;
+	/** Tickets carry a creator a filter can match */
+	creatorFilter: boolean;
+	/** `completion_mode` and the parent rules apply when a ticket completes */
+	completionModes: boolean;
+	/** `ttt done` reads the whole ticket back from the source and records it */
+	fullReadBack: boolean;
+	/** `ttt create` takes its list ids from cycle.toon and defaults to todo */
+	createNeedsCycleData: boolean;
+	/** An OAuth app (not a person) may be the API actor */
+	appActor: boolean;
+	/** The source is the board under .ttt/local itself: nothing to sync */
+	localBoard: boolean;
+	/** `claim next` with nothing assigned takes the unassigned Todo tickets */
+	handsOutUnassigned: boolean;
+}
+
+export interface SourceEntry {
+	type: TaskSourceType;
+	/** The source's name in messages ("Linear: MP-1 → Done") */
+	name: string;
+	/** A ticket id `ttt sync <id>` takes as a single ticket */
+	singleIssueId: RegExp;
+	capabilities: SourceCapabilities;
+}
+
+const TEAM_KEY_ID = /^[A-Z]+-\d+$/i;
+
+export const SOURCES: Record<TaskSourceType, SourceEntry> = {
+	linear: {
+		type: "linear",
+		name: "Linear",
+		singleIssueId: TEAM_KEY_ID,
+		capabilities: {
+			cycles: true,
+			parents: true,
+			creatorFilter: true,
+			completionModes: true,
+			fullReadBack: true,
+			createNeedsCycleData: false,
+			appActor: true,
+			localBoard: false,
+			handsOutUnassigned: false,
+		},
+	},
+	trello: {
+		type: "trello",
+		name: "Trello",
+		singleIssueId: TEAM_KEY_ID,
+		capabilities: {
+			cycles: false,
+			parents: false,
+			creatorFilter: false,
+			completionModes: false,
+			fullReadBack: false,
+			createNeedsCycleData: true,
+			appActor: false,
+			localBoard: false,
+			handsOutUnassigned: false,
+		},
+	},
+	local: {
+		type: "local",
+		name: "Local board",
+		singleIssueId: TEAM_KEY_ID,
+		capabilities: {
+			cycles: true,
+			parents: true,
+			creatorFilter: true,
+			completionModes: false,
+			fullReadBack: false,
+			createNeedsCycleData: false,
+			appActor: false,
+			localBoard: true,
+			handsOutUnassigned: true,
+		},
+	},
+};
+
+/** The configured source type; a config without `source` is Linear. */
+export function sourceTypeOf(config: Config): TaskSourceType {
+	return config.source?.type ?? "linear";
+}
+
+/** The configured source's entry. */
+export function sourceOf(config: Config): SourceEntry {
+	return SOURCES[sourceTypeOf(config)] ?? SOURCES.linear;
+}
+
+export function sourceCapabilities(config: Config): SourceCapabilities {
+	return sourceOf(config).capabilities;
+}

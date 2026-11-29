@@ -1,6 +1,6 @@
 import { checkbox } from "@inquirer/prompts";
 import type { SourceStatus, TaskSourceAdapter } from "./lib/adapters/index.js";
-import { createAdapter } from "./lib/adapters/index.js";
+import { createAdapter, sourceCapabilities } from "./lib/adapters/index.js";
 import { displayTaskFull, PRIORITY_LABELS } from "./lib/display.js";
 import { getStatusTransitions } from "./lib/linear.js";
 import {
@@ -110,7 +110,7 @@ function getPendingTasks(
 	const mine = pending.filter(
 		(t) => t.assignee && currentUserEmails.includes(t.assignee.toLowerCase()),
 	);
-	if (mine.length > 0 || getSourceType(config) !== "local") {
+	if (mine.length > 0 || !sourceCapabilities(config).handsOutUnassigned) {
 		return byPriority(mine);
 	}
 	const todo = getStatusTransitions(config).todo;

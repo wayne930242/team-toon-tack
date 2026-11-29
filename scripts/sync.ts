@@ -1,11 +1,29 @@
-import { syncLinear } from "./lib/sync/linear.js";
+import { sourceOf } from "./lib/adapters/registry.js";
+import { type SyncOptions, syncLinear } from "./lib/sync/linear.js";
 import { syncTrello } from "./lib/sync/trello.js";
 import {
+	type Config,
 	getPaths,
-	getSourceType,
+	type LocalConfig,
 	loadConfig,
 	loadLocalConfig,
+	type TaskSourceType,
 } from "./utils.js";
+
+/** How each source syncs; the local board is its own source and has none. */
+const SYNCERS: Record<
+	TaskSourceType,
+	| ((
+			config: Config,
+			localConfig: LocalConfig,
+			options: SyncOptions,
+	  ) => Promise<void>)
+	| null
+> = {
+	linear: syncLinear,
+	trello: syncTrello,
+	local: null,
+};
 
 async function sync() {
 	const args = process.argv.slice(2);
@@ -45,18 +63,18 @@ Examples:
 	const shouldUpdate = args.includes("--update");
 	const syncAll = args.includes("--all");
 
-	// Parse issue ID argument (if provided)
-	const singleIssueId = args.find(
-		(arg) => !arg.startsWith("-") && arg.match(/^[A-Z]+-\d+$/i),
-	);
-
 	const config = await loadConfig();
 	const localConfig = await loadLocalConfig();
 	const { outputPath } = getPaths();
+	const source = sourceOf(config);
 
-	// Check source type and branch
-	const sourceType = getSourceType(config);
-	if (sourceType === "local") {
+	// Parse issue ID argument (if provided)
+	const singleIssueId = args.find(
+		(arg) => !arg.startsWith("-") && source.singleIssueId.test(arg),
+	);
+
+	const syncer = SYNCERS[source.type];
+	if (!syncer) {
 		// The board under .ttt/local is the source itself; commands write it
 		// and cycle.toon together, so there is no remote to pull from
 		console.log(
@@ -64,17 +82,7 @@ Examples:
 		);
 		return;
 	}
-	if (sourceType === "trello") {
-		await syncTrello(config, localConfig, {
-			shouldUpdate,
-			syncAll,
-			singleIssueId,
-			outputPath,
-		});
-		return;
-	}
-
-	await syncLinear(config, localConfig, {
+	await syncer(config, localConfig, {
 		shouldUpdate,
 		syncAll,
 		singleIssueId,

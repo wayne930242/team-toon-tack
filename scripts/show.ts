@@ -2,6 +2,7 @@ import {
 	type CreatorFilter,
 	createAdapter,
 	type SourceStatus,
+	sourceCapabilities,
 } from "./lib/adapters/index.js";
 import {
 	displayTaskFull,
@@ -490,13 +491,12 @@ Examples:
 
 		if (useRemote) {
 			const config = await loadConfig();
-			const sourceType = getSourceType(config);
 			const sourceName = getSourceName(config);
 			let creator: CreatorFilter | undefined;
 			if (filters.creator) {
-				if (sourceType === "trello") {
+				if (!sourceCapabilities(config).creatorFilter) {
 					console.error(
-						"--creator is not supported for Trello: cards do not expose a creator.",
+						`--creator is not supported for ${sourceName}: cards do not expose a creator.`,
 					);
 					process.exit(1);
 				}

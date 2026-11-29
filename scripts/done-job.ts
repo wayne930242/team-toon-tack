@@ -4,7 +4,7 @@
  * Entry point that delegates to source-specific completion handlers
  */
 import { input, select } from "@inquirer/prompts";
-import { createAdapter } from "./lib/adapters/index.js";
+import { createAdapter, sourceCapabilities } from "./lib/adapters/index.js";
 import {
 	type CompletionResult,
 	handleCompletion,
@@ -102,17 +102,17 @@ function completionTarget(
 	config: Config,
 	localConfig: LocalConfig,
 ): string | undefined {
-	if (getSourceType(config) !== "linear") return undefined;
+	if (!sourceCapabilities(config).completionModes) return undefined;
 	if (localConfig.completion_mode !== "strict_review") return undefined;
 	return localConfig.dev_testing_status || getStatusTransitions(config).testing;
 }
 
-/** Linear goes through the full issue sync; other sources through their adapter. */
+/** A source with a full read-back reads the whole issue; others go through their adapter. */
 async function fetchFromSource(
 	issueId: string,
 	config: Config,
 ): Promise<Task | null> {
-	if (getSourceType(config) === "linear") return fetchIssueDetail(issueId);
+	if (sourceCapabilities(config).fullReadBack) return fetchIssueDetail(issueId);
 	const issue = await createAdapter(config).searchIssue(issueId);
 	return issue ? sourceIssueToTask(issue, getSourceType(config)) : null;
 }
@@ -190,7 +190,6 @@ async function completeTask(task: Task, run: DoneRun): Promise<DoneOutcome> {
 
 	// Update remote (only if status_source is 'remote' or not set)
 	const statusSource = localConfig.status_source || "remote";
-	const sourceType = getSourceType(config);
 	const sourceId = task.sourceId ?? task.linearId;
 	let completionResult: CompletionResult | null = null;
 
@@ -219,7 +218,7 @@ async function completeTask(task: Task, run: DoneRun): Promise<DoneOutcome> {
 	}
 
 	// Sync full issue data from remote (including new comment)
-	if (sourceType === "linear") {
+	if (sourceCapabilities(config).fullReadBack) {
 		// Let remote status determine local status; wait out read-after-write lag
 		// so a stale read is not recorded as the local state
 		const syncedTask = await syncUntilStatus(
