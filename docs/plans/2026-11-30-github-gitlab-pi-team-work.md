@@ -186,6 +186,7 @@ released: true
 Each value is verified before the preview: `head` is `origin/<branch>` after `git fetch origin <branch>`, `reviewed_head` and each test `sha` are ancestors of or equal to `head`, `pr` is an open PR whose head branch is `branch`, and `order` is a local order holding the ticket.
 A value that fails verification is refused, never posted as "reported".
 The marker is the block's `ticket`, `head`, and `next`: a rerun with the same values posts nothing.
+Only a block whose comment author is its `by` (case-insensitive) counts; with a GitHub app installation token (`auth: token`, init with `--user`), a comment the app's bot (`<slug>[bot]`, as GitHub records it in `performed_via_github_app`) posted counts too. A block anyone else posted is ignored by the marker check and by `show --remote --toon`, so it can neither pre-empt a real post nor be picked up.
 `--release` removes the current user's assignment, and the in-progress label when nobody else is assigned (H1), before the post, re-reads, and refuses for a ticket a local order holds (hand the order off with `ttt order export --handoff` instead). A refused release posts nothing; a release whose post then fails exits 1 and says to preview again without `--release`.
 `pr` must also come from the configured repo, not a fork. `next` and each blocker are one line, and a block that would not decode back to the same values (the TOON decoder misreads `[n]:` inside a value) is refused before the preview.
 

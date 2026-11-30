@@ -47,3 +47,4 @@ It is refused on a ticket you are not assigned to, on a source without a mapped 
 ## Picking up
 
 `ttt show <id> --remote --toon` lists the ticket's handoffs under `handoffs`, newest first. Before continuing from one, check that its `head` is still `origin/<branch>`; if the branch moved, the evidence describes an older head.
+Only a block whose comment author is its `by` (case-insensitive) counts; with a GitHub app installation token (`auth: token`, init with `--user`), a comment the app's bot (`<slug>[bot]`, as GitHub records it) posted counts too. A block anyone else posted is ignored: it is not listed and does not mark a handoff as posted.

@@ -461,6 +461,7 @@ The ticket, head, and next step mark a handoff: a rerun with the same three post
 It is refused on a ticket you are not assigned to (before anything posts), on a source without a mapped in-progress label, and on a ticket a work order on this machine carries: hand the order off with `ttt order export <id> --handoff` instead.
 
 `ttt show <id> --remote --toon` lists the issue's handoff blocks under `handoffs`, newest first.
+Only a block whose comment author is its `by` (case-insensitive) counts; with a GitHub app installation token (`auth: token`, init with `--user`), a comment the app's bot (`<slug>[bot]`, as GitHub records it) posted counts too. A block anyone else posted is ignored: it is not listed and does not mark a handoff as posted.
 
 ### `ttt create`
 
