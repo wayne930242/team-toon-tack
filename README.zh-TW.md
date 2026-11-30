@@ -331,7 +331,7 @@ ttt init --force                                    # 覆寫既有設定
 GitHub 來源接受 `--repo`、`--host`、`--key`、`--in-progress-label` 和 `--in-review-label`。
 GitLab 來源以 `--project` 取代 `--repo`，接受同樣的旗標，另加 `--canceled-label`。
 兩種 forge 都接受 `--auth cli|token` 與 `--token-env <名稱>`（見[無人值守的設定與 forge 驗證](#無人值守的設定與-forge-驗證)）。
-新建的 `config.toon` 與 `local.toon` 權限為 `0600`，只有你能讀取；覆寫既有檔案時保留原本的權限。
+在 Unix 上，ttt 新建或覆寫個人檔案時都將權限設為 `0600`。`TTT_CONFIG_HOME` 必須放在工作目錄外。
 
 ### `ttt sync`
 
@@ -675,7 +675,7 @@ ttt capabilities --toon   # 同樣內容，輸出為一份 TOON 文件
 
 Linux 與 macOS 的個人設定放在 `$XDG_CONFIG_HOME/ttt`（預設 `~/.config/ttt`）；Windows 放在 `%APPDATA%\ttt`。各平台均可用 `TTT_CONFIG_HOME` 指定位置。子目錄 `projects/<hash>/` 按主工作目錄的實際路徑區分：同一儲存庫登錄的 Git worktree 共用，另一份 clone 則有自己的設定。`config.toon` 放使用者名單與來源的私人資料；不共用專案時，專案設定也放在這裡。`local.toon` 放 `current_user`、認證方式、權杖變數名稱、共用選擇與已確認的連線目標。選用的 `.env` 在同一目錄。Unix 上個人檔案權限為 `0600`、目錄為 `0700`；Windows 繼承目錄的存取權限。
 
-複製儲存庫後，執行 `ttt init`，為畫面上的目標設定個人身分與憑證。非互動設定若連到自架 forge，還需指定 `--host`。共用檔的目標一旦改變，ttt 就會停止連線，直到你再用 `ttt init` 確認。舊有 `.ttt/config.toon`、`local.toon` 與 `.env` 仍可使用；執行 `ttt init --share-project` 即可移轉，舊檔仍由 Git 忽略。整合程式可用 `ttt config paths --json` 取得實際路徑，無須自行判斷新舊配置。
+複製儲存庫後，執行 `ttt init`，為畫面上的目標設定個人身分與憑證。非互動設定若連到自架 forge，還需指定 `--host`。共用檔的目標一旦改變，ttt 就會停止連線，直到你再用 `ttt init` 確認。舊有 `.ttt/config.toon`、`local.toon` 與 `.env` 仍可使用；執行 `ttt init --share-project` 可移轉未受 Git 追蹤的個人檔案。依提示確認目標；非互動模式須明確指定儲存庫、專案、團隊或看板，自架 forge 另需指定 `--host`。移轉後舊檔仍由 Git 忽略。整合程式可用 `ttt config paths --json` 取得實際路徑，無須自行判斷新舊配置。
 
 ### 環境變數
 

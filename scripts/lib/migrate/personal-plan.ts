@@ -96,7 +96,7 @@ export async function savePersonalPlan(
 	};
 	ensurePersonalDir(p.personal);
 	await writeFileAtomic(planFile(), JSON.stringify(record), {
-		newFileMode: 0o600,
+		privateFile: true,
 	});
 	return record.id;
 }

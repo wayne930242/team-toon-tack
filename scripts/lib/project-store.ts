@@ -63,6 +63,7 @@ export function effectiveLocal(
 const write = (file: string, value: unknown) =>
 	writeFileAtomic(file, encode(JSON.parse(JSON.stringify(value))), {
 		newFileMode: 0o600,
+		privateFile: ["config.toon", "local.toon"].includes(path.basename(file)),
 	});
 export async function writeSettings(
 	paths: {

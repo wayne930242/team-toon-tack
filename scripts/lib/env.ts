@@ -5,6 +5,7 @@
  */
 
 import fs from "node:fs/promises";
+import { writeFileAtomic } from "./atomic-file.js";
 
 const ENV_LINE = /^([A-Z_][A-Z0-9_]*)\s*=\s*(.*)$/i;
 
@@ -90,5 +91,5 @@ export async function writeDotEnv(
 	const body = `${Object.entries(merged)
 		.map(([k, v]) => `${k}=${quoteIfNeeded(v)}`)
 		.join("\n")}\n`;
-	await fs.writeFile(envPath, body, { mode: 0o600 });
+	await writeFileAtomic(envPath, body, { privateFile: true });
 }

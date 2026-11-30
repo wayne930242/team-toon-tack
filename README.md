@@ -330,7 +330,7 @@ The local source also accepts `--email`, `--members`, `--team-name`, and `--stat
 The GitHub source takes `--repo`, `--host`, `--key`, `--in-progress-label`, and `--in-review-label`.
 The GitLab source takes `--project` in place of `--repo`, the same flags, and `--canceled-label`.
 Both forges take `--auth cli|token` and `--token-env <NAME>` (see [Headless setup and forge auth](#headless-setup-and-forge-auth)).
-A new `config.toon` and `local.toon` are created readable by you only (`0600`); a rewritten one keeps its mode.
+On Unix, ttt writes personal files with mode `0600`, including replacements. Keep `TTT_CONFIG_HOME` outside the checkout.
 
 ### `ttt sync`
 
@@ -674,7 +674,7 @@ The shared file names the source, forge host and repository or project, key, tea
 
 On Linux and macOS, personal settings live under `$XDG_CONFIG_HOME/ttt` (default `~/.config/ttt`); on Windows, under `%APPDATA%\ttt`. `TTT_CONFIG_HOME` overrides either location. Each project gets `projects/<hash>/`, keyed by the real path of the main checkout, so registered Git worktrees reuse it, but a separate clone does not. `config.toon` holds users and private source data, plus project settings if sharing is off. `local.toon` holds `current_user`, authentication mode, token variable name, sharing choice, and the confirmed target. The optional `.env` sits alongside them. Personal files use mode `0600` and their directory `0700` on Unix; Windows uses inherited ACLs.
 
-After cloning, run `ttt init` to set up your identity and credentials for the displayed target. Headless setup for a custom forge also needs `--host`. Changing the tracked target blocks network access until you confirm it again with `ttt init`. An existing `.ttt/config.toon`, `local.toon`, and `.env` still work until you migrate with `ttt init --share-project`; the old files stay ignored. For integrations, `ttt config paths --json` returns the actual paths, including this legacy fallback.
+After cloning, run `ttt init` to set up your identity and credentials for the displayed target. Headless setup for a custom forge also needs `--host`. Changing the tracked target blocks network access until you confirm it again with `ttt init`. An existing `.ttt/config.toon`, `local.toon`, and `.env` still work until you migrate with `ttt init --share-project`. Git-tracked personal files are refused. Confirm the target when prompted, or name the repository, project, team or board explicitly in headless mode (include `--host` for a custom forge). The old files stay ignored. For integrations, `ttt config paths --json` returns the actual paths, including this legacy fallback.
 
 ### Environment variables
 

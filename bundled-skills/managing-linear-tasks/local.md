@@ -4,7 +4,7 @@ description: Local board (source local, no account) and moving it into Linear wi
 
 # Local board and ttt migrate
 
-A workspace whose `config.toon` has `source: { type: local }` keeps its issues in `.ttt/local`, with no Linear or Trello account and no API key.
+A workspace whose `ttt capabilities` reports the local source keeps its issues in `.ttt/local`, with no Linear or Trello account and no API key.
 `ttt sync` on a local board prints "nothing to sync" and exits 0.
 
 ## Working on the board
@@ -52,7 +52,7 @@ ttt sync
    A run stopped by Ctrl+C or SIGTERM before it planned its switch removes the file itself. When the refusal says nothing of the switch was written, the file holds no plan: rerunning or removing it is safe.
 4. "Another ttt migrate is running": wait for it. Remove `.ttt/local/migration.lock` only when no `ttt migrate` runs on this machine.
    "Commands that write are running": migrate starts only when none runs. Wait for the ones it names, then rerun. A lease in `.ttt/leases/` whose process is gone is ignored; remove one only when the command it names runs nowhere.
-5. After success, `config.toon` names Linear, and `cycle.toon` and every order under `.ttt/orders` name the Linear IDs. Use those IDs from now on. `.ttt/local/migration-linear.toon` maps old IDs to new ones; the board stays as a record.
+5. After success, the workspace uses Linear, and `cycle.toon` and every order under `.ttt/orders` name the Linear IDs. Use those IDs from now on. `.ttt/local/migration-linear.toon` maps old IDs to new ones; the board stays as a record.
 
 An order still working a ticket that is no longer on the board refuses the migration: drop that ticket first (`ttt order drop <order> <ticket> --reason ...`).
 

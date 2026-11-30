@@ -78,7 +78,7 @@ ttt skills                  # Skills bundled with this ttt version; print one wi
 
 - **Linear**: `LINEAR_API_KEY` env var set
 - **Trello**: `TRELLO_API_KEY` + `TRELLO_TOKEN` env vars set
-- **Local board** (`source.type: local` in `config.toon`): no key; print `ttt skill managing-linear-tasks local` before working on it or moving it to Linear
+- **Local board** (`local` in `ttt capabilities`): no key; print `ttt skill managing-linear-tasks local` before working on it or moving it to Linear
 - **GitHub** (`source.type: github`) and **GitLab** (`source.type: gitlab`, preview): `gh auth login` or `glab auth login`; print `ttt skill managing-linear-tasks forges` before working on either (ticket ids, label statuses, claim refusals)
 - `.ttt/` directory initialized (`ttt init`)
 
@@ -124,13 +124,15 @@ Dropped and returned tickets are never completed and do not keep the order open.
 
 ```
 .ttt/
-├── config.toon     # Team configuration
-├── local.toon      # Personal settings
+├── project.toon    # Shared project settings, if enabled
+├── cache.toon      # Label cache (ignored)
 ├── cycle.toon      # Current cycle tasks + local estimates (auto-generated)
 ├── orders/         # Work orders: <project>/<code>.toon (never commit, never edit by hand)
 ├── local/          # Local board: board.toon, issues/<ID>.toon (local source only; never edit by hand)
 └── output/         # Downloaded attachments
 ```
+
+`ttt config paths --json` locates the personal `config.toon`, `local.toon` and optional `.env` in the user's config directory. Legacy workspaces may still use repo-local files; use the reported paths rather than guessing.
 
 ## Troubleshooting
 

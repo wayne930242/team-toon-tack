@@ -4,7 +4,7 @@ description: GitHub and GitLab issues (source github, gitlab): init through gh o
 
 # GitHub and GitLab issues
 
-A workspace whose `config.toon` has `source: { type: github }` works on the issues of one repository through the logged-in GitHub CLI; one with `source: { type: gitlab }` works on the plain issues of one project through the logged-in GitLab CLI.
+Check the source with `ttt capabilities`. A GitHub workspace takes issues from one repository; a GitLab workspace takes plain issues from one project. Each uses its configured CLI login or token.
 ttt runs `gh api` or `glab api`; it never reads or prints the token.
 Everything below is GitHub's; [GitLab](#gitlab) lists what differs there.
 

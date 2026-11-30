@@ -4,10 +4,12 @@
  * had: a config made private (0600) stays private.
  */
 import fs from "node:fs/promises";
+import path from "node:path";
 
 export interface AtomicWriteOptions {
 	/** Mode of a file that does not exist yet; default 0666 less the umask */
 	newFileMode?: number;
+	privateFile?: boolean;
 }
 
 /** The mode of `file`, or undefined when it does not exist. */
@@ -25,7 +27,17 @@ export async function writeFileAtomic(
 	content: string,
 	options: AtomicWriteOptions = {},
 ): Promise<void> {
-	const mode = (await existingMode(file)) ?? options.newFileMode;
+	const dir = path.dirname(file);
+	if (
+		options.privateFile &&
+		process.platform !== "win32" &&
+		path.basename(path.dirname(dir)) === "projects" &&
+		/^[0-9a-f]{64}$/.test(path.basename(dir))
+	)
+		await fs.chmod(dir, 0o700);
+	const mode = options.privateFile
+		? 0o600
+		: ((await existingMode(file)) ?? options.newFileMode);
 	const temp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
 	try {
 		if (mode === undefined) {

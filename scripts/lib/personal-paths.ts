@@ -73,12 +73,54 @@ function projectKey(base: string) {
 	}
 	return identity;
 }
+function canonical(p: string): string {
+	try {
+		return realpathSync(p);
+	} catch (e) {
+		if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+		const parent = path.dirname(p);
+		if (parent === p) throw e;
+		return path.join(canonical(parent), path.basename(p));
+	}
+}
+function checkout(start: string) {
+	let dir = start;
+	for (;;) {
+		if (existsSync(path.join(dir, ".git"))) return canonical(dir);
+		const parent = path.dirname(dir);
+		if (parent === dir) return;
+		dir = parent;
+	}
+}
 export function personalDir(base: string, home = configHome()) {
-	return path.join(
+	const dir = path.join(
 		home,
 		"projects",
 		createHash("sha256").update(projectKey(base)).digest("hex"),
 	);
+	if (process.env.TTT_CONFIG_HOME) {
+		const root = path.basename(base) === ".ttt" ? path.dirname(base) : base;
+		const candidates = [
+			canonical(root),
+			checkout(root),
+			checkout(process.cwd()),
+			checkout(projectKey(base)),
+		];
+		for (const boundary of candidates) {
+			if (!boundary) continue;
+			for (const dest of [canonical(home), canonical(dir)]) {
+				const rel = path.relative(boundary, dest);
+				if (
+					!rel ||
+					(!path.isAbsolute(rel) &&
+						rel !== ".." &&
+						!rel.startsWith(".." + path.sep))
+				)
+					throw new Error("TTT_CONFIG_HOME must be outside the checkout.");
+			}
+		}
+	}
+	return dir;
 }
 export function ensurePersonalDir(dir: string) {
 	mkdirSync(dir, { recursive: true, mode: 0o700 });

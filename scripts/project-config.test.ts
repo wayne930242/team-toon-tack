@@ -265,6 +265,26 @@ test("personal project key: registered linked checkout reuses the main key; unre
 	}
 });
 
+test("refuses a personal home inside the checkout and repairs personal permissions on rewrite", async () => {
+	const f = fixture();
+	const inside = path.join(f.root, "personal-home");
+	const refused = await f.cli(gh, { TTT_CONFIG_HOME: inside });
+	expect(refused.exitCode).toBe(1);
+	expect(existsSync(inside)).toBe(false);
+	const ok = await f.cli(gh);
+	expect(ok.exitCode).toBe(0);
+	if (process.platform === "win32") return;
+	const { chmodSync } = await import("node:fs");
+	chmodSync(f.personal("local.toon"), 0o644);
+	chmodSync(path.dirname(f.personal("local.toon")), 0o755);
+	const again = await f.cli([...gh, "--force"]);
+	expect(again.exitCode, again.stderr).toBe(0);
+	expect(statSync(f.personal("local.toon")).mode & 0o777).toBe(0o600);
+	expect(statSync(path.dirname(f.personal("local.toon"))).mode & 0o777).toBe(
+		0o700,
+	);
+});
+
 test("offline config paths finds home and cache without creating a workspace or contacting a provider", async () => {
 	const f = fixture();
 	const before = await f.cli(["config", "paths", "--json"]);

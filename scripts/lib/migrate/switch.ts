@@ -259,7 +259,9 @@ async function writePlanned(file: string, value: unknown): Promise<void> {
 	const content = encode(value);
 	const current = await readFile(file, "utf8").catch(() => undefined);
 	if (current === content) return;
-	await writeFileAtomic(file, content);
+	await writeFileAtomic(file, content, {
+		privateFile: ["config.toon", "local.toon"].includes(path.basename(file)),
+	});
 	if ((await readFile(file, "utf8")) !== content) {
 		throw new MigrateError(
 			`${file} does not hold what the switch wrote; rerun to finish it.`,
