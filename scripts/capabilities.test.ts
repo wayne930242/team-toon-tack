@@ -29,6 +29,7 @@ const FORGE_OFF = {
 	priorities: false,
 	multiAssignee: true,
 	linearConfig: false,
+	pullDescriptions: true,
 };
 
 test("ttt capabilities --toon names the version, features, sources, and the workspace's source", async () => {

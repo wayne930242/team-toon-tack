@@ -58,6 +58,8 @@ export interface SourceCapabilities {
 	multiAssignee: boolean;
 	/** `ttt config teams|filters|status` (Linear teams and workflow states) apply */
 	linearConfig: boolean;
+	/** Pull or merge request descriptions hold work orders (`export --to-pr`) */
+	pullDescriptions: boolean;
 }
 
 /** `ttt init --source <type>` for one source. */
@@ -231,6 +233,7 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 			priorities: true,
 			multiAssignee: false,
 			linearConfig: true,
+			pullDescriptions: false,
 		}),
 		createAdapter: () => new LinearAdapter(),
 		loadInit: async () => (await import("../init/linear-init.js")).initLinear,
@@ -262,6 +265,7 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 			priorities: true,
 			multiAssignee: false,
 			linearConfig: false,
+			pullDescriptions: false,
 		}),
 		createAdapter: trelloAdapter,
 		loadInit: async () => (await import("../init/trello-init.js")).initTrello,
@@ -294,6 +298,7 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 			priorities: true,
 			multiAssignee: false,
 			linearConfig: false,
+			pullDescriptions: false,
 		}),
 		createAdapter: (config) => new LocalAdapter(config),
 		loadInit: async () => (await import("../init/local-init.js")).initLocal,
@@ -368,6 +373,14 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 		ownerIdentity: byLogin,
 	},
 };
+
+/** The repo or project of a forge workspace; undefined on other sources. */
+export function forgeRepoOf(config: Config): ForgeRepo | undefined {
+	const type = sourceOf(config).type;
+	if (type === "github") return githubRepoOf(config);
+	if (type === "gitlab") return gitlabProjectOf(config);
+	return undefined;
+}
 
 /** The source of a config without `source`, and init's default. */
 export const DEFAULT_SOURCE_TYPE: TaskSourceType = "linear";

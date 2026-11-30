@@ -210,6 +210,18 @@ function answerWrite(
 		addLabels(state, seed, body.labels ?? []);
 		return { status: 201, body: issueNode(state, number, seed) };
 	}
+	const pullPath = /^\/pulls\/(\d+)$/.exec(rest);
+	if (pullPath && method === "PATCH") {
+		const seed = state.issues[pullPath[1]];
+		if (!seed?.pull) return { status: 404, body: notFound };
+		const failed = failures("MOCK_FORGE_FAIL_PULL").get(pullPath[1]);
+		if (failed) return { status: failed, body: { message: "Mock failure" } };
+		seed.body = String(body.body ?? "");
+		return {
+			status: 200,
+			body: { number: Number(pullPath[1]), body: seed.body },
+		};
+	}
 	const issuePath = /^\/issues\/(\d+)(\/.*)?$/.exec(rest);
 	if (!issuePath) return { status: 404, body: notFound };
 	return issueWrite(state, method, issuePath[1], issuePath[2] ?? "", body);
@@ -292,6 +304,7 @@ export function answer(
 			body: {
 				number: Number(pullPath[1]),
 				state: seed.state ?? "open",
+				body: seed.body ?? null,
 				head: {
 					ref: seed.head ?? "",
 					repo: { full_name: seed.fork ? "someone/fork" : state.repo },

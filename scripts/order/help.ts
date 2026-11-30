@@ -72,17 +72,22 @@ Commands:
         ("carried to <order>"). A ticket must have left its source (returned
         or dropped) unless this machine writes the source. Remote statuses
         are not touched.
-  export <id> [--handoff]
+  export <id> [--handoff] [--to-pr <n>]
         Print the order as a fenced block for an MR description or a slip.
         --handoff makes this copy read-only: the receiver writes from now on.
-  import <file|-> [--id <id>] [--force] [--returns | --order]
+        --to-pr (GitHub, GitLab) also writes the block into that pull or
+        merge request's description, between <!-- ttt-order:start --> and
+        <!-- ttt-order:end -->, keeping the rest. Refused from a handed-off
+        copy, and over the PR's block of another order or a newer revision.
+  import <file|-> | --from-pr <n> [--id <id>] [--force] [--returns | --order]
         Read the block out of any text and become the order's writer.
         Only a block exported with --handoff imports; a copy this machine
         handed off takes only the receiver's later handoff, not its own
         block back or an older one. --force skips both checks.
         A return notice is recorded on your copy instead, even a handed-off
         one, and does not change who writes. When the text holds both, pick
-        with --returns or --order.
+        with --returns or --order. --from-pr reads the order between the
+        description's markers.
   reclaim <id>
         Take a handed-off order back when it was returned without an export.
   close <id> --merged <sha> [--version <v>] [--dry-run]
@@ -104,8 +109,8 @@ Typical flow:
                 ttt order review app/2026-11-11-a MP-1
                 ttt order train app/2026-11-11-a --branch agent-train/2026-11-11-a --mr '!900'
                 ttt order seal app/2026-11-11-a --gated-head 5d6e7f8
-                ttt order export app/2026-11-11-a --handoff   # into the train MR
-  integrator    glab mr view 900 | ttt order import -
+                ttt order export app/2026-11-11-a --handoff --to-pr 900
+  integrator    ttt order import --from-pr 900
                 ttt order close app/2026-11-11-a --merged 9a8b7c6 --version v1.2.0
 
 A ticket pulled out of the train:

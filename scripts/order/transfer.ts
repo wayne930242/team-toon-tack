@@ -30,6 +30,7 @@ import {
 } from "../lib/order/types.js";
 import { loadLocalConfig } from "../utils.js";
 import { parseFlags, readText, requireId } from "./args.js";
+import { exportToPr, readFromPr } from "./pr.js";
 import { countByState } from "./print.js";
 
 /** Record return notices on this machine's copies of their orders. */
@@ -65,8 +66,16 @@ async function importReturnNotices(notices: ReturnNotice[]): Promise<void> {
 }
 
 export async function cmdExport(args: string[]): Promise<void> {
-	const parsed = parseFlags(args, { "--handoff": "switch" });
-	const id = requireId(parsed, "export <id> [--handoff]");
+	const parsed = parseFlags(args, {
+		"--handoff": "switch",
+		"--to-pr": "value",
+	});
+	const id = requireId(parsed, "export <id> [--handoff] [--to-pr <n>]");
+	const pr = parsed.values["--to-pr"];
+	if (pr !== undefined) {
+		await exportToPr(id, pr, parsed.switches.has("--handoff"));
+		return;
+	}
 	let order: WorkOrder;
 	if (parsed.switches.has("--handoff")) {
 		const stamp = stampFor(await loadLocalConfig());
@@ -87,19 +96,26 @@ export async function cmdImport(args: string[]): Promise<void> {
 		"--force": "switch",
 		"--returns": "switch",
 		"--order": "switch",
+		"--from-pr": "value",
 	});
 	const [source] = parsed.positional;
-	if (!source) {
+	const pr = parsed.values["--from-pr"];
+	if (!source === (pr === undefined)) {
 		throw new OrderError(
-			"Usage: ttt order import <file|-> [--id <id>] [--force] [--returns | --order]",
+			"Usage: ttt order import <file|-> | --from-pr <n> [--id <id>] [--force] [--returns | --order]",
 		);
 	}
+	// A description's block is the order; return notices travel apart
 	const wantReturns = parsed.switches.has("--returns");
-	const wantOrder = parsed.switches.has("--order");
+	const wantOrder = parsed.switches.has("--order") || pr !== undefined;
 	if (wantReturns && wantOrder) {
-		throw new OrderError("Pass --returns or --order, not both.");
+		throw new OrderError(
+			pr === undefined
+				? "Pass --returns or --order, not both."
+				: "--from-pr imports the order; a return notice imports from a file.",
+		);
 	}
-	const text = await readText(source);
+	const text = pr === undefined ? await readText(source) : await readFromPr(pr);
 	const id = parsed.values["--id"];
 	const blocks = readBlocks(text);
 	const returns = blocks.returns.filter((n) => !id || n.order === id);

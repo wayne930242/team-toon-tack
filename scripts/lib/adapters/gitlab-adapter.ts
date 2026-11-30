@@ -299,6 +299,14 @@ export class GitLabAdapter implements TaskSourceAdapter {
 		return writes.pullRequestOf(this.writeContext, number);
 	}
 
+	readPullBody(number: number): Promise<string | null> {
+		return writes.readPullBody(this.writeContext, number);
+	}
+
+	writePullBody(number: number, body: string): Promise<void> {
+		return writes.writePullBody(this.writeContext, number, body);
+	}
+
 	cancelIssue(sourceId: string): Promise<{ success: boolean; error?: string }> {
 		return writes.cancelIssue(this.writeContext, sourceId);
 	}

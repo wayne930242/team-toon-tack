@@ -181,6 +181,16 @@ function answerWrite(
 		addLabels(state, seed, split(body.labels));
 		return { status: 201, body: issueNode(state, iid, seed) };
 	}
+	const mergeRequest = /^\/merge_requests\/(\d+)$/.exec(rest);
+	if (mergeRequest && method === "PUT") {
+		const pull = state.issues[mergeRequest[1]];
+		if (!pull?.pull) return { status: 404, body: { message: "404 Not Found" } };
+		pull.body = String(body.description ?? "");
+		return {
+			status: 200,
+			body: { iid: Number(mergeRequest[1]), description: pull.body },
+		};
+	}
 	const issuePath = /^\/issues\/(\d+)(\/notes)?$/.exec(rest);
 	const seed = issuePath && state.issues[issuePath[1]];
 	if (!issuePath || !seed) return { status: 404, body: issueNotFound };
@@ -242,6 +252,7 @@ function answerRead(
 			status: 200,
 			body: {
 				iid: Number(mergeRequest[1]),
+				description: seed.body ?? null,
 				state: (seed.state ?? "open") === "open" ? "opened" : "closed",
 				source_branch: seed.head ?? "",
 				source_project_id: seed.fork ? 999 : state.projectId,

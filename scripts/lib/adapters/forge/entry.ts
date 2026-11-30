@@ -38,6 +38,7 @@ export function forgeCapabilities(
 		priorities: false,
 		multiAssignee: traits.multiAssignee,
 		linearConfig: false,
+		pullDescriptions: true,
 	};
 }
 

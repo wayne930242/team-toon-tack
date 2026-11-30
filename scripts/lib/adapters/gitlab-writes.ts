@@ -439,3 +439,33 @@ export async function pullRequestOf(
 			mr.source_project_id === mr.target_project_id,
 	};
 }
+
+/** A merge request's description; null when there is no such merge request. */
+export async function readPullBody(
+	ctx: GitLabWriteContext,
+	iid: number,
+): Promise<string | null> {
+	const response = await ctx.transport.request(
+		"GET",
+		`${ctx.base}/merge_requests/${iid}`,
+	);
+	if (response.status === 404) return null;
+	const mr = gitlabOk(response, `reading merge request !${iid}`) as {
+		description?: string | null;
+	};
+	return mr.description ?? "";
+}
+
+/** Replace a merge request's description. */
+export async function writePullBody(
+	ctx: GitLabWriteContext,
+	iid: number,
+	body: string,
+): Promise<void> {
+	const response = await ctx.transport.request(
+		"PUT",
+		`${ctx.base}/merge_requests/${iid}`,
+		{ description: body },
+	);
+	gitlabOk(response, `writing the description of merge request !${iid}`);
+}

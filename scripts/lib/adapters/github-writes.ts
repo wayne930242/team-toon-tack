@@ -444,3 +444,31 @@ export async function pullRequestOf(
 		sameRepo: same(from, ctx.repo.project),
 	};
 }
+
+/** A pull request's description (GitHub returns null for an empty one); null when there is no such pull request. */
+export async function readPullBody(
+	ctx: GitHubWriteContext,
+	number: number,
+): Promise<string | null> {
+	const response = await ctx.transport.request(
+		"GET",
+		`${base(ctx)}/pulls/${number}`,
+	);
+	if (response.status === 404) return null;
+	ok(response, `reading pull request #${number}`);
+	return (response.body as { body?: string | null }).body ?? "";
+}
+
+/** Replace a pull request's description. */
+export async function writePullBody(
+	ctx: GitHubWriteContext,
+	number: number,
+	body: string,
+): Promise<void> {
+	const response = await ctx.transport.request(
+		"PATCH",
+		`${base(ctx)}/pulls/${number}`,
+		{ body },
+	);
+	ok(response, `writing the description of pull request #${number}`);
+}

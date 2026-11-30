@@ -384,6 +384,16 @@ export interface TaskSourceAdapter {
 	 */
 	pullRequestOf?(number: number): Promise<PullRequestState | null>;
 
+	/**
+	 * The description of a pull or merge request, where `ttt order export
+	 * --to-pr` keeps a work order; null when there is none. Absent on
+	 * sources without them.
+	 */
+	readPullBody?(number: number): Promise<string | null>;
+
+	/** Replace a pull or merge request's description with `body`. */
+	writePullBody?(number: number, body: string): Promise<void>;
+
 	/** False when the source has no estimate field (create/edit --estimate). */
 	readonly supportsEstimate: boolean;
 }
