@@ -1,4 +1,5 @@
 import { type Config, getLinearClient, getTeamId } from "../utils.js";
+import { describeError } from "./machine/index.js";
 
 export {
 	fetchIssuesPaged,
@@ -58,7 +59,7 @@ export async function updateIssueStatus(
 		}
 		return false;
 	} catch (e) {
-		console.error("Failed to update Linear:", e);
+		console.error(`Failed to update Linear: ${describeError(e)}`);
 		return false;
 	}
 }

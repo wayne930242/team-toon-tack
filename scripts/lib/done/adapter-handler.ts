@@ -6,7 +6,7 @@
 
 import { getSourceName } from "../../utils.js";
 import { createAdapter } from "../adapters/index.js";
-
+import { describeError } from "../machine/index.js";
 import { getStatusTransitions } from "../status-helpers.js";
 import { commentMissing, postCompletionComment } from "./comment.js";
 import type { CompletionContext, CompletionResult } from "./types.js";
@@ -71,7 +71,7 @@ export async function handleAdapterCompletion(
 
 		return { success: true, status: transitions.done };
 	} catch (error) {
-		console.error(`Failed to update ${sourceName}:`, error);
+		console.error(`Failed to update ${sourceName}: ${describeError(error)}`);
 		return { success: false, message: String(error) };
 	}
 }

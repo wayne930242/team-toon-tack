@@ -6,6 +6,7 @@ import type { LinearClient } from "@linear/sdk";
 import type { Config, QaPmTeamConfig } from "../../utils.js";
 import { getLinearClient } from "../../utils.js";
 import { getWorkflowStates } from "../linear.js";
+import { describeError } from "../machine/index.js";
 import type { ParentUpdateResult } from "./types.js";
 
 const FINISHED_STATE_TYPES = new Set(["completed", "canceled"]);
@@ -123,7 +124,7 @@ export async function updateParentStatus(
 
 		return { success: true, status: targetStatus };
 	} catch (error) {
-		console.error("Failed to update parent issue:", error);
+		console.error(`Failed to update parent issue: ${describeError(error)}`);
 		return { success: false };
 	}
 }
@@ -206,7 +207,7 @@ export async function updateParentToTesting(
 
 		return { success: true, testingStatus: qaPmConfig.testing_status };
 	} catch (error) {
-		console.error("Failed to update parent issue:", error);
+		console.error(`Failed to update parent issue: ${describeError(error)}`);
 		return { success: false };
 	}
 }

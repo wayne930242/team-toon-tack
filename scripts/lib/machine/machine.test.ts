@@ -6,7 +6,13 @@ import { LinearAuthError } from "../linear-auth.js";
 import { MigrationInProgressError } from "../migration-marker.js";
 import { OrderError } from "../order/types.js";
 import { TrelloApiError } from "../trello.js";
-import { classify, codeOfExit, EXIT_CODES, TttError } from "./index.js";
+import {
+	classify,
+	codeOfExit,
+	EXIT_CODES,
+	stderrLine,
+	TttError,
+} from "./index.js";
 import { REDACTED, redactText, redactValue, registerSecret } from "./redact.js";
 
 describe("classify", () => {
@@ -115,5 +121,24 @@ describe("redact", () => {
 			nested: { [REDACTED]: "x" },
 			set: [REDACTED],
 		});
+	});
+});
+
+describe("F001: stderr lines", () => {
+	test("an error prints its message only, an object never its fields", () => {
+		const error = Object.assign(new Error("request failed"), {
+			config: { headers: { Authorization: "Bearer raw-config-secret-1" } },
+			response: { request: { token: "raw-config-secret-2" } },
+		});
+		const line = stderrLine([
+			"cancel:",
+			error,
+			{ headers: { Authorization: "raw-config-secret-3" } },
+			42,
+		]);
+		expect(line).toContain("cancel:");
+		expect(line).toContain("request failed");
+		expect(line).toContain("42");
+		expect(line).not.toContain("raw-config-secret");
 	});
 });

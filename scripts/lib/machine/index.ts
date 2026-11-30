@@ -9,7 +9,7 @@
  * `{"v":1,"command":...,"ok":...}` to stdout.
  */
 import { writeSync } from "node:fs";
-import { redactValue } from "./redact.js";
+import { redactText, redactValue } from "./redact.js";
 
 export const EXIT_CODES = {
 	ok: 0,
@@ -221,8 +221,7 @@ export function classify(error: unknown): MachineError {
  */
 export function reportError(error: unknown, prefix = ""): void {
 	const classified = classify(error);
-	if (prefix) console.error(`${prefix}${classified.message}`);
-	else console.error(error instanceof Error ? error.message : error);
+	console.error(`${prefix}${describeError(error)}`);
 	markFailed(classified.code, classified.message, classified.details);
 }
 
@@ -283,21 +282,35 @@ export function envelopeFor(status: number): Envelope {
 	};
 }
 
-function format(args: unknown[]): string {
+/**
+ * What an error says on stderr: its message, and its code when it has one.
+ * Never the error's other fields, which can hold a request and its headers.
+ */
+export function describeError(error: unknown): string {
+	if (error instanceof Error) {
+		const code = (error as { code?: unknown }).code;
+		return typeof code === "string" && !error.message.includes(code)
+			? `${error.message} (${code})`
+			: error.message;
+	}
+	return stderrLine([error]);
+}
+
+/**
+ * One stderr line from `console.*` arguments: strings, numbers, and
+ * booleans as they are, an error by `describeError`, any other object only
+ * by its kind, never its fields.
+ */
+export function stderrLine(args: unknown[]): string {
 	return args
-		.map((a) =>
-			typeof a === "string"
-				? a
-				: a instanceof Error
-					? a.message
-					: (() => {
-							try {
-								return JSON.stringify(a);
-							} catch {
-								return String(a);
-							}
-						})(),
-		)
+		.map((a) => {
+			if (typeof a === "string") return a;
+			if (a instanceof Error) return describeError(a);
+			if (a === null || (typeof a !== "object" && typeof a !== "function"))
+				return String(a);
+			if (Array.isArray(a)) return `[array of ${a.length}]`;
+			return `[${(a as object).constructor?.name ?? "object"}]`;
+		})
 		.join(" ");
 }
 
@@ -334,27 +347,40 @@ export function startCommand(
 	started = true;
 
 	if (options.json) {
+		// One sink for every diagnostic: scrubbed on its final string
+		const stderrWrite = process.stderr.write.bind(process.stderr) as (
+			chunk: unknown,
+			...rest: unknown[]
+		) => boolean;
+		const scrubbedWrite = (chunk: unknown, ...rest: unknown[]) => {
+			const text =
+				typeof chunk === "string"
+					? chunk
+					: chunk instanceof Uint8Array
+						? Buffer.from(chunk).toString("utf8")
+						: String(chunk);
+			return stderrWrite(redactText(text), ...rest);
+		};
 		const toStderr = (...args: unknown[]) => {
-			const line = format(args);
+			const line = stderrLine(args);
 			if (state.text.length < 2000) state.text.push(line);
-			process.stderr.write(`${line}\n`);
+			scrubbedWrite(`${line}\n`);
+		};
+		const errorOut = (...args: unknown[]) => {
+			const line = stderrLine(args);
+			state.lastError = line.split("\n").slice(-5);
+			scrubbedWrite(`${line}\n`);
 		};
 		console.log = toStderr;
 		console.info = toStderr;
 		console.debug = toStderr;
 		console.table = toStderr;
 		console.dir = toStderr;
-		const errorOut = console.error.bind(console);
-		console.error = (...args: unknown[]) => {
-			state.lastError = format(args).split("\n").slice(-5);
-			errorOut(...args);
-		};
-		const stderrWrite = process.stderr.write.bind(process.stderr);
-		process.stdout.write = ((chunk: unknown, ...rest: unknown[]) =>
-			(stderrWrite as (c: unknown, ...r: unknown[]) => boolean)(
-				chunk,
-				...rest,
-			)) as typeof process.stdout.write;
+		console.error = errorOut;
+		console.warn = errorOut;
+		console.trace = errorOut;
+		process.stderr.write = scrubbedWrite as typeof process.stderr.write;
+		process.stdout.write = scrubbedWrite as typeof process.stdout.write;
 	}
 
 	process.on("exit", (status) => {

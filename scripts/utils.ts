@@ -25,7 +25,7 @@ import {
 	LinearAuthError,
 	resolveAppActorUser,
 } from "./lib/linear-auth.js";
-import { classify, exitAs, fail } from "./lib/machine/index.js";
+import { classify, describeError, exitAs, fail } from "./lib/machine/index.js";
 import { refuseDuringMigration } from "./lib/migration-marker.js";
 import { type AncestorSearch, getPaths } from "./lib/paths.js";
 import {
@@ -311,7 +311,9 @@ export async function loadConfig(): Promise<Config> {
 			paths,
 		);
 	} catch (error) {
-		console.error(`Error loading config from ${configPath}:`, error);
+		console.error(
+			`Error loading config from ${configPath}: ${describeError(error)}`,
+		);
 		reportSearchRange(search);
 		console.error("Run `bun run init` to create configuration files.");
 		const { code } = classify(error);

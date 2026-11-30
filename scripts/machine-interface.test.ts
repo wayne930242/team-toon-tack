@@ -482,3 +482,23 @@ describe("ttt via a Linear workspace", () => {
 		});
 	});
 });
+
+describe("F001: stderr carries no credential in --json mode", () => {
+	test("skill and cancel echo a planted token on neither stream", async () => {
+		const ws = await makeLocalWorkspace();
+		for (const args of [
+			["skill", PLANTED.MY_SERVICE_TOKEN],
+			["cancel", PLANTED.GH_TOKEN, "--yes"],
+			["cancel", `MP-${PLANTED.TRELLO_TOKEN}`, "--yes"],
+		]) {
+			const run = await ttt(ws, [...args, "--json"]);
+			expect(run.exitCode).not.toBe(0);
+			expect(run.stderr.length).toBeGreaterThan(0);
+			for (const secret of SECRETS) {
+				expect(run.stdout).not.toContain(secret);
+				expect(run.stderr).not.toContain(secret);
+			}
+			envelope(run);
+		}
+	});
+});

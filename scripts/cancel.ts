@@ -1,6 +1,12 @@
 #!/usr/bin/env bun
 import { createAdapter } from "./lib/adapters/index.js";
-import { classify, exitAs, fail, result } from "./lib/machine/index.js";
+import {
+	classify,
+	describeError,
+	exitAs,
+	fail,
+	result,
+} from "./lib/machine/index.js";
 import { confirm } from "./lib/machine/prompt.js";
 import { refuseWithout } from "./lib/source-writes.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
@@ -102,7 +108,7 @@ Examples:
 }
 
 cancel().catch((error) => {
-	console.error(error);
+	console.error(describeError(error));
 	const { code, message, details } = classify(error);
 	exitAs(code, message, details);
 });
