@@ -9,6 +9,8 @@ export interface InitOptions {
 	apiKey?: string;
 	trelloApiKey?: string;
 	trelloToken?: string;
+	teamId?: string;
+	userId?: string;
 	user?: string;
 	team?: string;
 	labels?: string[];

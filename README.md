@@ -241,9 +241,10 @@ Renaming a label updates any matching status mapping in this workspace; rebind i
 ### Headless setup and forge auth
 
 With `-y`, or when stdin is not a terminal, `ttt init` never prompts: a flag it still needs stops it with an error naming that flag.
-For Trello, specify both `--team` and `--user`; an unknown or ambiguous name stops setup and lists the choices.
+For Trello, specify a board (`--team` or `--team-id`) and a member (`--user` or `--user-id`); an unknown or ambiguous selection stops setup and lists the choices.
 To verify the selection without creating or changing a workspace, run `ttt init --source trello --team 'Product Board' --user alice --resolve --json` with `TRELLO_API_KEY` and `TRELLO_TOKEN` set.
-The result contains `board` (`id`, `name`) and `member` (`id`, `username`, `fullName`); you can pass the IDs back to init instead of names.
+The result contains `board` (`id`, `name`) and `member` (`id`, `username`, `fullName`).
+Pass confirmed IDs to init or resolve with `--team-id=<id> --user-id=<id>`; these flags match IDs exactly, including case, and never fall back to names.
 On GitHub and GitLab, `--repo` and `--project` default to the path of `git remote get-url origin` when that remote is on `--host`.
 
 A forge workspace reaches its host in one of two ways, named in `local.toon` as `auth`, with no fallback from one to the other:

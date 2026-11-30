@@ -3,19 +3,24 @@ import { TrelloClient } from "../trello.js";
 import type { InitOptions } from "./types.js";
 
 /** An explicit selection must identify exactly one object. Never take the first match. */
-function named<T>(
+type Selector = { id: string } | { name: string | undefined };
+
+function selectOne<T extends { id: string }>(
 	choices: T[],
-	value: string | undefined,
-	flag: string,
+	selector: Selector,
+	nameFlag: string,
 	names: (item: T) => string[],
 	display: (item: T) => string,
 ): T {
+	const byId = "id" in selector;
+	const value = byId ? selector.id : selector.name;
+	const flag = byId ? `${nameFlag}-id` : nameFlag;
 	const key = value?.trim().toLowerCase();
-	const matches = key
-		? choices.filter((item) =>
-				names(item).some((name) => name.toLowerCase() === key),
-			)
-		: [];
+	const matches = choices.filter((item) =>
+		byId
+			? item.id === selector.id
+			: !!key && names(item).some((name) => name.toLowerCase() === key),
+	);
 	if (matches.length === 1) return matches[0];
 	const reason =
 		value === undefined
@@ -25,21 +30,28 @@ function named<T>(
 		`${flag} ${reason}. Available choices: ${choices.map(display).join(", ") || "(none)"}.`,
 	);
 }
-export const namedBoard = (boards: TrelloBoard[], value: string | undefined) =>
-	named(
+export const selectBoard = (
+	boards: TrelloBoard[],
+	options: Pick<InitOptions, "team" | "teamId">,
+) =>
+	selectOne(
 		boards,
-		value,
+		options.teamId !== undefined
+			? { id: options.teamId }
+			: { name: options.team },
 		"--team",
 		(board) => [board.id, board.name],
 		(board) => `${JSON.stringify(board.name)} (${board.id})`,
 	);
-export const namedMember = (
+export const selectMember = (
 	members: TrelloMember[],
-	value: string | undefined,
+	options: Pick<InitOptions, "user" | "userId">,
 ) =>
-	named(
+	selectOne(
 		members,
-		value,
+		options.userId !== undefined
+			? { id: options.userId }
+			: { name: options.user },
 		"--user",
 		(m) => [m.id, m.username, m.fullName],
 		(m) => `${JSON.stringify(m.fullName)} (@${m.username}, ${m.id})`,
@@ -58,11 +70,8 @@ export async function resolveTrello(options: InitOptions) {
 			"Trello resolution requires TRELLO_API_KEY and TRELLO_TOKEN.",
 		);
 	const client = new TrelloClient(key, token);
-	const board = namedBoard(await client.getBoards(), options.team);
-	const member = namedMember(
-		await client.getBoardMembers(board.id),
-		options.user,
-	);
+	const board = selectBoard(await client.getBoards(), options);
+	const member = selectMember(await client.getBoardMembers(board.id), options);
 	return {
 		board: { id: board.id, name: board.name },
 		member: {

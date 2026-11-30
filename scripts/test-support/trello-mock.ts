@@ -105,7 +105,12 @@ function respond(
 	const board = load();
 	if (path === "/1/members/me") return json({ id: "me", username: "me" });
 	if (path === "/1/members/me/boards") {
-		return json([{ id: BOARD, name: "Dev", closed: false }]);
+		return json([
+			...(process.env.MOCK_TRELLO_ID_COLLISION
+				? [{ id: "other-board", name: BOARD, closed: false }]
+				: []),
+			{ id: BOARD, name: "Dev", closed: false },
+		]);
 	}
 	if (path === `/1/boards/${BOARD}/lists`) {
 		if (process.env.MOCK_TRELLO_FAIL_LISTS) {
@@ -126,6 +131,11 @@ function respond(
 		);
 	}
 	if (path === `/1/boards/${BOARD}/members`) {
+		if (process.env.MOCK_TRELLO_ID_COLLISION)
+			return json([
+				{ id: "other-member", username: "me", fullName: "Other" },
+				{ id: "me", username: "alice", fullName: "Alice" },
+			]);
 		// MOCK_TRELLO_MEMBER=1 gives the board one member, the token's own
 		return json(
 			process.env.MOCK_TRELLO_MEMBER

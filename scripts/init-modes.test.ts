@@ -92,6 +92,68 @@ for (const resolve of [false, true]) {
 		});
 }
 
+for (const verb of ["init", "resolve"]) {
+	const invoke = async (args: string[]) => {
+		const ws = fresh(makeTrelloWorkspace({}));
+		const run = await runCli(
+			ws,
+			"../bin/cli.ts",
+			[
+				"init",
+				"--source",
+				"trello",
+				...args,
+				...(verb === "resolve" ? ["--resolve", "--json"] : ["-y"]),
+			],
+			{ MOCK_TRELLO_ID_COLLISION: "1" },
+			undefined,
+			ws.dir,
+		);
+		return { ws, run };
+	};
+	test(`Trello selection ${verb}: exact IDs win over another object's name`, async () => {
+		const { ws, run } = await invoke(["--team-id=board-1", "--user-id=me"]);
+		expect(run.exitCode, run.stderr).toBe(0);
+		if (verb === "resolve")
+			expect(JSON.parse(run.stdout)).toEqual({
+				board: { id: "board-1", name: "Dev" },
+				member: { id: "me", username: "alice", fullName: "Alice" },
+			});
+		else {
+			expect(readFileSync(path.join(ws.dir, "local.toon"), "utf8")).toContain(
+				"current_user: alice",
+			);
+			expect(readFileSync(path.join(ws.dir, "local.toon"), "utf8")).toContain(
+				"team: dev",
+			);
+		}
+	});
+	for (const [args, flag, bad] of [
+		[["--team-id=BOARD-1", "--user=alice"], "--team-id", "BOARD-1"],
+		[["--team-id=Dev", "--user=alice"], "--team-id", "Dev"],
+		[["--team=Dev", "--user-id=ME"], "--user-id", "ME"],
+		[["--team=Dev", "--user-id=alice"], "--user-id", "alice"],
+	] as const)
+		test(`Trello selection ${verb}: ${flag} rejects ${bad}`, async () => {
+			const { ws, run } = await invoke([...args]);
+			expect(run.exitCode).toBe(1);
+			expect(run.stderr).toContain(flag);
+			expect(run.stderr).toContain(bad);
+			expect(existsSync(path.join(ws.dir, "config.toon"))).toBe(false);
+		});
+	for (const [name, id] of [
+		["--team=Dev", "--team-id=board-1"],
+		["--user=alice", "--user-id=me"],
+	])
+		test(`Trello selection ${verb}: ${name} and ${id} are mutually exclusive`, async () => {
+			const { run } = await invoke([name, id]);
+			expect(run.exitCode).toBe(1);
+			expect(run.stderr).toContain(name.split("=")[0]);
+			expect(run.stderr).toContain(id.split("=")[0]);
+			expect(run.requests).toEqual([]);
+		});
+}
+
 test("Trello selection resolve: exact identities, read-only, with or without a workspace", async () => {
 	const ws = makeTrelloWorkspace({});
 	const cwd = mkdtempSync(path.join(tmpdir(), "ttt-resolve-"));
@@ -137,6 +199,8 @@ test("Trello selection resolve: init help lists --resolve", async () => {
 	const ws = makeTrelloWorkspace({});
 	const run = await runCli(ws, "../bin/cli.ts", ["init", "--help"]);
 	expect(run.stdout).toContain("--resolve --json");
+	for (const flag of ["--team-id", "--user-id"])
+		expect(run.stdout).toContain(flag);
 });
 
 test("ttt init --source local writes config.toon and local.toon private", async () => {

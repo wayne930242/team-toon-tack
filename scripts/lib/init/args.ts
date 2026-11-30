@@ -105,6 +105,11 @@ function setForgeOption(
 		flag === "--label-color" ? labelColor(value) : value;
 }
 
+function trelloId(value: string | undefined, flag: string): string {
+	if (!value || value.startsWith("--")) throw new Error(`${flag} needs an ID.`);
+	return value;
+}
+
 export function parseArgs(args: string[]): InitOptions {
 	const options: InitOptions = { interactive: true };
 
@@ -130,6 +135,12 @@ export function parseArgs(args: string[]): InitOptions {
 					break;
 				case "--trello-token":
 					options.trelloToken = value;
+					break;
+				case "--team-id":
+					options.teamId = trelloId(value, key);
+					break;
+				case "--user-id":
+					options.userId = trelloId(value, key);
 					break;
 				case "--user":
 				case "-u":
@@ -166,6 +177,12 @@ export function parseArgs(args: string[]): InitOptions {
 				break;
 			case "--trello-token":
 				options.trelloToken = args[++i];
+				break;
+			case "--team-id":
+				options.teamId = trelloId(args[++i], arg);
+				break;
+			case "--user-id":
+				options.userId = trelloId(args[++i], arg);
 				break;
 			case "--user":
 			case "-u":
@@ -227,6 +244,16 @@ export function parseArgs(args: string[]): InitOptions {
 		}
 	}
 
+	if (options.teamId !== undefined && options.team !== undefined)
+		throw new Error("--team and --team-id are mutually exclusive.");
+	if (options.userId !== undefined && options.user !== undefined)
+		throw new Error("--user and --user-id are mutually exclusive.");
+	if (
+		(options.teamId !== undefined || options.userId !== undefined) &&
+		options.source !== "trello"
+	)
+		throw new Error("--team-id and --user-id require --source trello.");
+
 	// Without a terminal nothing can answer a prompt: run as with -y, so a
 	// missing flag fails naming it instead of hanging
 	if (!process.stdin.isTTY) options.interactive = false;
@@ -254,7 +281,9 @@ OPTIONS:
   -f, --force           Overwrite existing config files
 
 TRELLO SOURCE:
-  Non-interactive init requires --team <board> and --user <member>.
+  Non-interactive init requires one board and one member, by name or ID.
+  --team-id=<id>        Exact, case-sensitive board ID instead of --team.
+  --user-id=<id>        Exact, case-sensitive member ID instead of --user.
   --resolve --json      Read only: print the matched board and member, without
                         creating a workspace. Requires --source trello.
 

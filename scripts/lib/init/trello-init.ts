@@ -19,7 +19,7 @@ import { type TrelloBoard, TrelloClient } from "../trello.js";
 import { updateGitignore, writeConfigFile } from "./file-ops.js";
 import { selectLabelFilter, selectStatusSource } from "./prompts.js";
 import { promptForTrelloCredentials } from "./trello-prompts.js";
-import { namedBoard, namedMember } from "./trello-selection.js";
+import { selectBoard, selectMember } from "./trello-selection.js";
 import type { InitOptions, InitPaths } from "./types.js";
 
 export async function initTrello(
@@ -67,7 +67,8 @@ export async function initTrello(
 	if (
 		boards.length === 0 &&
 		options.interactive &&
-		options.team === undefined
+		options.team === undefined &&
+		options.teamId === undefined
 	) {
 		console.error("Error: No boards found in your Trello account.");
 		process.exit(1);
@@ -75,15 +76,19 @@ export async function initTrello(
 
 	// Select board (dev team)
 	let selectedBoard: TrelloBoard;
-	if (options.team !== undefined || !options.interactive) {
-		selectedBoard = namedBoard(boards, options.team);
+	if (
+		options.team !== undefined ||
+		options.teamId !== undefined ||
+		!options.interactive
+	) {
+		selectedBoard = selectBoard(boards, options);
 	} else if (boards.length > 1) {
 		console.log("\n📋 Board Selection:");
 		const boardId = await select({
 			message: "Select your board:",
 			choices: boards.map((b) => ({ name: b.name, value: b.id })),
 		});
-		selectedBoard = namedBoard(boards, boardId);
+		selectedBoard = selectBoard(boards, { teamId: boardId });
 	} else {
 		selectedBoard = boards[0];
 	}
@@ -102,8 +107,12 @@ export async function initTrello(
 
 	// Select user(s) - multi-select or skip
 	let selectedMembers: typeof members = [];
-	if (options.user !== undefined || !options.interactive) {
-		selectedMembers = [namedMember(members, options.user)];
+	if (
+		options.user !== undefined ||
+		options.userId !== undefined ||
+		!options.interactive
+	) {
+		selectedMembers = [selectMember(members, options)];
 	} else if (members.length > 0) {
 		const memberIds = await checkbox({
 			message:
