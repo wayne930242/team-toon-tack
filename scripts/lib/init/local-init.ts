@@ -22,7 +22,6 @@ import {
 	type LocalStatusDef,
 	type LocalStatusType,
 } from "../local/types.js";
-import { updateGitignore, writeConfigFile } from "./file-ops.js";
 import type { InitOptions, InitPaths } from "./types.js";
 
 /** Linear's default workflow for a new team. */
@@ -387,10 +386,7 @@ async function runInitLocal(
 	};
 
 	console.log("\n📝 Writing configuration files...");
-	await writeConfigFile(paths.configPath, encode(config));
-	console.log(`  ✓ ${paths.configPath}`);
-	await writeConfigFile(paths.localPath, encode(localConfig));
-	console.log(`  ✓ ${paths.localPath}`);
+	await paths.persist(config, localConfig);
 	console.log(`  ✓ ${path.join(paths.baseDir, "local", "board.toon")}`);
 
 	try {
@@ -405,8 +401,6 @@ async function runInitLocal(
 		await fs.writeFile(paths.cyclePath, encode(cycle), "utf-8");
 		console.log(`  ✓ ${paths.cyclePath}`);
 	}
-
-	await updateGitignore(".ttt", options.interactive ?? true);
 
 	const transitions = config.status_transitions as StatusTransitions;
 	console.log("\n✅ Initialization complete!\n");

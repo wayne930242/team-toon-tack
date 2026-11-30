@@ -17,6 +17,7 @@ import {
 	readToonFile,
 	runLocal,
 } from "./test-support/local-workspace.js";
+import { fixtureConfig, fixtureLocal } from "./test-support/personal-home.js";
 
 interface RemoteIssue {
 	id: string;
@@ -133,9 +134,8 @@ async function ordersBoard() {
 				(t) => t.id,
 			),
 		sourceType: () =>
-			readToonFile<{ source: { type: string } }>(
-				path.join(ws.dir, "config.toon"),
-			).source.type,
+			readToonFile<{ source: { type: string } }>(fixtureConfig(ws.dir)).source
+				.type,
 	};
 }
 
@@ -195,7 +195,7 @@ describe("ttt migrate --to linear", () => {
 		expect(result.requests.filter((r) => MUTATIONS.test(r.name))).toEqual([]);
 		expect(Object.keys(readRemoteState(ws).issues)).toEqual([]);
 		const config = readToonFile<{ source: { type: string } }>(
-			path.join(ws.dir, "config.toon"),
+			fixtureConfig(ws.dir),
 		);
 		expect(config.source.type).toBe("local");
 	}, 60_000);
@@ -253,7 +253,7 @@ describe("ttt migrate --to linear", () => {
 		const config = readToonFile<{
 			source: { type: string };
 			teams: Record<string, { id: string }>;
-		}>(path.join(ws.dir, "config.toon"));
+		}>(fixtureConfig(ws.dir));
 		expect(config.source.type).toBe("linear");
 		expect(Object.values(config.teams).map((t) => t.id)).toEqual(["team-dev"]);
 		// The board stays behind as the record of what was migrated
@@ -267,9 +267,8 @@ describe("ttt migrate --to linear", () => {
 				.map((i) => i.title)
 				.sort();
 		const sourceType = () =>
-			readToonFile<{ source: { type: string } }>(
-				path.join(ws.dir, "config.toon"),
-			).source.type;
+			readToonFile<{ source: { type: string } }>(fixtureConfig(ws.dir)).source
+				.type;
 
 		// Killed after Linear stored "Child", before the run could record it
 		const crashed = await migrate(ws, [], {
@@ -650,8 +649,8 @@ describe("ttt migrate --to linear", () => {
 				[
 					...list(ordersDir),
 					cyclePath,
-					path.join(ws.dir, "config.toon"),
-					path.join(ws.dir, "local.toon"),
+					fixtureConfig(ws.dir),
+					fixtureLocal(ws.dir),
 				].map((f) => [path.relative(ws.dir, f), readFileSync(f, "utf8")]),
 			);
 		};
@@ -778,7 +777,7 @@ describe("ttt migrate --to linear", () => {
 		});
 		expect(crashed.exitCode).toBe(137);
 		const config = readToonFile<{ source: { type: string } }>(
-			path.join(ws.dir, "config.toon"),
+			fixtureConfig(ws.dir),
 		);
 		expect(config.source.type).toBe("linear");
 		const marker = path.join(ws.dir, "migration.toon");
@@ -875,9 +874,8 @@ describe("ttt migrate --to linear", () => {
 		expect(run.exitCode, run.stderr).toBe(0);
 		expect(existsSync(stale)).toBe(false);
 		expect(
-			readToonFile<{ source: { type: string } }>(
-				path.join(ws.dir, "config.toon"),
-			).source.type,
+			readToonFile<{ source: { type: string } }>(fixtureConfig(ws.dir)).source
+				.type,
 		).toBe("linear");
 	}, 90_000);
 
@@ -930,9 +928,8 @@ describe("ttt migrate --to linear", () => {
 		expect(rerun.exitCode, rerun.stderr).toBe(0);
 		expect(existsSync(marker)).toBe(false);
 		expect(
-			readToonFile<{ source: { type: string } }>(
-				path.join(ws.dir, "config.toon"),
-			).source.type,
+			readToonFile<{ source: { type: string } }>(fixtureConfig(ws.dir)).source
+				.type,
 		).toBe("linear");
 	}, 90_000);
 
@@ -979,8 +976,8 @@ describe("ttt migrate --to linear", () => {
 		const created = await runLocal(ws, "create.ts", ["-t", "One"]);
 		expect(created.exitCode, created.stderr).toBe(0);
 		// The board knows Alice as `lead`; Linear knows her as alice
-		const configPath = path.join(ws.dir, "config.toon");
-		const localPath = path.join(ws.dir, "local.toon");
+		const configPath = fixtureConfig(ws.dir);
+		const localPath = fixtureLocal(ws.dir);
 		const config = readToonFile<{ users: Record<string, unknown> }>(configPath);
 		config.users = { lead: config.users.alice };
 		writeFileSync(configPath, encode(config));

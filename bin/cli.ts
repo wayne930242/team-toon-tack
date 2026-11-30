@@ -5,7 +5,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { enterCommand, isResolveInit } from "../scripts/lib/command-entry.js";
 import { loadDotEnv, resolveLinearApiKey } from "../scripts/lib/env.js";
 import { prepareLinearAuth } from "../scripts/lib/linear-auth.js";
-import { findAncestorWithTtt } from "../scripts/utils.js";
+import { readMarkerSync } from "../scripts/lib/migration-marker.js";
+import { checkedProject } from "../scripts/lib/project-store.js";
+import { findAncestorWithTtt, getPaths } from "../scripts/utils.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -247,17 +249,38 @@ async function main() {
 	// env — otherwise we'd mirror the previously-saved key over LINEAR_API_KEY
 	// and the user's shell-level key would appear to point to the saved
 	// workspace.
-	if (dir !== null) {
-		await loadDotEnv(join(dir, ".env"));
+	const offlineResume =
+		command === "migrate" && Boolean(readMarkerSync()?.switch);
+	const pathsOnly = command === "config" && commandArgs[0] === "paths";
+	if (dir !== null && !offlineResume && !pathsOnly) {
+		const paths = getPaths();
+		if (
+			(command !== "init" && !OFFLINE_COMMANDS.has(command)) ||
+			command === "label" ||
+			isResolveInit(command, commandArgs)
+		) {
+			try {
+				checkedProject(paths);
+			} catch (e) {
+				console.error(e instanceof Error ? e.message : e);
+				process.exit(1);
+			}
+		}
+		await loadDotEnv(paths.envPath);
 		if (command !== "init") {
-			await resolveLinearApiKey(join(dir, "local.toon"));
+			await resolveLinearApiKey(paths.localPath);
 		}
 	}
 
 	// OAuth client credentials: fetch (or reuse the cached) token up front so
 	// the synchronous client builders can use it. A failure is kept and
 	// reported only when a command actually reaches Linear.
-	if (!OFFLINE_COMMANDS.has(command) && !isResolveInit(command, commandArgs)) {
+	if (
+		!OFFLINE_COMMANDS.has(command) &&
+		command !== "init" &&
+		!offlineResume &&
+		!pathsOnly
+	) {
 		await prepareLinearAuth({ lenient: true });
 	}
 

@@ -4,7 +4,6 @@
  * writing config.toon and local.toon.
  */
 import fs from "node:fs/promises";
-import { encode } from "@toon-format/toon";
 import type {
 	Config,
 	LocalConfig,
@@ -21,7 +20,6 @@ import { CLOSED, OPEN } from "../adapters/forge/status-map.js";
 import type { ForgeProvider } from "../adapters/forge/token-transport.js";
 import type { ForgeTransport } from "../adapters/forge/transport.js";
 import type { SourceLabel, SourceUser } from "../adapters/types.js";
-import { updateGitignore, writeConfigFile } from "./file-ops.js";
 import type { InitOptions, InitPaths } from "./types.js";
 
 /** A config key for a login, label, or repo name. */
@@ -102,16 +100,12 @@ export async function writeForgeWorkspace(
 	paths: InitPaths,
 	config: Config,
 	localConfig: LocalConfig,
-	interactive: boolean,
+	_interactive: boolean,
 	log = console.log,
 ): Promise<void> {
 	log("\n📝 Writing configuration files...");
 	await fs.mkdir(paths.baseDir, { recursive: true });
-	await writeConfigFile(paths.configPath, encode(config));
-	log(`  ✓ ${paths.configPath}`);
-	await writeConfigFile(paths.localPath, encode(localConfig));
-	log(`  ✓ ${paths.localPath}`);
-	await updateGitignore(".ttt", interactive, log);
+	await paths.persist(config, localConfig);
 }
 
 /**

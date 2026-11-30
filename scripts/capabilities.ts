@@ -1,9 +1,4 @@
 #!/usr/bin/env bun
-/**
- * ttt capabilities - what this ttt and the workspace's source can do.
- * Offline: it reads the install and config.toon, never a source, and takes
- * no lease. `--toon` is the machine interface pi-team-work checks first.
- */
 import { readFileSync } from "node:fs";
 import { decode, encode } from "@toon-format/toon";
 import { readForgeAuth } from "./lib/adapters/forge/auth.js";
@@ -14,6 +9,12 @@ import {
 	sourceOf,
 } from "./lib/adapters/registry.js";
 import { getPaths } from "./lib/paths.js";
+/**
+ * ttt capabilities - what this ttt and the workspace's source can do.
+ * Offline: it reads the install and config.toon, never a source, and takes
+ * no lease. `--toon` is the machine interface pi-team-work checks first.
+ */
+import { effectiveConfig } from "./lib/project-store.js";
 import { packageVersion } from "./lib/skills.js";
 import type { Config } from "./utils.js";
 
@@ -41,9 +42,13 @@ features, sources, and workspace (null outside a workspace).`;
 
 function readConfig(): Config | null {
 	try {
-		return decode(readFileSync(getPaths().configPath, "utf8"), {
-			strict: false,
-		}) as unknown as Config;
+		const paths = getPaths();
+		return effectiveConfig(
+			decode(readFileSync(paths.configPath, "utf8"), {
+				strict: false,
+			}) as unknown as Config,
+			paths,
+		);
 	} catch {
 		return null;
 	}

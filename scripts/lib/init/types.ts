@@ -2,7 +2,9 @@
  * Init module type definitions
  */
 
+import type { Config, LocalConfig } from "../../utils.js";
 import type { TaskSourceType } from "../adapters/types.js";
+import type { ProjectSettings } from "../project-settings.js";
 
 export interface InitOptions {
 	source?: TaskSourceType;
@@ -24,8 +26,7 @@ export interface InitOptions {
 	statuses?: string;
 	/** GitHub: owner/name of the one repo */
 	repo?: string;
-	/** GitLab: the path of the one project (group/sub/name) */
-	project?: string;
+
 	/** Forges: the host (default github.com, gitlab.com) */
 	host?: string;
 	/** Forges: the ticket key (default the repo name upper-cased) */
@@ -47,11 +48,15 @@ export interface InitOptions {
 	tokenEnv?: string;
 	/** GitHub: the app whose installation token ttt runs as */
 	appSlug?: string;
+	shareProject?: boolean;
+	project?: string;
+	portable?: ProjectSettings;
 	force?: boolean;
 	interactive?: boolean;
 }
 
 export interface InitPaths {
+	persist: (config: Config, local: LocalConfig) => Promise<void>;
 	baseDir: string;
 	configPath: string;
 	localPath: string;

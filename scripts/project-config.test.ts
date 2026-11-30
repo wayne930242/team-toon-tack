@@ -1,0 +1,385 @@
+import { expect, test } from "bun:test";
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { configHome, personalDir } from "./lib/personal-paths.js";
+import {
+	GITHUB_REPO,
+	makeGitHubWorkspace,
+} from "./test-support/github-workspace.js";
+import {
+	type LinearWorkspace,
+	makeLinearWorkspace,
+	runCli,
+} from "./test-support/linear-workspace.js";
+import { makeTrelloWorkspace } from "./test-support/trello-workspace.js";
+
+function fixture(
+	ws: LinearWorkspace = makeGitHubWorkspace({}, { bare: true }),
+) {
+	const root = mkdtempSync(path.join(tmpdir(), "ttt-share-"));
+	const dir = path.join(root, ".ttt");
+	mkdirSync(dir);
+	execFileSync("git", ["init", "-q"], { cwd: root });
+	const home = mkdtempSync(path.join(tmpdir(), "ttt-personal-"));
+	const personal = (name: string) =>
+		path.join(
+			home,
+			"projects",
+			readdirSync(path.join(home, "projects"))[0],
+			name,
+		);
+	const file = (name: string) => path.join(dir, name);
+	const read = (name: string) => readFileSync(file(name), "utf8");
+	const cli = (args: string[], env: Record<string, string> = {}) =>
+		runCli(
+			ws,
+			"../bin/cli.ts",
+			args,
+			{ TOON_DIR: dir, TTT_CONFIG_HOME: home, ...env },
+			undefined,
+			root,
+		);
+	const git = (...args: string[]) =>
+		spawnSync("git", args, { cwd: root, encoding: "utf8" });
+	return { root, dir, file, read, cli, git, ws, home, personal };
+}
+const gh = [
+	"init",
+	"--source",
+	"github",
+	"--repo",
+	GITHUB_REPO,
+	"--user",
+	"secret-login",
+	"--in-progress-label",
+	"status: in progress",
+	"-y",
+];
+const auth = ["--auth", "token", "--token-env", "PRIVATE_TEST_TOKEN"];
+const env = {
+	MOCK_FORGE_TOKEN_API: "1",
+	PRIVATE_TEST_TOKEN: "synthetic-private-value",
+};
+
+test("project share: only allowlisted settings enter git; private files and unexpected future files stay ignored", async () => {
+	const f = fixture();
+	const r = await f.cli([...gh, ...auth, "--share-project"], env);
+	expect(r.exitCode, r.stderr).toBe(0);
+	expect(existsSync(f.file("project.toon"))).toBe(true);
+	const shared = f.read("project.toon");
+	expect(shared).toContain(GITHUB_REPO);
+	expect(shared).toContain("status: in progress");
+	for (const excluded of [
+		"secret-login",
+		"PRIVATE_TEST_TOKEN",
+		env.PRIVATE_TEST_TOKEN,
+		"wayne930242@",
+		"current_user",
+		"token_env",
+		"auth:",
+		"users:",
+		"@local",
+	])
+		expect(shared).not.toContain(excluded);
+	expect(existsSync(f.file("local.toon"))).toBe(false);
+	expect(existsSync(f.file("config.toon"))).toBe(false);
+	expect(readFileSync(f.personal("local.toon"), "utf8")).toContain(
+		"secret_login",
+	);
+	if (process.platform !== "win32") {
+		expect(statSync(f.personal("local.toon")).mode & 0o777).toBe(0o600);
+		expect(statSync(path.dirname(f.personal("local.toon"))).mode & 0o777).toBe(
+			0o700,
+		);
+	}
+	expect(f.git("check-ignore", "-q", ".ttt/project.toon").status).toBe(1);
+	for (const n of [
+		"local.toon",
+		"config.toon",
+		".env",
+		"cycle.toon",
+		"leases/foo",
+		"output/file",
+		"unexpected-private.txt",
+	])
+		expect(f.git("check-ignore", "-q", `.ttt/${n}`).status).toBe(0);
+	expect(f.git("diff", "--cached", "--name-only").stdout).toBe("");
+});
+
+test("project share: local default, explicit migration without API calls, existing whole-dir ignore repaired", async () => {
+	const f = fixture();
+	expect((await f.cli(gh)).exitCode).toBe(0);
+	expect(existsSync(f.file("project.toon"))).toBe(false);
+	expect(readFileSync(f.personal("local.toon"), "utf8")).toContain(
+		"share_project: false",
+	);
+	writeFileSync(path.join(f.root, ".gitignore"), "other/\n.ttt/\n.env\n");
+	const r = await f.cli(["init", "--share-project", "-y"]);
+	expect(r.exitCode, r.stderr + r.stdout).toBe(0);
+	expect(r.requests).toEqual([]);
+	expect(f.read("project.toon")).toContain(GITHUB_REPO);
+	expect(readFileSync(f.personal("local.toon"), "utf8")).toContain(
+		"share_project: true",
+	);
+	expect(f.git("check-ignore", "-q", ".ttt/project.toon").status).toBe(1);
+	expect(f.git("check-ignore", "-q", ".ttt/config.toon").status).toBe(0);
+	expect(readFileSync(path.join(f.root, ".gitignore"), "utf8")).toContain(
+		"other/",
+	);
+});
+
+test("project share: fresh clone inherits settings; host and repo changes stop all requests until personal init", async () => {
+	const from = fixture();
+	expect((await from.cli([...gh, "--share-project"])).exitCode).toBe(0);
+	const f = fixture();
+	const original = from.read("project.toon");
+	writeFileSync(f.file("project.toon"), original);
+	const attach = () =>
+		f.cli(["init", "--user", "new-login", ...auth, "-y"], env);
+	const first = await attach();
+	expect(first.exitCode, first.stderr).toBe(0);
+	expect(f.read("project.toon")).toBe(original);
+	expect(readFileSync(f.personal("local.toon"), "utf8")).toContain("new_login");
+	for (const [before, after] of [
+		["github.com", "different.example"],
+		[GITHUB_REPO, "another/repo"],
+	]) {
+		writeFileSync(f.file("project.toon"), original.replaceAll(before, after));
+		const r = await f.cli(["label", "list", "--json"], env);
+		expect(r.exitCode).toBe(1);
+		expect(r.stderr).toMatch(/target|confirm/i);
+		expect(r.requests).toEqual([]);
+		expect(r.stderr).not.toContain(env.PRIVATE_TEST_TOKEN);
+	}
+	writeFileSync(
+		f.file("project.toon"),
+		original.replaceAll(GITHUB_REPO, "another/repo"),
+	);
+	const state = JSON.parse(readFileSync(f.ws.statePath, "utf8"));
+	state.repo = "another/repo";
+	writeFileSync(f.ws.statePath, JSON.stringify(state));
+	const confirmed = await f.cli(
+		[
+			"init",
+			"--force",
+			"--repo",
+			"another/repo",
+			"--user",
+			"new-login",
+			...auth,
+			"-y",
+		],
+		env,
+	);
+	expect(confirmed.exitCode, confirmed.stderr).toBe(0);
+	expect((await f.cli(["label", "list", "--json"], env)).exitCode).toBe(0);
+});
+
+test("project share: custom host requires explicit matching --host before any request", async () => {
+	const from = fixture();
+	expect((await from.cli([...gh, "--share-project"])).exitCode).toBe(0);
+	const f = fixture();
+	writeFileSync(
+		f.file("project.toon"),
+		from.read("project.toon").replaceAll("github.com", "git.example.com"),
+	);
+	for (const flags of [[], ["--host", "wrong.example"]]) {
+		const r = await f.cli(["init", "-y", ...auth, ...flags], env);
+		expect(r.exitCode).toBe(1);
+		expect(r.stderr).toContain("--host");
+		expect(r.requests).toEqual([]);
+	}
+});
+
+test("sharing refuses an email label before creating a tracked file", async () => {
+	const f = fixture();
+	const r = await f.cli([
+		...gh,
+		"--in-progress-label=member@example.org",
+		"--create-labels",
+		"--share-project",
+	]);
+	expect(r.exitCode).toBe(1);
+	expect(existsSync(f.file("project.toon"))).toBe(false);
+});
+
+test("personal project key: registered linked checkout reuses the main key; unrelated clone does not", () => {
+	const f = fixture();
+	const first = f.git(
+		"-c",
+		"user.name=test",
+		"-c",
+		"user.email=t@example.org",
+		"commit",
+		"--allow-empty",
+		"-m",
+		"initial",
+	);
+	expect(first.status, first.stderr).toBe(0);
+	const linked = path.join(
+		mkdtempSync(path.join(tmpdir(), "ttt-linked-")),
+		"branch",
+	);
+	const added = f.git("worktree", "add", "--detach", linked, "HEAD");
+	expect(added.status, added.stderr).toBe(0);
+	try {
+		expect(personalDir(path.join(linked, ".ttt"), f.home)).toBe(
+			personalDir(f.dir, f.home),
+		);
+		expect(personalDir(fixture().dir, f.home)).not.toBe(
+			personalDir(f.dir, f.home),
+		);
+	} finally {
+		f.git("worktree", "remove", linked);
+	}
+});
+
+test("offline config paths finds home and cache without creating a workspace or contacting a provider", async () => {
+	const f = fixture();
+	const before = await f.cli(["config", "paths", "--json"]);
+	expect(before.exitCode, before.stderr).toBe(0);
+	expect(JSON.parse(before.stdout).env).toBe(
+		path.join(personalDir(f.dir, f.home), ".env"),
+	);
+	expect(existsSync(path.join(f.home, "projects"))).toBe(false);
+	const setup = await f.cli(gh);
+	expect(setup.exitCode, setup.stderr).toBe(0);
+	const r = await f.cli(["config", "paths", "--json"]);
+	expect(r.exitCode, r.stderr).toBe(0);
+	expect(JSON.parse(r.stdout)).toEqual({
+		project: f.file("project.toon"),
+		config: f.personal("config.toon"),
+		local: f.personal("local.toon"),
+		env: f.personal(".env"),
+		cache: f.file("cache.toon"),
+		cycle: f.file("cycle.toon"),
+	});
+	expect(r.requests).toEqual([]);
+});
+
+test("personal root: Linux/macOS use XDG; Windows uses roaming AppData; override wins on all three", () => {
+	for (const os of ["linux", "darwin"] as const) {
+		expect(configHome(os, {}, "/users/a")).toBe("/users/a/.config/ttt");
+		expect(configHome(os, { XDG_CONFIG_HOME: "/xdg" }, "/users/a")).toBe(
+			"/xdg/ttt",
+		);
+		expect(configHome(os, { TTT_CONFIG_HOME: "/explicit" }, "/users/a")).toBe(
+			"/explicit",
+		);
+	}
+	expect(
+		configHome("win32", { APPDATA: "C:\\Users\\A\\Roaming" }, "C:\\Users\\A"),
+	).toBe("C:\\Users\\A\\Roaming\\ttt");
+	expect(
+		configHome("win32", { TTT_CONFIG_HOME: "D:\\private" }, "C:\\Users\\A"),
+	).toBe("D:\\private");
+});
+
+test("project share: migrate an actual legacy workspace without contacting its tracker or publishing its users", async () => {
+	const ws = makeTrelloWorkspace({});
+	const f = fixture(ws);
+	for (const name of ["config.toon", "local.toon"])
+		writeFileSync(f.file(name), readFileSync(path.join(ws.dir, name)));
+	writeFileSync(f.file(".env"), "TRELLO_TOKEN=private-test-val\n");
+	writeFileSync(path.join(f.root, ".gitignore"), ".ttt/\n");
+	const r = await f.cli(["init", "--share-project", "-y"]);
+	expect(r.exitCode, r.stderr).toBe(0);
+	expect(r.requests).toEqual([]);
+	expect(f.read("project.toon")).toContain("board-1");
+	expect(f.read("project.toon")).not.toMatch(
+		/me@example|current_user|m1|private-test-val/,
+	);
+	expect(readFileSync(f.personal(".env"), "utf8")).toBe(
+		"TRELLO_TOKEN=private-test-val\n",
+	);
+	expect(f.git("check-ignore", "-q", ".ttt/.env").status).toBe(0);
+});
+
+for (const source of ["linear", "trello", "local"])
+	test(`project share: ${source} clone uses only confirmed project settings`, async () => {
+		const ws =
+			source === "trello" ? makeTrelloWorkspace({}) : makeLinearWorkspace({});
+		const f = fixture(ws);
+		const vars = { MOCK_TRELLO_MEMBER: "1" };
+		const r = await f.cli(
+			[
+				"init",
+				"--source",
+				source,
+				...(source === "trello"
+					? ["--team-id=board-1", "--user-id=me"]
+					: source === "local"
+						? [
+								"--team",
+								"LAB",
+								"--user",
+								"Owner",
+								"--statuses",
+								"Ready:unstarted,Working:started,Shipped:completed",
+							]
+						: []),
+				"--share-project",
+				"-y",
+			],
+			vars,
+		);
+		expect(r.exitCode, r.stderr).toBe(0);
+		const saved = f.read("project.toon");
+		const clone = fixture(ws);
+		writeFileSync(clone.file("project.toon"), saved);
+		const x = await clone.cli(
+			[
+				"init",
+				"--user",
+				source === "trello"
+					? "me"
+					: source === "local"
+						? "Guest"
+						: "me@example.com",
+				"-y",
+			],
+			vars,
+		);
+		expect(x.exitCode, x.stderr + x.stdout).toBe(0);
+		expect(clone.read("project.toon")).toBe(saved);
+		expect(existsSync(clone.file("local.toon"))).toBe(false);
+	});
+
+test("project share: Trello warns about public or unknown remotes without exposing identities or credentials", async () => {
+	const f = fixture(makeTrelloWorkspace({}));
+	const r = await f.cli(
+		[
+			"init",
+			"--source",
+			"trello",
+			"--team-id=board-1",
+			"--user-id=me",
+			"--share-project",
+			"-y",
+		],
+		{ MOCK_TRELLO_MEMBER: "1" },
+	);
+	expect(r.exitCode, r.stderr).toBe(0);
+	expect(r.stdout + r.stderr).toMatch(/public/i);
+	const shared = f.read("project.toon");
+	expect(shared).toContain("board-1");
+	for (const x of [
+		"test-token",
+		"test-key",
+		"current_user",
+		"users:",
+		"username:",
+		"email:",
+	])
+		expect(shared).not.toContain(x);
+});

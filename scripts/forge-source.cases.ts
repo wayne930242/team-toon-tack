@@ -19,6 +19,7 @@ import {
 	type LinearWorkspace,
 	runCli,
 } from "./test-support/linear-workspace.js";
+import { fixtureConfig } from "./test-support/personal-home.js";
 
 /** A write request, as the mock logged it. */
 export type ForgeRequest = { method: string; path: string; body?: unknown };
@@ -87,7 +88,7 @@ function cycle(ws: LinearWorkspace): { cycleId: string; tasks: CachedTask[] } {
 }
 
 function config(ws: LinearWorkspace): Record<string, unknown> {
-	return decode(readFileSync(path.join(ws.dir, "config.toon"), "utf8"), {
+	return decode(readFileSync(fixtureConfig(ws.dir), "utf8"), {
 		strict: false,
 	}) as Record<string, unknown>;
 }
@@ -416,7 +417,13 @@ export function forgeSourceCases(fx: ForgeFixture): void {
 					fx.initSource({ in_progress: progress, in_review: review }),
 				);
 				expect(
-					Object.values(written.labels as Record<string, unknown>),
+					Object.values(
+						(
+							decode(readFileSync(path.join(ws.dir, "cache.toon"), "utf8")) as {
+								labels: Record<string, unknown>;
+							}
+						).labels,
+					),
 				).toEqual(
 					[progress, review].map((name) =>
 						expect.objectContaining({ name, id: expect.any(String) }),

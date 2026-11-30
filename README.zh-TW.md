@@ -253,7 +253,7 @@ forge 工作區以兩種方式之一連到主機，記在 `local.toon` 的 `auth
 | `--auth` | ttt 如何連到 forge | 權杖 |
 | --- | --- | --- |
 | `cli`（預設） | 以已登入的 CLI（`gh auth login`、`glab auth login`）執行 `gh api` 或 `glab api` | 由 CLI 保管；ttt 從不讀取。 |
-| `token` | 以 bearer 權杖透過 HTTPS 連到 `api.github.com`、`<host>/api/v3` 或 `<host>/api/v4` | 每次請求時，從 `--token-env` 指定的變數（預設 `GH_TOKEN` 或 `GITLAB_TOKEN`）讀取，來源是環境變數或 `.ttt/.env`。 |
+| `token` | 以 bearer 權杖透過 HTTPS 連到 `api.github.com`、`<host>/api/v3` 或 `<host>/api/v4` | 每次請求時，從 `--token-env` 指定的變數（預設 `GH_TOKEN` 或 `GITLAB_TOKEN`）讀取，來源是環境變數或該專案的個人 `.env`。 |
 
 ```bash
 GH_TOKEN=... ttt init --source github -y --auth token --token-env GH_TOKEN --in-progress-label "status: in progress" </dev/null
@@ -263,7 +263,7 @@ GH_TOKEN=... ttt init --source github -y --auth token --token-env GH_TOKEN --in-
 GitHub App 安裝權杖沒有使用者，所以用它初始化時要加 `--user <帳號>`：有 `--user` 時，init 不讀取登入的使用者。之後 ttt 以 App 的身分代該帳號操作：留言和 issue 由 App 發出，領票則指派 `--user` 指定的帳號。加上 `--app-slug <slug>`（App 的 `github.com/apps/<slug>`，存為 `source.github.app_slug`），App 代隊友貼的交接才會被信任。使用者權杖（個人或細粒度）讓領票與留言都記在你自己名下；實機檢查沒有涵蓋安裝權杖。
 沒有任何旗標接受權杖值，因為其他行程看得到命令列。`local.toon` 只存變數名稱，權杖不會出現在輸出、錯誤訊息或任何檔案中。
 `--auth token` 而變數為空時，init 在任何請求之前就結束；`--auth cli` 而 CLI 未登入該主機時，init 也會結束。
-`auth: cli` 時，gh 或 glab 執行時不帶從 `.ttt/.env` 載入的權杖變數，也不帶 `token_env` 指定的變數，因此使用它自己的登入；你在自己 shell 設定的權杖變數會保留，因為那是你選擇的 CLI 執行方式。
+`auth: cli` 時，gh 或 glab 執行時不帶從該專案的個人 `.env` 載入的權杖變數，也不帶 `token_env` 指定的變數，因此使用它自己的登入；你在自己 shell 設定的權杖變數會保留，因為那是你選擇的 CLI 執行方式。
 
 ### 完成模式
 
@@ -640,6 +640,7 @@ ttt config show      # 顯示設定；直接執行 ttt config 也一樣
 ttt config status    # 設定 Todo、In Progress、Done 與測試狀態的對應
 ttt config filters   # 設定要納入與排除的標籤
 ttt config teams     # 選擇團隊
+ttt config paths --json  # 列出 project、config、local、env、cache 與 cycle 的實際路徑
 ```
 
 ### `ttt capabilities`
@@ -651,24 +652,30 @@ ttt capabilities          # 版本、功能、支援的來源，以及目前來�
 ttt capabilities --toon   # 同樣內容，輸出為一份 TOON 文件
 ```
 
-它只讀已安裝的版本與 `.ttt/config.toon`，從不連到任務來源，也不寫入任何東西。
+它只讀已安裝的版本與工作區設定，不連到任務來源，也不寫入檔案。
 `--toon` 印出 `ttt`（版本）、`features`（`capabilities`、`show-toon`、`comment-file`、`handoff`）、`sources`，以及 `workspace`：來源、forge 上的專案、代碼與 `auth`，還有來源的能力（`claims`、`reviews`、`cancels` 等）。不在工作區內時，`workspace` 為 `null`。
 
 ## 設定
 
-### `.ttt` 內的檔案
+### 專案檔案與個人檔案
 
 ```text
 .ttt/
-├── config.toon     # 團隊與來源設定
-├── local.toon      # 個人設定
+├── project.toon    # 選用：透過 Git 共用的專案設定
+├── cache.toon      # 標籤 ID 與屬性（不納入 Git）
 ├── cycle.toon      # 週期快取與本機工時估計
 ├── orders/         # 工單：<project>/<code>.toon
 ├── output/         # 下載的附件
 └── local/          # 本機看板與移轉紀錄
 ```
 
-請勿將 `.ttt` 納入 Git。
+`ttt init` 只問一次是否讓 Git 追蹤 `project.toon`。建議共用，但 init 不會替你暫存或提交。沒有互動終端時，除非指定 `--share-project`，設定只留在本機；也可用 `--no-share-project` 明確拒絕。`.ttt/` 的其他內容一律忽略，包括租約、工單與本機看板。
+
+共用檔記錄任務來源、forge 主機、儲存庫或專案、代碼、團隊或看板 ID、狀態與標籤對應、完成模式、狀態來源及 QA 團隊。若儲存庫公開，提交這份檔案就可能公開 Linear 團隊或 Trello 看板的 ID。遠端為公開或查不到可見性時，init 會提醒你。
+
+Linux 與 macOS 的個人設定放在 `$XDG_CONFIG_HOME/ttt`（預設 `~/.config/ttt`）；Windows 放在 `%APPDATA%\ttt`。各平台均可用 `TTT_CONFIG_HOME` 指定位置。子目錄 `projects/<hash>/` 按主工作目錄的實際路徑區分：同一儲存庫登錄的 Git worktree 共用，另一份 clone 則有自己的設定。`config.toon` 放使用者名單與來源的私人資料；不共用專案時，專案設定也放在這裡。`local.toon` 放 `current_user`、認證方式、權杖變數名稱、共用選擇與已確認的連線目標。選用的 `.env` 在同一目錄。Unix 上個人檔案權限為 `0600`、目錄為 `0700`；Windows 繼承目錄的存取權限。
+
+複製儲存庫後，執行 `ttt init`，為畫面上的目標設定個人身分與憑證。非互動設定若連到自架 forge，還需指定 `--host`。共用檔的目標一旦改變，ttt 就會停止連線，直到你再用 `ttt init` 確認。舊有 `.ttt/config.toon`、`local.toon` 與 `.env` 仍可使用；執行 `ttt init --share-project` 即可移轉，舊檔仍由 Git 忽略。整合程式可用 `ttt config paths --json` 取得實際路徑，無須自行判斷新舊配置。
 
 ### 環境變數
 

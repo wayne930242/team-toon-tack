@@ -119,7 +119,7 @@ async function selectForgeLabel(
 	}
 	const preferred =
 		suggested && (findLabel(labels, suggested)?.name ?? suggested);
-	if (!options.interactive)
+	if (!options.interactive || options.portable)
 		return options.createLabels && preferred ? preferred : null;
 	if (!suggested && !labels.length) return null;
 	const picked = await select<string | typeof custom>({

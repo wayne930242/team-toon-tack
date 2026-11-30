@@ -3,6 +3,7 @@
  * `linear-mock.ts`, and a runner for CLI scripts against it. Nothing here
  * reaches a real Linear workspace.
  */
+import "./personal-home.js";
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

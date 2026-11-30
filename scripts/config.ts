@@ -1,10 +1,16 @@
 #!/usr/bin/env bun
+import path from "node:path";
 import { configureFilters } from "./config/filters.js";
 import { showConfig } from "./config/show.js";
 import { configureStatus } from "./config/status.js";
 import { configureTeams } from "./config/teams.js";
 import { sourceCapabilities } from "./lib/adapters/registry.js";
-import { getSourceName, loadConfig, loadLocalConfig } from "./utils.js";
+import {
+	getPaths,
+	getSourceName,
+	loadConfig,
+	loadLocalConfig,
+} from "./utils.js";
 
 /** Subcommands that configure Linear teams and workflow states. */
 const LINEAR_SUBCOMMANDS = ["status", "filters", "teams"];
@@ -17,6 +23,7 @@ async function config() {
 
 Subcommands:
   show      Show current configuration
+  paths     Print resolved workspace and personal file paths (--json)
   status    Configure status mappings (todo, in_progress, done, testing)
   filters   Configure filters (label, exclude_labels)
   teams     Configure team selection
@@ -31,6 +38,22 @@ Examples:
 	}
 
 	const subcommand = args[0] || "show";
+	if (subcommand === "paths") {
+		const p = getPaths();
+		const files = {
+			project: p.projectPath,
+			config: p.configPath,
+			local: p.localPath,
+			env: p.envPath,
+			cache: path.join(p.baseDir, "cache.toon"),
+			cycle: p.cyclePath,
+		};
+		if (args.includes("--json")) console.log(JSON.stringify(files));
+		else
+			for (const [name, file] of Object.entries(files))
+				console.log(`${name}: ${file}`);
+		return;
+	}
 	const configData = await loadConfig();
 	const localConfig = await loadLocalConfig();
 

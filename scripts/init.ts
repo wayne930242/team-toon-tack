@@ -1,10 +1,8 @@
 #!/usr/bin/env bun
-/**
- * ttt init - Initialize configuration files
- * Entry point that delegates to source-specific initialization
- */
-
+import fs from "node:fs/promises";
+import path from "node:path";
 import { confirm } from "@inquirer/prompts";
+import { decode } from "@toon-format/toon";
 import { SOURCES } from "./lib/adapters/registry.js";
 import { isResolveInit } from "./lib/command-entry.js";
 import {
@@ -13,67 +11,139 @@ import {
 	printHelp,
 	selectTaskSource,
 } from "./lib/init/index.js";
-import { fileExists, getPaths } from "./utils.js";
+import {
+	decideShare,
+	personalOptions,
+	projectIgnore,
+} from "./lib/init/share-project.js";
+import { refuseDuringMigration } from "./lib/migration-marker.js";
+import { ensurePersonalDir } from "./lib/personal-paths.js";
+import {
+	projectSettings,
+	readProject,
+	targetPin,
+	verifyPublishable,
+} from "./lib/project-settings.js";
+import {
+	checkedProject,
+	effectiveConfig,
+	storedLocal,
+	writeSettings,
+} from "./lib/project-store.js";
+import {
+	type Config,
+	fileExists,
+	getPaths,
+	type LocalConfig,
+} from "./utils.js";
 
 async function init() {
 	const args = process.argv.slice(2);
-
-	// Handle help flag early
 	if (args.includes("--help") || args.includes("-h")) {
 		printHelp();
-		process.exit(0);
+		return;
 	}
-
-	const options = parseArgs(args);
+	let options = parseArgs(args);
+	const paths = getPaths({ search: false });
 	if (isResolveInit("init", args)) {
+		checkedProject(paths);
 		const { resolveTrello } = await import("./lib/init/trello-selection.js");
 		console.log(JSON.stringify(await resolveTrello(options)));
 		return;
 	}
-	// `init` always targets cwd/.ttt, never a discovered ancestor - see
-	// getPaths' doc comment.
-	const paths = getPaths({ search: false });
-
-	// Convert paths to InitPaths format
-	const initPaths: InitPaths = {
-		baseDir: paths.baseDir,
-		configPath: paths.configPath,
-		localPath: paths.localPath,
-		cyclePath: paths.cyclePath,
-		outputPath: paths.outputPath,
-		envPath: paths.envPath,
-	};
-
+	await refuseDuringMigration(paths.baseDir);
+	const original = readProject(paths.projectPath);
+	const prior = storedLocal(paths.localPath);
+	if (!original && prior?.project_target)
+		throw new Error(
+			"Confirmed project.toon is missing; restore it before personal init.",
+		);
+	const existing = await fileExists(paths.configPath);
 	const log = options.json ? console.error : console.log;
-	log("🚀 Team Toon Tack Initialization\n");
-
-	// Check existing files
-	const configExists = await fileExists(paths.configPath);
-	const localExists = await fileExists(paths.localPath);
-
-	if ((configExists || localExists) && !options.force) {
-		log("Existing configuration found:");
-		if (configExists) log(`  ✓ ${paths.configPath}`);
-		if (localExists) log(`  ✓ ${paths.localPath}`);
-
-		if (options.interactive) {
-			const proceed = await confirm({
+	const migration =
+		existing && !original && options.shareProject === true && !options.force;
+	if ((existing || prior) && !options.force && !migration && !original) {
+		if (!options.interactive)
+			throw new Error(
+				"Existing configuration found. Use --force to overwrite existing files.",
+			);
+		if (
+			!(await confirm({
 				message: "Update existing configuration?",
 				default: true,
-			});
-			if (!proceed) {
-				console.log("Cancelled.");
-				process.exit(0);
-			}
-		} else {
-			log("Use --force to overwrite existing files.");
-			process.exit(1);
-		}
+			}))
+		)
+			return;
 	}
-
-	// Select task source
+	if (original) {
+		if (options.shareProject === false)
+			throw new Error(
+				"A shared project already exists. Remove it from version control deliberately; --no-share-project does not untrack files.",
+			);
+		options = await personalOptions(options, original, prior);
+	}
+	const personal = paths.personal;
+	const out = {
+		...paths,
+		configPath: path.join(personal, "config.toon"),
+		localPath: path.join(personal, "local.toon"),
+		envPath: path.join(personal, ".env"),
+	};
+	const persist = async (config: Config, local: LocalConfig) => {
+		await refuseDuringMigration(paths.baseDir);
+		const now = readProject(paths.projectPath);
+		if (JSON.stringify(now) !== JSON.stringify(original))
+			throw new Error(
+				"project.toon changed during init. Retry and confirm the new target.",
+			);
+		const share =
+			original !== undefined ||
+			(await decideShare(
+				options,
+				config.source?.type ?? "linear",
+				path.dirname(paths.baseDir),
+				prior?.share_project,
+			));
+		const project = share
+			? (original ?? projectSettings(config, local))
+			: undefined;
+		if (project) {
+			verifyPublishable(project, config, local);
+			if (
+				original &&
+				targetPin(projectSettings(config, local)) !== targetPin(original)
+			)
+				throw new Error(
+					"Authenticated source did not confirm the expected project target. No personal configuration saved.",
+				);
+		}
+		await projectIgnore(paths.baseDir, share);
+		await fs.mkdir(paths.baseDir, { recursive: true });
+		ensurePersonalDir(personal);
+		if (
+			paths.envPath !== out.envPath &&
+			(await fileExists(paths.envPath)) &&
+			!(await fileExists(out.envPath))
+		) {
+			await fs.copyFile(paths.envPath, out.envPath);
+			if (process.platform !== "win32") await fs.chmod(out.envPath, 0o600);
+		}
+		await writeSettings(out, config, local, project);
+		log(
+			share
+				? `Project settings: ${paths.projectPath} (not staged).`
+				: "Project settings are private.",
+		);
+	};
+	if (migration) {
+		if (!prior) throw new Error("No personal configuration to migrate.");
+		const c = decode(await fs.readFile(paths.configPath, "utf8"), {
+			strict: false,
+		}) as unknown as Config;
+		await persist(effectiveConfig(c, paths), prior);
+		return;
+	}
 	const source = await selectTaskSource(options);
-
 	if (
 		(options.json ||
 			options.createLabels ||
@@ -85,12 +155,11 @@ async function init() {
 		throw new Error(
 			"--json and label creation options require --source github or --source gitlab.",
 		);
-
-	// Each source has its own init flow (the registry's wiring)
+	ensurePersonalDir(personal);
+	const initPaths: InitPaths = { ...out, persist };
 	const flow = await SOURCES[source].loadInit();
 	await flow(options, initPaths);
 }
-
 init().catch((error) => {
 	console.error(error instanceof Error ? error.message : error);
 	process.exitCode = 1;

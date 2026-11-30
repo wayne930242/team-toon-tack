@@ -11,6 +11,7 @@
  * A-F020).
  */
 import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { encode } from "@toon-format/toon";
 import { type Config, type StatusTransitions, withRetry } from "../../utils.js";
 import { writeFileAtomic } from "../atomic-file.js";
@@ -28,6 +29,14 @@ import {
 	renameTickets,
 	resolveActor,
 } from "../order/store.js";
+import { getPaths } from "../paths.js";
+import {
+	privateConfig,
+	privateLocal,
+	projectSettings,
+	readProject,
+	verifyPublishable,
+} from "../project-settings.js";
 import type { MigrateOptions } from "./linear.js";
 import { MigrateError, type MigrationFile } from "./mapping.js";
 import type { LinearTarget } from "./target.js";
@@ -214,8 +223,30 @@ export async function applySwitch(
 	}
 
 	// config.toon last: until it names Linear, a rerun can finish the switch
-	await writePlanned(paths.localPath, plan.local);
-	await writePlanned(paths.configPath, plan.config);
+	const workspace = getPaths();
+	if (paths.configPath === path.join(workspace.personal, "config.toon")) {
+		const project = readProject(workspace.projectPath);
+		const { labels, ...config } = plan.config;
+		await writePlanned(path.join(workspace.baseDir, "cache.toon"), { labels });
+		if (project) {
+			const next = projectSettings(plan.config, plan.local);
+			verifyPublishable(next, plan.config, plan.local);
+			// Finishing a migration moves the project; it must not authorize credentials for the new destination.
+			const { project_target: _, ...local } = privateLocal(plan.local, next);
+			await writePlanned(paths.localPath, local);
+			await writePlanned(paths.configPath, privateConfig(config, next));
+			await writePlanned(workspace.projectPath, next);
+		} else {
+			await writePlanned(paths.localPath, {
+				...plan.local,
+				share_project: false,
+			});
+			await writePlanned(paths.configPath, config);
+		}
+	} else {
+		await writePlanned(paths.localPath, plan.local);
+		await writePlanned(paths.configPath, plan.config);
+	}
 	if (plan.no_current_user) {
 		paths.log(
 			"No Linear user matched current_user: local.toon now tracks all users. Set it with 'ttt init' or by hand.",

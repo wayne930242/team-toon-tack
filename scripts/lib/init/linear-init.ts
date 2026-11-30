@@ -4,7 +4,7 @@
 
 import fs from "node:fs/promises";
 import { confirm } from "@inquirer/prompts";
-import { decode, encode } from "@toon-format/toon";
+import { decode } from "@toon-format/toon";
 import {
 	type Config,
 	fileExists,
@@ -27,11 +27,7 @@ import {
 import { writeDotEnv } from "../env.js";
 import { authMode, ENV_TTT_USER, prepareLinearAuth } from "../linear-auth.js";
 import { formatTodoStatus } from "../status-helpers.js";
-import {
-	showPluginInstallInstructions,
-	updateGitignore,
-	writeConfigFile,
-} from "./file-ops.js";
+import { showPluginInstallInstructions } from "./file-ops.js";
 import {
 	promptForApiKey,
 	type ResolvedApiKey,
@@ -124,7 +120,15 @@ export async function initLinear(
 	}
 
 	// Select dev team (single selection)
-	const devTeam = await selectDevTeam(teams, options);
+	const devTeam = options.portable
+		? teams.find(
+				(t) => t.id === options.portable?.teams[options.portable.team].id,
+			)
+		: await selectDevTeam(teams, options);
+	if (!devTeam)
+		throw new Error(
+			"The confirmed Linear team is not accessible with these credentials.",
+		);
 	console.log(`  Dev Team: ${devTeam.name}`);
 
 	// Fetch data from ALL teams (not just primary) to support cross-team operations
@@ -201,32 +205,41 @@ export async function initLinear(
 
 	// User selections (multi-select or skip)
 	const selectedUsers = await selectUsers(users, options);
-	const defaultLabel = await selectLabelFilter(labels, options);
-	const statusSource = await selectStatusSource(options);
+	const defaultLabel = options.portable
+		? undefined
+		: await selectLabelFilter(labels, options);
+	const statusSource = options.portable
+		? (options.portable.status_source ?? "remote")
+		: await selectStatusSource(options);
 
 	// Status transitions for dev team (todo, in_progress, done, blocked)
-	const statusTransitions = await selectStatusMappings(devTeamStates, options);
+	const statusTransitions =
+		options.portable?.status_transitions ??
+		(await selectStatusMappings(devTeamStates, options));
 
 	// Dev team testing status (for strict_review mode)
-	const devTestingStatus = await selectDevTestingStatus(devTeamStates, options);
+	const devTestingStatus = options.portable
+		? options.portable.dev_testing_status
+		: await selectDevTestingStatus(devTeamStates, options);
 
 	// Build preliminary teams config for selectQaPmTeams
 	const teamsConfig = buildTeamsConfig(teams);
 
 	// QA/PM teams selection (multiple, each with its own testing status)
-	const qaPmTeams = await selectQaPmTeams(
-		teams,
-		devTeam,
-		teamStatesMap,
-		teamsConfig,
-		options,
-	);
+	const qaPmTeams = options.portable
+		? (options.portable.qa_pm_teams ?? [])
+		: await selectQaPmTeams(
+				teams,
+				devTeam,
+				teamStatesMap,
+				teamsConfig,
+				options,
+			);
 
 	// Completion mode selection
-	const completionMode = await selectCompletionMode(
-		qaPmTeams.length > 0,
-		options,
-	);
+	const completionMode = options.portable
+		? (options.portable.completion_mode ?? "simple")
+		: await selectCompletionMode(qaPmTeams.length > 0, options);
 
 	// Build config
 	const config = buildConfig(
@@ -298,9 +311,6 @@ export async function initLinear(
 		}
 	}
 
-	await writeConfigFile(paths.configPath, encode(config));
-	console.log(`  ✓ ${paths.configPath}`);
-
 	// Merge local config
 	if (localExists && !options.force) {
 		try {
@@ -332,11 +342,7 @@ export async function initLinear(
 		}
 	}
 
-	await writeConfigFile(paths.localPath, encode(localConfig));
-	console.log(`  ✓ ${paths.localPath}`);
-
-	// Update .gitignore (always use relative path .ttt)
-	await updateGitignore(".ttt", options.interactive ?? true);
+	await paths.persist(config, localConfig);
 
 	// Summary
 	console.log("\n✅ Initialization complete!\n");

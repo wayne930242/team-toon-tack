@@ -11,6 +11,7 @@ import {
 	readToonFile,
 	runLocal,
 } from "./test-support/local-workspace.js";
+import { fixtureConfig, fixtureLocal } from "./test-support/personal-home.js";
 
 interface StoredIssue {
 	identifier: string;
@@ -97,7 +98,7 @@ describe("ttt init --source local", () => {
 			users: Record<string, { id: string; email: string; displayName: string }>;
 			labels: Record<string, { name: string }>;
 			status_transitions: Record<string, unknown>;
-		}>(path.join(ws.dir, "config.toon"));
+		}>(fixtureConfig(ws.dir));
 		expect(config.source.type).toBe("local");
 		expect(config.teams.web).toEqual({ id: "WEB", name: "WEB" });
 		expect(config.users.alice_chen).toEqual({
@@ -106,7 +107,10 @@ describe("ttt init --source local", () => {
 			displayName: "Alice Chen",
 		});
 		expect(config.users.bob.email).toBe("bob@local");
-		expect(Object.values(config.labels).map((l) => l.name)).toEqual([
+		const { labels } = readToonFile<{
+			labels: Record<string, { name: string }>;
+		}>(path.join(ws.dir, "cache.toon"));
+		expect(Object.values(labels).map((l) => l.name)).toEqual([
 			"Bug",
 			"Feature",
 		]);
@@ -117,9 +121,7 @@ describe("ttt init --source local", () => {
 			testing: "Review",
 		});
 
-		const local = readToonFile<Record<string, unknown>>(
-			path.join(ws.dir, "local.toon"),
-		);
+		const local = readToonFile<Record<string, unknown>>(fixtureLocal(ws.dir));
 		expect(local).toMatchObject({
 			current_user: "alice_chen",
 			team: "web",
@@ -166,7 +168,7 @@ describe("ttt init --source local", () => {
 		]);
 		const config = readToonFile<{
 			status_transitions: Record<string, unknown>;
-		}>(path.join(ws.dir, "config.toon"));
+		}>(fixtureConfig(ws.dir));
 		expect(config.status_transitions).toEqual({
 			todo: "Todo",
 			in_progress: "In Progress",

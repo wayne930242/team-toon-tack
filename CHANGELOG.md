@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.21.0
+
+- `ttt init --share-project` makes project settings available to commit as `.ttt/project.toon`. A new clone needs only personal setup. Init warns before sharing Linear or Trello IDs from a public repository or one of unknown visibility.
+- Personal settings and optional credentials now live in the user's config directory, keyed by checkout. Existing repo-local settings remain readable. `ttt config paths --json` reports which files a workspace uses.
+- Credentials are bound to the confirmed source target. After a team, board, host, or repository changes, run personal init again before making network requests.
+
 ## 3.20.0
 
 - Trello: non-interactive setup requires a matching board and member. Use `ttt init --source trello --team <board> --user <member> --resolve --json` to verify their identities without writing a workspace. Pass confirmed IDs with `--team-id` and `--user-id` to match them exactly.

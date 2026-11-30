@@ -4,7 +4,6 @@
 
 import fs from "node:fs/promises";
 import { checkbox, confirm, select } from "@inquirer/prompts";
-import { encode } from "@toon-format/toon";
 import type {
 	CompletionMode,
 	Config,
@@ -16,7 +15,6 @@ import type { LinearLabel } from "../config-builder.js";
 import { writeDotEnv } from "../env.js";
 import { formatTodoStatus } from "../status-helpers.js";
 import { type TrelloBoard, TrelloClient } from "../trello.js";
-import { updateGitignore, writeConfigFile } from "./file-ops.js";
 import { selectLabelFilter, selectStatusSource } from "./prompts.js";
 import { promptForTrelloCredentials } from "./trello-prompts.js";
 import { selectBoard, selectMember } from "./trello-selection.js";
@@ -133,7 +131,9 @@ export async function initTrello(
 	const listChoices = lists.map((l) => ({ name: l.name, value: l.name }));
 	let statusTransitions: StatusTransitions;
 
-	if (options.interactive && lists.length > 0) {
+	if (options.portable?.status_transitions) {
+		statusTransitions = options.portable.status_transitions;
+	} else if (options.interactive && lists.length > 0) {
 		console.log("\n📊 Configure status mappings (lists):");
 
 		// Smart defaults for checkbox - pre-check matching lists
@@ -197,20 +197,24 @@ export async function initTrello(
 
 	// Select label filter
 	const validLabels = labels.filter((l) => l.name);
-	const defaultLabel = await selectLabelFilter(
-		validLabels.map(
-			(l) =>
-				({
-					id: l.id,
-					name: l.name,
-					color: l.color ?? undefined,
-				}) as LinearLabel,
-		),
-		options,
-	);
+	const defaultLabel = options.portable
+		? undefined
+		: await selectLabelFilter(
+				validLabels.map(
+					(l) =>
+						({
+							id: l.id,
+							name: l.name,
+							color: l.color ?? undefined,
+						}) as LinearLabel,
+				),
+				options,
+			);
 
 	// Status source
-	const statusSource = await selectStatusSource(options);
+	const statusSource = options.portable
+		? (options.portable.status_source ?? "remote")
+		: await selectStatusSource(options);
 
 	// Completion mode (simplified for Trello - no QA/PM teams)
 	const completionMode: CompletionMode = "simple";
@@ -298,14 +302,7 @@ export async function initTrello(
 		});
 		console.log(`  ✓ Wrote TRELLO_API_KEY / TRELLO_TOKEN to ${paths.envPath}`);
 	}
-	await writeConfigFile(paths.configPath, encode(config));
-	console.log(`  ✓ ${paths.configPath}`);
-
-	await writeConfigFile(paths.localPath, encode(localConfig));
-	console.log(`  ✓ ${paths.localPath}`);
-
-	// Update .gitignore
-	await updateGitignore(".ttt", options.interactive ?? true);
+	await paths.persist(config, localConfig);
 
 	// Summary
 	console.log("\n✅ Initialization complete!\n");

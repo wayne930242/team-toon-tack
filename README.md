@@ -252,7 +252,7 @@ A forge workspace reaches its host in one of two ways, named in `local.toon` as 
 | `--auth` | How ttt reaches the forge | Token |
 | --- | --- | --- |
 | `cli` (default) | `gh api` or `glab api`, as the logged-in CLI (`gh auth login`, `glab auth login`) | Held by the CLI; ttt never reads it. |
-| `token` | HTTPS to `api.github.com`, `<host>/api/v3`, or `<host>/api/v4` with a bearer token | Read at each request from the variable `--token-env` names (default `GH_TOKEN` or `GITLAB_TOKEN`), in the environment or `.ttt/.env`. |
+| `token` | HTTPS to `api.github.com`, `<host>/api/v3`, or `<host>/api/v4` with a bearer token | Read at each request from the variable `--token-env` names (default `GH_TOKEN` or `GITLAB_TOKEN`), in the environment or the project's personal `.env`. |
 
 ```bash
 GH_TOKEN=... ttt init --source github -y --auth token --token-env GH_TOKEN --in-progress-label "status: in progress" </dev/null
@@ -262,7 +262,7 @@ The token mode takes any bearer token: GitHub personal, fine-grained, and app in
 A GitHub app installation token has no user, so init with one needs `--user <login>`: with `--user`, init skips reading the logged-in user. ttt then acts as the app on that login's behalf: comments and issues are the app's, and a claim assigns the login `--user` names. Add `--app-slug <slug>` (the app's `github.com/apps/<slug>`, saved as `source.github.app_slug`) so handoffs the app posts for teammates are trusted. A user token (personal or fine-grained) keeps claims and comments under your own name; installation tokens are not covered by the live check.
 No flag takes a token value, since other processes can read a command line. `local.toon` stores the variable's name only, and the token never appears in output, an error, or a file.
 `--auth token` with an empty variable stops init before any request; `--auth cli` stops it when the CLI is not logged in to the host.
-With `auth: cli`, gh or glab runs without the token variables loaded from `.ttt/.env` and without the one `token_env` names, so it uses its own login; a token variable set in your own shell stays, since that is how you chose to run the CLI.
+With `auth: cli`, gh or glab runs without the token variables loaded from the project's personal `.env` and without the one `token_env` names, so it uses its own login; a token variable set in your own shell stays, since that is how you chose to run the CLI.
 
 ### Completion modes
 
@@ -639,6 +639,7 @@ ttt config show      # Show configuration; ttt config does the same
 ttt config status    # Set Todo, In Progress, Done, and testing mappings
 ttt config filters   # Set included and excluded labels
 ttt config teams     # Select teams
+ttt config paths --json  # Resolved project, config, local, env, cache and cycle paths
 ```
 
 ### `ttt capabilities`
@@ -650,24 +651,30 @@ ttt capabilities          # Version, features, sources, and the source's capabil
 ttt capabilities --toon   # The same as one TOON document
 ```
 
-It reads the installed version and `.ttt/config.toon` only, never reaches the source, and writes nothing.
+It reads the installed version and workspace settings without contacting the source or writing files.
 `--toon` prints `ttt` (the version), `features` (`capabilities`, `show-toon`, `comment-file`, `handoff`), `sources`, and `workspace`: the source, its project, key, and `auth` on a forge, and its capabilities (`claims`, `reviews`, `cancels`, and the rest). Outside a workspace, `workspace` is `null`.
 
 ## Configuration
 
-### Files in `.ttt`
+### Project and personal files
 
 ```text
 .ttt/
-├── config.toon     # Team and source settings
-├── local.toon      # Personal settings
+├── project.toon    # Optional: settings shared through Git
+├── cache.toon      # Label IDs and metadata (ignored)
 ├── cycle.toon      # Cycle cache and local effort estimates
 ├── orders/         # Work orders: <project>/<code>.toon
 ├── output/         # Downloaded attachments
 └── local/          # Local board and migration journal
 ```
 
-Keep `.ttt` out of Git.
+`ttt init` asks once whether to make `project.toon` available to commit. It recommends sharing, but does not stage or commit anything. Without a terminal, settings stay private unless you pass `--share-project`. Use `--no-share-project` to decline. Every other file under `.ttt/` stays ignored, including leases, orders, and the local board.
+
+The shared file names the source, forge host and repository or project, key, team or board IDs, status and label mappings, completion mode, status source, and QA teams. Sharing from a public repository can disclose Linear team or Trello board IDs. Init warns if the remote is public or its visibility cannot be verified.
+
+On Linux and macOS, personal settings live under `$XDG_CONFIG_HOME/ttt` (default `~/.config/ttt`); on Windows, under `%APPDATA%\ttt`. `TTT_CONFIG_HOME` overrides either location. Each project gets `projects/<hash>/`, keyed by the real path of the main checkout, so registered Git worktrees reuse it, but a separate clone does not. `config.toon` holds users and private source data, plus project settings if sharing is off. `local.toon` holds `current_user`, authentication mode, token variable name, sharing choice, and the confirmed target. The optional `.env` sits alongside them. Personal files use mode `0600` and their directory `0700` on Unix; Windows uses inherited ACLs.
+
+After cloning, run `ttt init` to set up your identity and credentials for the displayed target. Headless setup for a custom forge also needs `--host`. Changing the tracked target blocks network access until you confirm it again with `ttt init`. An existing `.ttt/config.toon`, `local.toon`, and `.env` still work until you migrate with `ttt init --share-project`; the old files stay ignored. For integrations, `ttt config paths --json` returns the actual paths, including this legacy fallback.
 
 ### Environment variables
 

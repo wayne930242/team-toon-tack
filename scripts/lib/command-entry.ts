@@ -47,7 +47,7 @@ export function takesLease(command: string, args: readonly string[]): boolean {
 		case "status":
 			return args.includes("--set") || args.includes("-s");
 		case "config":
-			return args[0] !== undefined && args[0] !== "show";
+			return args[0] !== undefined && args[0] !== "show" && args[0] !== "paths";
 		case "label":
 			return args[0] !== "list";
 		case "order":

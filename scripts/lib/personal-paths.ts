@@ -1,0 +1,107 @@
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	realpathSync,
+} from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+export function configHome(
+	platform: NodeJS.Platform = process.platform,
+	env: NodeJS.ProcessEnv = process.env,
+	home = os.homedir(),
+) {
+	const p = platform === "win32" ? path.win32 : path.posix;
+	if (env.TTT_CONFIG_HOME) return p.resolve(env.TTT_CONFIG_HOME);
+	return p.join(
+		platform === "win32"
+			? env.APPDATA || p.join(home, "AppData", "Roaming")
+			: env.XDG_CONFIG_HOME || p.join(home, ".config"),
+		"ttt",
+	);
+}
+
+/** Share personal settings between registered worktrees only, never merely because a checkout points at another .git. */
+function projectKey(base: string) {
+	const root = path.basename(base) === ".ttt" ? path.dirname(base) : base;
+	let identity: string;
+	try {
+		identity = realpathSync(root);
+	} catch {
+		identity = path.resolve(root);
+	}
+	const dot = path.join(identity, ".git");
+	try {
+		const link = readFileSync(dot, "utf8").trim();
+		if (!link.startsWith("gitdir: ")) return identity;
+		const dir = realpathSync(path.resolve(identity, link.slice(8)));
+		if (path.basename(path.dirname(dir)) !== "worktrees") return identity;
+		const common = realpathSync(
+			path.resolve(
+				dir,
+				readFileSync(path.join(dir, "commondir"), "utf8").trim(),
+			),
+		);
+		if (
+			realpathSync(
+				path.resolve(
+					dir,
+					readFileSync(path.join(dir, "gitdir"), "utf8").trim(),
+				),
+			) !== realpathSync(dot) ||
+			path.dirname(path.dirname(dir)) !== common ||
+			path.basename(common) !== ".git"
+		)
+			return identity;
+		const main = path.dirname(common);
+		const registered = execFileSync(
+			"git",
+			["-C", main, "worktree", "list", "--porcelain", "-z"],
+			{ encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+		).split("\0");
+		if (
+			registered.includes(`worktree ${identity}`) &&
+			registered.includes(`worktree ${main}`)
+		)
+			return main;
+	} catch {
+		/* not a registered linked checkout */
+	}
+	return identity;
+}
+export function personalDir(base: string, home = configHome()) {
+	return path.join(
+		home,
+		"projects",
+		createHash("sha256").update(projectKey(base)).digest("hex"),
+	);
+}
+export function ensurePersonalDir(dir: string) {
+	mkdirSync(dir, { recursive: true, mode: 0o700 });
+	if (process.platform !== "win32") chmodSync(dir, 0o700);
+}
+export function workspaceFiles(baseDir: string) {
+	const personal = personalDir(baseDir),
+		projectPath = path.join(baseDir, "project.toon");
+	const homeConfig = path.join(personal, "config.toon"),
+		homeLocal = path.join(personal, "local.toon");
+	const modern =
+		existsSync(homeLocal) || existsSync(homeConfig) || existsSync(projectPath);
+	const legacy =
+		!modern &&
+		["config.toon", "local.toon", ".env"].some((name) =>
+			existsSync(path.join(baseDir, name)),
+		);
+	const from = legacy ? baseDir : personal;
+	return {
+		personal,
+		projectPath,
+		configPath: path.join(from, "config.toon"),
+		localPath: path.join(from, "local.toon"),
+		envPath: path.join(from, ".env"),
+	};
+}

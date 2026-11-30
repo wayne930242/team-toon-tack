@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import type { LinearClient } from "@linear/sdk";
 // decode uses { strict: false } because encode() produces inline arrays
 // that strict mode rejects (RangeError: Expected 0 inline array items).
-import { decode, encode } from "@toon-format/toon";
+import { decode } from "@toon-format/toon";
 import {
 	isSourceType,
 	sourceCapabilities,
@@ -15,7 +15,6 @@ import type {
 	TaskSourceType,
 	TicketRef,
 } from "./lib/adapters/types.js";
-import { writeFileAtomic } from "./lib/atomic-file.js";
 import { fieldsOf, WRITERS, writeTickets } from "./lib/cycle-cache.js";
 import {
 	authMode,
@@ -27,6 +26,12 @@ import {
 } from "./lib/linear-auth.js";
 import { refuseDuringMigration } from "./lib/migration-marker.js";
 import { type AncestorSearch, getPaths } from "./lib/paths.js";
+import {
+	effectiveConfig,
+	effectiveLocal,
+	saveConfigParts,
+	saveLocalParts,
+} from "./lib/project-store.js";
 import { sourceIssueToTask as remoteIssueToTask } from "./lib/remote-task.js";
 
 export {
@@ -257,6 +262,8 @@ export interface CycleData {
 }
 
 export interface LocalConfig {
+	share_project?: boolean;
+	project_target?: string;
 	current_user: string | string[]; // single user key or array of user keys (team mode)
 	team: string; // dev team key from config.teams (single dev team)
 	dev_testing_status?: string; // dev team's testing/review status (optional)
@@ -291,11 +298,15 @@ function reportSearchRange(search: AncestorSearch | null): void {
 }
 
 export async function loadConfig(): Promise<Config> {
-	const { configPath, search } = getPaths();
+	const paths = getPaths();
+	const { configPath, search } = paths;
 	let config: Config;
 	try {
 		const fileContent = await fs.readFile(configPath, "utf-8");
-		config = decode(fileContent, { strict: false }) as unknown as Config;
+		config = effectiveConfig(
+			decode(fileContent, { strict: false }) as unknown as Config,
+			paths,
+		);
 	} catch (error) {
 		console.error(`Error loading config from ${configPath}:`, error);
 		reportSearchRange(search);
@@ -313,10 +324,14 @@ export async function loadConfig(): Promise<Config> {
 }
 
 export async function loadLocalConfig(): Promise<LocalConfig> {
-	const { localPath, search } = getPaths();
+	const paths = getPaths();
+	const { localPath, search } = paths;
 	try {
 		const fileContent = await fs.readFile(localPath, "utf-8");
-		return decode(fileContent, { strict: false }) as unknown as LocalConfig;
+		return effectiveLocal(
+			decode(fileContent, { strict: false }) as unknown as LocalConfig,
+			paths,
+		);
 	} catch {
 		console.error(`Error: ${localPath} not found.`);
 		reportSearchRange(search);
@@ -435,16 +450,12 @@ export function getLinearClient(): LinearClient {
 /** Refused while a migration runs or is unfinished, as every store write is. */
 export async function saveConfig(config: Config): Promise<void> {
 	await refuseDuringMigration();
-	await writeFileAtomic(getPaths().configPath, encode(config), {
-		newFileMode: 0o600,
-	});
+	await saveConfigParts(config);
 }
 
 export async function saveLocalConfig(config: LocalConfig): Promise<void> {
 	await refuseDuringMigration();
-	await writeFileAtomic(getPaths().localPath, encode(config), {
-		newFileMode: 0o600,
-	});
+	await saveLocalParts(config);
 }
 
 // Get first team key from config

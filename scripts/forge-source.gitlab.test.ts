@@ -8,7 +8,6 @@
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import path from "node:path";
 import { decode } from "@toon-format/toon";
 import {
 	type ForgeFixture,
@@ -27,6 +26,7 @@ import {
 	makeGitLabWorkspace,
 } from "./test-support/gitlab-workspace.js";
 import { runCli } from "./test-support/linear-workspace.js";
+import { fixtureConfig } from "./test-support/personal-home.js";
 
 const LABEL = "status: in progress";
 const MAPPED = {
@@ -264,10 +264,9 @@ test("GitLab: init maps the canceled label and detects several assignees from th
 		ws.dir,
 	);
 	expect(run.exitCode, run.stdout + run.stderr).toBe(0);
-	const config = decode(
-		readFileSync(path.join(ws.dir, "config.toon"), "utf8"),
-		{ strict: false },
-	) as { source: unknown; teams: unknown };
+	const config = decode(readFileSync(fixtureConfig(ws.dir), "utf8"), {
+		strict: false,
+	}) as { source: unknown; teams: unknown };
 	expect(config.source).toEqual({
 		type: "gitlab",
 		gitlab: {

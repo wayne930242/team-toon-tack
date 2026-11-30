@@ -218,6 +218,17 @@ export function parseArgs(args: string[]): InitOptions {
 			case "--app-slug":
 				setForgeOption(options, arg, args[++i]);
 				break;
+			case "--share-project":
+			case "--no-share-project":
+				if (
+					options.shareProject !== undefined &&
+					options.shareProject !== (arg === "--share-project")
+				)
+					throw new Error(
+						"Choose only one of --share-project and --no-share-project.",
+					);
+				options.shareProject = arg === "--share-project";
+				break;
 			case "--create-labels":
 				options.createLabels = true;
 				break;
@@ -279,6 +290,8 @@ OPTIONS:
   -l, --labels <names>  Label filters, comma-separated (e.g., "Frontend,Backend")
                         (local: the board's labels)
   -f, --force           Overwrite existing config files
+  --share-project       Make .ttt/project.toon available to commit (never stages it)
+  --no-share-project    Keep project settings local (default without a terminal)
 
 TRELLO SOURCE:
   Non-interactive init requires one board and one member, by name or ID.

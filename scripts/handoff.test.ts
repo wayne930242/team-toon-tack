@@ -20,6 +20,7 @@ import {
 	makeLocalWorkspace,
 	runLocal,
 } from "./test-support/local-workspace.js";
+import { fixtureLocal } from "./test-support/personal-home.js";
 
 const repo = makeGitRemote();
 const LABEL = "status: in progress";
@@ -435,7 +436,7 @@ test("on the local board a new comment by a writer who is no configured user nev
 	const file = path.join(ws.project, "body.md");
 	writeFileSync(file, body);
 	// A writer whose current_user is no configured user signs with TTT_ACTOR
-	const local = path.join(ws.dir, "local.toon");
+	const local = fixtureLocal(ws.dir);
 	const config = readFileSync(local, "utf8");
 	writeFileSync(
 		local,

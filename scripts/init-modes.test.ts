@@ -23,6 +23,7 @@ import {
 	runCli,
 } from "./test-support/linear-workspace.js";
 import { makeLocalProject, runLocal } from "./test-support/local-workspace.js";
+import { fixtureConfig, fixtureLocal } from "./test-support/personal-home.js";
 import { makeTrelloWorkspace } from "./test-support/trello-workspace.js";
 
 const mode = (file: string) => statSync(file).mode & 0o777;
@@ -35,8 +36,8 @@ function fresh(ws: LinearWorkspace): LinearWorkspace {
 }
 
 function expectPrivate(dir: string): void {
-	expect(mode(path.join(dir, "config.toon")).toString(8)).toBe("600");
-	expect(mode(path.join(dir, "local.toon")).toString(8)).toBe("600");
+	expect(mode(fixtureConfig(dir)).toString(8)).toBe("600");
+	expect(mode(fixtureLocal(dir)).toString(8)).toBe("600");
 }
 
 test("ttt init (Linear) writes config.toon and local.toon private", async () => {
@@ -120,12 +121,10 @@ for (const verb of ["init", "resolve"]) {
 				member: { id: "me", username: "alice", fullName: "Alice" },
 			});
 		else {
-			expect(readFileSync(path.join(ws.dir, "local.toon"), "utf8")).toContain(
+			expect(readFileSync(fixtureLocal(ws.dir), "utf8")).toContain(
 				"current_user: alice",
 			);
-			expect(readFileSync(path.join(ws.dir, "local.toon"), "utf8")).toContain(
-				"team: dev",
-			);
+			expect(readFileSync(fixtureLocal(ws.dir), "utf8")).toContain("team: dev");
 		}
 	});
 	for (const [args, flag, bad] of [
@@ -139,7 +138,7 @@ for (const verb of ["init", "resolve"]) {
 			expect(run.exitCode).toBe(1);
 			expect(run.stderr).toContain(flag);
 			expect(run.stderr).toContain(bad);
-			expect(existsSync(path.join(ws.dir, "config.toon"))).toBe(false);
+			expect(existsSync(fixtureConfig(ws.dir))).toBe(false);
 		});
 	for (const [name, id] of [
 		["--team=Dev", "--team-id=board-1"],
@@ -220,7 +219,14 @@ function readAll(dir: string): string {
 	return ["config.toon", "local.toon", "cycle.toon"]
 		.map((name) => {
 			try {
-				return readFileSync(path.join(dir, name), "utf8");
+				return readFileSync(
+					name === "config.toon"
+						? fixtureConfig(dir)
+						: name === "local.toon"
+							? fixtureLocal(dir)
+							: path.join(dir, name),
+					"utf8",
+				);
 			} catch {
 				return "";
 			}
@@ -500,7 +506,7 @@ test("with auth cli, gh never gets a token .ttt/.env loaded or local.toon names"
 	const ws = makeGitHubWorkspace({ "1": {} });
 	writeFileSync(path.join(ws.dir, ".env"), "GH_TOKEN=from-dotenv\n");
 	writeFileSync(
-		path.join(ws.dir, "local.toon"),
+		fixtureLocal(ws.dir),
 		"current_user: wayne930242\nteam: skald\nstatus_source: remote\nauth: cli\ntoken_env: TTT_STALE_TOKEN\n",
 	);
 	const envLog = path.join(ws.dir, "gh-env.log");

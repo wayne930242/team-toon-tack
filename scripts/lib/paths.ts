@@ -5,6 +5,7 @@
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { workspaceFiles } from "./personal-paths.js";
 
 export interface AncestorSearch {
 	/** Directory the search started from (the process cwd). */
@@ -87,11 +88,9 @@ export function getPaths(opts: { search?: boolean } = {}) {
 	const { baseDir, search } = resolveBaseDir(opts.search ?? true);
 	return {
 		baseDir,
-		configPath: path.join(baseDir, "config.toon"),
+		...workspaceFiles(baseDir),
 		cyclePath: path.join(baseDir, "cycle.toon"),
-		localPath: path.join(baseDir, "local.toon"),
 		outputPath: path.join(baseDir, "output"),
-		envPath: path.join(baseDir, ".env"),
 		/** Set only when no ancestor `.ttt` was found, for error messages. */
 		search,
 	};

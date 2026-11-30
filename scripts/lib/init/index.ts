@@ -3,7 +3,7 @@
  */
 
 export { parseArgs, printHelp } from "./args.js";
-export { showPluginInstallInstructions, updateGitignore } from "./file-ops.js";
+export { showPluginInstallInstructions } from "./file-ops.js";
 export { initLinear } from "./linear-init.js";
 export {
 	promptForApiKey,
