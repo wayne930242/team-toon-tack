@@ -12,23 +12,23 @@ const TRELLO_FILE_DOMAINS = [
 ];
 const IMAGE_EXTENSIONS = /\.(jpg|jpeg|png|gif|webp|svg)(?:$|[?#])/i;
 
-export function isLinearImageUrl(url: string): boolean {
+function attachmentOrigin(url: string, hosts: string[]): boolean {
 	try {
-		const parsed = new URL(url);
-		return LINEAR_IMAGE_DOMAINS.some((domain) => parsed.host.includes(domain));
+		const u = new URL(url);
+		return (
+			u.protocol === "https:" &&
+			!u.username &&
+			!u.password &&
+			hosts.some((host) => u.origin === `https://${host}`)
+		);
 	} catch {
 		return false;
 	}
 }
-
-export function isTrelloFileUrl(url: string): boolean {
-	try {
-		const parsed = new URL(url);
-		return TRELLO_FILE_DOMAINS.some((domain) => parsed.host.includes(domain));
-	} catch {
-		return false;
-	}
-}
+export const isLinearImageUrl = (url: string) =>
+	attachmentOrigin(url, LINEAR_IMAGE_DOMAINS);
+export const isTrelloFileUrl = (url: string) =>
+	attachmentOrigin(url, TRELLO_FILE_DOMAINS);
 
 function isLikelyImageUrl(url: string): boolean {
 	try {
@@ -143,9 +143,23 @@ async function downloadRemoteFile(
 ): Promise<string | undefined> {
 	try {
 		const downloadUrl = options?.transformUrl ? options.transformUrl(url) : url;
-		const headers = options?.headers ?? {};
-
-		const response = await fetch(downloadUrl, { headers });
+		let headers = options?.headers ?? {};
+		let current = new URL(downloadUrl);
+		let response: Response;
+		for (let hops = 0; ; hops++) {
+			response = await fetch(current.toString(), {
+				headers,
+				redirect: "manual",
+			});
+			if (![301, 302, 303, 307, 308].includes(response.status)) break;
+			const location = response.headers.get("location");
+			await response.body?.cancel();
+			if (!location || hops >= 10) return;
+			const next = new URL(location, current);
+			if (next.protocol !== "https:" || next.username || next.password) return;
+			if (next.origin !== current.origin) headers = {};
+			current = next;
+		}
 		if (!response.ok) {
 			console.error(`Failed to download file: ${response.status}`);
 			return undefined;
@@ -207,7 +221,9 @@ export async function downloadTrelloFile(
 	outputDir: string,
 	credentials?: TrelloCredentials,
 ): Promise<string | undefined> {
-	const authorizationHeader = getTrelloAuthorizationHeader(credentials);
+	const authorizationHeader = isTrelloFileUrl(url)
+		? getTrelloAuthorizationHeader(credentials)
+		: undefined;
 
 	return downloadRemoteFile(url, issueId, attachmentId, outputDir, {
 		headers: authorizationHeader
