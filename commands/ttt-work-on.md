@@ -111,4 +111,4 @@ order then carries them to Done: see `/ttt:order`.
 | `Order ... takes no more tickets` | The order is sealed; use `--order auto` to claim into the next one |
 | `already in order ...` | The ticket rides another order; drop it there first (`ttt order drop`) |
 | `is already <status> at the source; not claimed` | Someone else holds it; pick another ticket. The check narrows, but cannot close, the window in which two machines both claim it |
-| `未更新` (exit 1) | The source refused the change and nothing changed here; fix the cause and rerun |
+| `未更新` (exit 3; 5 or 6 when auth or the network failed) | The source refused the change and nothing changed here; fix the cause and rerun |

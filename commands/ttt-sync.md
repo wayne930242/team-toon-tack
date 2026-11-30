@@ -48,8 +48,9 @@ Sync issues from Linear to local cycle.ttt file. With the local source
 Arguments:
   issue-id    Optional. Sync only this specific issue (e.g., MP-624; on
               Trello the card's shortLink, e.g., aB3dE5fG). A ticket the
-              source does not have, or a failed lookup, exits 1 and
-              changes nothing. With --update, only this ticket is pushed.
+              source does not have (exit 7), or a failed lookup (exit 5
+              or 6), changes nothing; a malformed id, or a second one,
+              exits 2 before any request. Codes: docs/machine-interface.md. With --update, only this ticket is pushed.
 
 Options:
   --all       Sync all issues regardless of status (default: only Todo/In Progress)
@@ -57,7 +58,7 @@ Options:
               users): in-progress to the in-progress status, in-review to
               the testing status, completed to the done status. A ticket
               the source refuses keeps its local status; the rest still go
-              and the sync exits 1. Without it, sync never writes to the
+              and the sync exits 3. Without it, sync never writes to the
               source.
 ```
 
@@ -76,6 +77,6 @@ Report to the user:
 | `No cycle data found` | Cycle may not exist in Linear; ask user to verify |
 | `No config found` | Run `ttt init` first |
 | Network error | Retry once, then report to user |
-| Exit 1 after `Not pushed to ...` | The source refused those tickets; their local status is kept. Fix the cause and rerun `ttt sync --update` |
-| Exit 1, `cycle.toon` unchanged | The sync failed or the ticket is not at the source; read the message, fix, rerun |
+| Exit 3 after `Not pushed to ...` | The source refused those tickets; their local status is kept. Fix the cause and rerun `ttt sync --update` |
+| Nonzero exit, `cycle.toon` unchanged | The sync failed (5 auth, 6 network) or the ticket is not at the source (7); read the message, fix, rerun. Codes: docs/machine-interface.md |
 | `Unknown source type` | Fix `source.type` in `config.toon` (linear, trello, local) |

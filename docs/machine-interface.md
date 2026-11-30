@@ -49,12 +49,12 @@ The same in text mode and in `--json` mode.
 | 0 | none | Success |
 | 1 | `internal` | Internal error; an unexpected exception |
 | 2 | `usage` | Unknown command, option, or value; a missing argument; an invalid `config.toon` |
-| 3 | `refused` | A rule refused the change: the source lacks the capability, the order's stage forbids it, the source answered no to the write |
+| 3 | `refused` | A rule refused the change: the source lacks the capability, the order's stage forbids it, the source answered no to the write (any HTTP 4xx not listed below, e.g. 400, 405, 422; Linear `success=false`) |
 | 4 | `needs_confirmation` | The step would ask a question; `details.prompt` holds it |
-| 5 | `auth` | Missing, rejected, or expired credentials (HTTP 401 or 403) |
-| 6 | `network` | The tracker's API failed or could not be reached (HTTP 5xx, rate limit, connection error, a lookup that failed) |
-| 7 | `not_found` | A ticket, order, user, team, status, file, or cycle data does not exist |
-| 8 | `conflict` | Stale or contested state: another writer, a lock, a newer copy, a changed preview |
+| 5 | `auth` | Missing, rejected, or expired credentials (HTTP 401 or 403); a forge CLI that is missing or not logged in |
+| 6 | `network` | The tracker's API failed or could not be reached: HTTP 5xx, 408, or 429, a connection error, a forge CLI that got no answer |
+| 7 | `not_found` | A ticket, order, user, team, label, status, file, or cycle data does not exist (HTTP 404 or 410) |
+| 8 | `conflict` | Stale or contested state: another writer, a lock, a newer copy, a changed preview (HTTP 409 or 412) |
 
 Exit 130 and 143 (SIGINT, SIGTERM) end an interrupted `ttt migrate`; they print no envelope.
 

@@ -5,7 +5,11 @@
 - Every command takes `--json`: stdout holds one envelope, `{"v":1,"command","ok","data"}` or `{"v":1,"command","ok":false,"error":{"code","message","details"}}`, with the command's result as data; all other output goes to stderr. `config paths`, `label list`, and the GitHub, GitLab, and Trello `init --json` documents keep their shape. See [docs/machine-interface.md](./docs/machine-interface.md).
 - Exit codes follow one table in text and JSON mode: 1 internal, 2 usage, 3 refused, 4 needs confirmation, 5 auth, 6 network or tracker API, 7 not found, 8 conflict or stale state. Failures that exited 1 now exit with their own code.
 - With `--json`, or when stdin is not a terminal, no command prompts: a step that would ask exits 4 and names the question in `details.prompt`. `--yes` and explicit flags still answer it.
-- JSON documents never hold a credential: token variables, `.ttt/.env` values, Authorization headers, and token-shaped strings become `[redacted]`.
+- In `--json` mode neither stream holds a credential: token variables, `.ttt/.env` values (also URL-, form-, and JSON-encoded), values under keys such as `Authorization` or `token`, credential query parameters, and token-shaped strings become `[redacted]`; stderr shows an error's message only, never the object.
+- A write's HTTP status reaches its exit code: 401/403 exit 5, 404/410 7, 409/412 8, 5xx/408/429 6, any other 4xx 3.
+- `ttt create -l` refuses a label it cannot resolve (exit 7, or the lookup's code) instead of creating the ticket without it.
+- A Linear comment answered with `success=false` is refused (exit 3), never reported posted.
+- `ttt sync` with a malformed or second ticket id exits 2 before any request, instead of syncing every ticket.
 - `ttt capabilities` lists the feature `json`.
 
 ## 3.21.1

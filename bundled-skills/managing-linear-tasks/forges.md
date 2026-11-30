@@ -57,7 +57,7 @@ A mapped label the repo lacks is refused the same way, at the command.
 Exit 0 means that read showed the label, you, and no new assignee besides you.
 A ticket already in progress and assigned to you is a re-claim: nothing is written.
 
-| Exit 1 says | What happened | What to do |
+| A failed claim says (exit 8; codes: docs/machine-interface.md) | What happened | What to do |
 | --- | --- | --- |
 | `is already <label> (assigned to X)` | Someone holds it | Pick another ticket; do not retry |
 | `contested by <login>` | Another machine claimed it at the same moment; your assignment was taken back, the label stays | Leave it to them; if both backed off, ask the user |
@@ -103,7 +103,7 @@ What differs from GitHub:
 Claims follow the same proof. GitLab's assignee write replaces the whole list, so ttt reads the assignees right before writing them back with you added last.
 `source.gitlab.multi_assignee` says whether an issue keeps several assignees; init reads it from the namespace's plan (`false` when GitLab does not show it, as on Free).
 
-| Exit 1 says (GitLab only) | What happened | What to do |
+| A failed claim says (GitLab only; exit 3; codes: docs/machine-interface.md) | What happened | What to do |
 | --- | --- | --- |
 | `this forge keeps one assignee: claiming would replace them` | The issue is assigned to someone else, or someone was assigned during the claim; nothing of theirs was replaced | Pick another ticket, or ask the user whether to take it over at GitLab |
 | `GitLab kept one assignee ... set source.gitlab.multi_assignee to false` | The config says several, the project keeps one; the claim took its label back | Set the key to `false`, then claim again |
