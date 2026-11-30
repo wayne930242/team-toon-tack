@@ -30,7 +30,8 @@ import {
 	verifyPullRequest,
 	verifyTests,
 } from "./lib/handoff/verify.js";
-import { findOrder, listOrders } from "./lib/order/store.js";
+import { holdingOrder } from "./lib/order/holding.js";
+import { findOrder } from "./lib/order/store.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
 	type Config,
@@ -164,20 +165,6 @@ export function parseHandoffArgs(args: string[]): HandoffArgs {
 	return out;
 }
 
-/** The order on this machine that still carries the ticket, if any. */
-async function holdingOrder(ticket: string): Promise<string | undefined> {
-	const orders = await listOrders().catch(() => []);
-	return orders.find(
-		(o) =>
-			o.stage !== "closed" &&
-			o.tickets.some(
-				(t) =>
-					t.id === ticket &&
-					(t.state === "in-progress" || t.state === "in-review"),
-			),
-	)?.id;
-}
-
 /** Every value checked, then the block. */
 async function buildHandoff(
 	args: HandoffArgs,
@@ -293,7 +280,7 @@ async function handoff(): Promise<void> {
 				"--release: this source has no claim to release (no in-progress label is mapped).",
 			);
 		}
-		const held = await holdingOrder(ticket);
+		const held = (await holdingOrder(ticket))?.id;
 		if (held) {
 			throw new HandoffRefusal(
 				`--release: work order ${held} holds ${ticket}; hand the order off with 'ttt order export ${held} --handoff' instead.`,

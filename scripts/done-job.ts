@@ -20,6 +20,7 @@ import {
 } from "./lib/done/status-check.js";
 import { type CommitInfo, getLatestCommit } from "./lib/git.js";
 import { applyLocalStatus } from "./lib/local-status.js";
+import { describeHeld, holdingOrder } from "./lib/order/holding.js";
 import { sourceIssueToTask } from "./lib/remote-task.js";
 import { getStatusTransitions } from "./lib/status-helpers.js";
 import { fetchIssueDetail, syncSingleIssue } from "./lib/sync/single.js";
@@ -359,6 +360,7 @@ async function doneJob() {
 		fromRemote,
 		commit: commitRef,
 		repo,
+		force,
 	} = parseArgs(args);
 
 	const config = await loadConfig();
@@ -410,6 +412,27 @@ async function doneJob() {
 		console.error(
 			`Cannot complete ${unresolved.map((o) => o.id).join(", ")}. Nothing was changed.`,
 		);
+		process.exit(1);
+	}
+
+	// A ticket a local work order holds is its writer's to close (D1)
+	const resolvedIds = [
+		...pending.map((p) => p.task.id),
+		...outcomes.filter((o) => o?.kind === "already-done").map((o) => o.id),
+	];
+	let held = false;
+	for (const id of resolvedIds) {
+		const order = await holdingOrder(id);
+		if (!order) continue;
+		held = true;
+		console.error(
+			force
+				? `⚠️ ${describeHeld(order, id)} Completing it anyway (--force).`
+				: `Error: ${describeHeld(order, id)}`,
+		);
+	}
+	if (held && !force) {
+		console.error("Pass --force to complete it anyway. Nothing was changed.");
 		process.exit(1);
 	}
 

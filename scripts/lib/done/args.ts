@@ -10,11 +10,14 @@ export function parseArgs(args: string[]): DoneArgs {
 	let fromRemote = false;
 	let commit: string | undefined;
 	let repo: string | undefined;
+	let force = false;
 
 	for (let i = 0; i < args.length; i++) {
 		const arg = args[i];
 		if (arg === "-m" || arg === "--message") {
 			message = args[++i];
+		} else if (arg === "--force") {
+			force = true;
 		} else if (arg === "--from-remote" || arg === "-r") {
 			fromRemote = true;
 		} else if (arg === "--commit" || arg === "--repo") {
@@ -32,11 +35,11 @@ export function parseArgs(args: string[]): DoneArgs {
 		}
 	}
 
-	return { issueIds, message, fromRemote, commit, repo };
+	return { issueIds, message, fromRemote, commit, repo, force };
 }
 
 export function printHelp(): void {
-	console.log(`Usage: ttt done [issue-id...] [-m message] [--from-remote] [--commit <sha>] [--repo <path>]
+	console.log(`Usage: ttt done [issue-id...] [-m message] [--from-remote] [--commit <sha>] [--repo <path>] [--force]
 
 Arguments:
   issue-id          One or more issue IDs (e.g., MP-624 MP-625). Optional if only
@@ -54,6 +57,9 @@ Options:
   --commit <sha>    Record this commit instead of the current HEAD
                     (for closing a ticket whose commit was merged earlier)
   --repo <path>     Git repository to read the commit from (default: cwd)
+  --force           Complete a ticket a work order on this machine still holds.
+                    Without it, such a ticket is refused: the order's writer
+                    closes it after the merge with 'ttt order close'
 
 Examples:
   ttt done                         # Complete current in-progress task

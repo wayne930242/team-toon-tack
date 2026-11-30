@@ -19,8 +19,10 @@ test("parseArgs reads --commit and --repo alongside the issue and message", () =
 			fromRemote: false,
 			commit: "1a2b3c4",
 			repo: "/tmp/app",
+			force: false,
 		},
 	);
+	assert.equal(parseArgs(["MP-1", "--force"]).force, true);
 });
 
 test("parseArgs leaves commit and repo unset by default", () => {

@@ -14,6 +14,8 @@ export interface DoneArgs {
 	commit?: string;
 	/** Git repository to read the commit from */
 	repo?: string;
+	/** Complete a ticket an unclosed local work order holds anyway */
+	force: boolean;
 }
 
 export interface CompletionContext {
