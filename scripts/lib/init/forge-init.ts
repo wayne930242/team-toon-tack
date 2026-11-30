@@ -20,6 +20,7 @@ import { CLOSED, OPEN } from "../adapters/forge/status-map.js";
 import type { ForgeProvider } from "../adapters/forge/token-transport.js";
 import type { ForgeTransport } from "../adapters/forge/transport.js";
 import type { SourceLabel, SourceUser } from "../adapters/types.js";
+import { bearerValue } from "../credential-names.js";
 import type { InitOptions, InitPaths } from "./types.js";
 
 /** A config key for a login, label, or repo name. */
@@ -135,7 +136,7 @@ export function initTransport(
 	const tokenEnv = options.tokenEnv ?? DEFAULT_TOKEN_ENV[provider];
 	// A --token-env value is never put in a message; the default name is ours
 	const named = options.tokenEnv ? "the variable --token-env names" : tokenEnv;
-	if (!envValue(tokenEnv, envPath)?.trim()) {
+	if (!bearerValue(envValue(tokenEnv, envPath))) {
 		console.error(
 			`Error: ${named} is empty: --auth token reads the token from that variable (the environment or .ttt/.env); ttt takes no token flag.`,
 		);

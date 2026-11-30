@@ -12,6 +12,8 @@ export const ENV_API_KEY = "LINEAR_API_KEY",
 	ENV_CLIENT_SECRET = "LINEAR_CLIENT_SECRET";
 export const TRELLO_KEY = "TRELLO_API_KEY",
 	TRELLO_TOKEN = "TRELLO_TOKEN";
+/** Called after dotenv parsing (which removes the file's surrounding quotes). */
+export const bearerValue = (raw?: string) => raw?.trim() ?? "";
 export const credentialNames = (custom?: string, linear?: string) => [
 	...Object.values(CLI_TOKEN_VARS).flat(),
 	ENV_API_KEY,

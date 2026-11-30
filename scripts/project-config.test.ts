@@ -222,6 +222,30 @@ test("sharing refuses a known credential or user ID inside a workflow name", asy
 	}
 });
 
+test("sharing scans the raw credential and the normalized bearer from shell or quoted dotenv", async () => {
+	const value = "  fixture-bearer  ";
+	for (const source of ["shell", "file"])
+		for (const label of [value, value.trim()]) {
+			const f = fixture();
+			if (source === "file")
+				writeFileSync(f.file(".env"), `GH_TOKEN="${value}"\n`);
+			const vars: Record<string, string> = {};
+			if (source === "shell") vars.GH_TOKEN = value;
+			const r = await f.cli(
+				[
+					...gh,
+					`--in-review-label=prefix${label}suffix`,
+					"--create-labels",
+					"--share-project",
+				],
+				vars,
+			);
+			expect(r.exitCode, r.stderr).toBe(1);
+			expect(r.stderr).toContain("personal ID or credential");
+			expect(existsSync(f.file("project.toon"))).toBe(false);
+		}
+});
+
 test("sharing refuses an email label before creating a tracked file", async () => {
 	const f = fixture();
 	const r = await f.cli([

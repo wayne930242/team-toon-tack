@@ -8,7 +8,7 @@ import type {
 	SourceConfig,
 	StatusTransitions,
 } from "../utils.js";
-import { credentialNames } from "./credential-names.js";
+import { bearerValue, credentialNames } from "./credential-names.js";
 import { parseEnv } from "./env.js";
 import { getPaths } from "./paths.js";
 
@@ -296,7 +296,9 @@ export function verifyPublishable(
 		...names.flatMap((name) => [process.env[name], file[name]]),
 		config.source?.trello?.token,
 		config.source?.trello?.apiKey,
-	].filter((v): v is string => !!v);
+	]
+		.flatMap((v) => [v, bearerValue(v)])
+		.filter((v): v is string => !!v);
 	const freeText = [
 		...Object.values(p.teams).map((t) => t.name),
 		...Object.values(p.source.github?.labels ?? p.source.gitlab?.labels ?? {}),

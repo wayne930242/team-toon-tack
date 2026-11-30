@@ -4,6 +4,7 @@
  * request. The token is never written, printed, or put in an error: an
  * answer or a network error that echoes it has it replaced first.
  */
+import { bearerValue } from "../../credential-names.js";
 import type { ForgeResponse, ForgeTransport } from "./transport.js";
 
 export type ForgeProvider = "github" | "gitlab";
@@ -45,7 +46,7 @@ export class TokenTransport implements ForgeTransport {
 		path: string,
 		body?: unknown,
 	): Promise<ForgeResponse> {
-		const token = this.readToken()?.trim() ?? "";
+		const token = bearerValue(this.readToken());
 		if (!token) {
 			throw new Error(
 				`${this.tokenEnv} is empty: auth token reads the ${this.forge} token from it. Set it in the environment or .ttt/.env (ttt takes no token flag), or rerun init with --auth cli.`,
