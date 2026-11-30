@@ -151,6 +151,38 @@ function blank(value: unknown): unknown {
 	return value;
 }
 
+/** Marks a map whose keys come from the user, not from ttt's schema. */
+const USER_KEYED = Symbol("ttt.userKeyed");
+
+/**
+ * `map` marked as keyed by the user (a config.toon map such as
+ * `status_transitions`): when a `--json` document is written, a key that
+ * holds a known credential, or that names one (`*_TOKEN`, `client_secret`,
+ * ...), is masked as `[redacted]` (numbered when several are). The keys of
+ * ttt's own schema are never touched.
+ */
+export function userKeyed<T extends object>(map: T): T;
+export function userKeyed<T extends object>(
+	map: T | null | undefined,
+): T | null | undefined;
+export function userKeyed<T extends object>(
+	map: T | null | undefined,
+): T | null | undefined {
+	if (!map) return map;
+	const copy = { ...map };
+	Object.defineProperty(copy, USER_KEYED, { value: true, enumerable: false });
+	return copy;
+}
+
+/** Whether a user's key carries a credential: holds one, or names one. */
+function secretKey(key: string, secrets: string[]): boolean {
+	return (
+		isSecretKey(key) ||
+		SECRET_NAME.test(key) ||
+		redactText(key, secrets) !== key
+	);
+}
+
 /**
  * A deep copy of `value` with every string value redacted and every value
  * under a credential key (`Authorization`, `token`, ...) blanked. Keys stay
@@ -166,13 +198,22 @@ export function redactValue<T>(value: T, secrets = secretValues()): T {
 			return walk((v as { toJSON: () => unknown }).toJSON());
 		}
 		if (v && typeof v === "object") {
+			const byUser = USER_KEYED in v;
+			let masked = 0;
 			return Object.fromEntries(
-				Object.entries(v as Record<string, unknown>).map(([k, inner]) => [
-					k,
-					isSecretKey(k) && inner !== null && inner !== undefined
-						? blank(inner)
-						: walk(inner),
-				]),
+				Object.entries(v as Record<string, unknown>).map(([k, inner]) => {
+					if (byUser && secretKey(k, secrets)) {
+						masked++;
+						const key = masked === 1 ? REDACTED : `[redacted ${masked}]`;
+						return [key, inner == null ? inner : blank(inner)];
+					}
+					return [
+						k,
+						isSecretKey(k) && inner !== null && inner !== undefined
+							? blank(inner)
+							: walk(inner),
+					];
+				}),
 			);
 		}
 		return v;

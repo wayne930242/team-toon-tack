@@ -1,4 +1,5 @@
 import { result } from "../lib/machine/index.js";
+import { userKeyed } from "../lib/machine/redact.js";
 import type { Config, LocalConfig } from "../utils.js";
 
 export function showConfig(config: Config, localConfig: LocalConfig): void {
@@ -9,7 +10,7 @@ export function showConfig(config: Config, localConfig: LocalConfig): void {
 		currentUser: localConfig.current_user,
 		labels: localConfig.labels ?? [],
 		excludeLabels: localConfig.exclude_labels ?? [],
-		statusTransitions: config.status_transitions ?? null,
+		statusTransitions: userKeyed(config.status_transitions) ?? null,
 		statusSource: localConfig.status_source ?? "remote",
 		completionMode: localConfig.completion_mode ?? null,
 	});

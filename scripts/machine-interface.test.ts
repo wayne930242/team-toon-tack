@@ -5,8 +5,9 @@
  * holds a credential.
  */
 import { describe, expect, test } from "bun:test";
-import { rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { decode, encode } from "@toon-format/toon";
 import { type ErrorCode, EXIT_CODES } from "./lib/machine/index.js";
 import {
 	GITHUB_REPO,
@@ -767,6 +768,55 @@ describe("R3-F001: a multi-field auth value is masked whole", () => {
 					leaked: false,
 				});
 			}
+		}
+	}, 60_000);
+});
+
+describe("R3-F002: keys of a user-keyed map never carry a credential", () => {
+	test("config show masks a key that is or names a secret", async () => {
+		const ws = await makeLocalWorkspace();
+		const paths = parseOne(await ttt(ws, ["config", "paths", "--json"])) as {
+			config: string;
+		};
+		const config = decode(readFileSync(paths.config, "utf8")) as Record<
+			string,
+			unknown
+		>;
+		const transitions = {
+			...(config.status_transitions as Record<string, string>),
+			[PLANTED.GH_TOKEN]: "Todo",
+			[`x-${PLANTED.MY_SERVICE_TOKEN}`]: "Todo",
+			MY_DEPLOY_TOKEN: "Todo",
+			client_secret: "Todo",
+		};
+		writeFileSync(
+			paths.config,
+			encode({ ...config, status_transitions: transitions }),
+		);
+		// config status writes the same map back, marked the same way, but
+		// runs only on Linear and only at a terminal
+		for (const [args, command] of [
+			[["config", "show"], "config show"],
+		] as const) {
+			const run = await ttt(ws, [...args, "--json"]);
+			expect(run.exitCode, run.stderr).toBe(0);
+			for (const secret of SECRETS) {
+				expect(run.stdout).not.toContain(secret);
+				expect(run.stderr).not.toContain(secret);
+			}
+			const doc = envelope(run);
+			expect(doc.command).toBe(command);
+			const keys = Object.keys(
+				(doc.data as { statusTransitions: Record<string, string> })
+					.statusTransitions,
+			);
+			// Schema keys stay; secret-bearing and secret-named keys are masked
+			expect(keys).toEqual(
+				expect.arrayContaining(["todo", "in_progress", "done"]),
+			);
+			expect(keys).not.toContain("MY_DEPLOY_TOKEN");
+			expect(keys).not.toContain("client_secret");
+			expect(keys.filter((k) => k.startsWith("[redacted")).length).toBe(4);
 		}
 	}, 60_000);
 });

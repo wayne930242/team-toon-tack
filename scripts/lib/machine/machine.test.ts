@@ -20,6 +20,7 @@ import {
 	redactValue,
 	registerSecret,
 	serializeDocument,
+	userKeyed,
 } from "./redact.js";
 
 describe("classify", () => {
@@ -342,4 +343,28 @@ describe("R3-F001: the whole value after an auth-header name", () => {
 			expect(out).toContain("next line stays");
 		});
 	}
+});
+
+describe("R3-F002: user-keyed maps", () => {
+	test("a user's key holding or naming a secret is masked; schema keys stay", () => {
+		registerSecret("r3-key-secret-value");
+		const doc = {
+			apiKey: "schema",
+			map: userKeyed({
+				todo: "Todo",
+				"x r3-key-secret-value": "a",
+				DEPLOY_TOKEN: "b",
+				password: "c",
+			}),
+		};
+		expect(JSON.parse(serializeDocument(doc))).toEqual({
+			apiKey: REDACTED,
+			map: {
+				todo: "Todo",
+				[REDACTED]: REDACTED,
+				"[redacted 2]": REDACTED,
+				"[redacted 3]": REDACTED,
+			},
+		});
+	});
 });

@@ -103,6 +103,7 @@ Scrubbed:
 - the value of every environment variable whose name contains `TOKEN`, `SECRET`, `API_KEY`, `PASSWORD`, `CREDENTIAL`, `PRIVATE_KEY`, or `AUTH` (8 characters or more; not a number, `true`, `false`, `yes`, or `no`);
 - every value in `.ttt/.env`, and every token a transport or the Linear OAuth flow read (4 characters or more);
 - each of these values URL-encoded, form-encoded, and JSON-escaped;
+- in a map whose keys come from the user (`statusTransitions`), a key that holds one of these values or names a credential (`*_TOKEN`, `client_secret`, ...) becomes `[redacted]` (`[redacted 2]`, ... when several do), with its value; the keys of the documents themselves never change;
 - every value under a key such as `Authorization`, `Cookie`, `PRIVATE-TOKEN`, `token`, `apiKey`, `accessToken`, `clientSecret`, or `password`, at any depth;
 - a credential field written as text inside a string (`Authorization`, `Proxy-Authorization`, `PRIVATE-TOKEN`, `X-API-Key`, `token`, `password`, ...), as `Name: value`, `name="value"`, `"Name":"value"` (also JSON-escaped), or `Name: ["value", ...]`: a quoted or bracketed value up to what closes it, a bare value (`Digest username=..., nonce=...`) or one cut off before it closes to the end of the line;
 - `Bearer` values, `token` values of 12 characters or more, `access_token`, `private_token`, `token`, `key`, `api_key`, `client_secret`, `secret`, and `password` query parameters, URL passwords, and GitHub, GitLab, and Linear token shapes.

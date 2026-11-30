@@ -1,6 +1,7 @@
 import { getWorkflowStates } from "../lib/linear.js";
 import { fail, result } from "../lib/machine/index.js";
 import { select } from "../lib/machine/prompt.js";
+import { userKeyed } from "../lib/machine/redact.js";
 import { getFirstTodoStatus } from "../lib/status-helpers.js";
 import {
 	type Config,
@@ -79,7 +80,7 @@ export async function configureStatus(
 
 	config.status_transitions = statusTransitions;
 	await saveConfig(config);
-	result({ statusTransitions });
+	result({ statusTransitions: userKeyed(statusTransitions) });
 
 	console.log("\n✅ Status mappings updated:");
 	console.log(`  Todo: ${statusTransitions.todo}`);

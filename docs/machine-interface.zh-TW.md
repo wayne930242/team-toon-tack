@@ -103,6 +103,7 @@ stderr 上的錯誤只顯示訊息與代碼；其他物件只顯示種類。
 - 名稱含 `TOKEN`、`SECRET`、`API_KEY`、`PASSWORD`、`CREDENTIAL`、`PRIVATE_KEY` 或 `AUTH` 的環境變數的值（8 個字元以上；不含數字、`true`、`false`、`yes`、`no`）；
 - `.ttt/.env` 中的每個值，以及傳輸層或 Linear OAuth 流程讀到的每個 token（4 個字元以上）；
 - 以上各值的 URL 編碼、表單編碼與 JSON 跳脫形式；
+- 鍵由使用者決定的對照表（`statusTransitions`）裡，含有上述值或名稱像憑證（`*_TOKEN`、`client_secret` 等）的鍵換成 `[redacted]`（有多個時為 `[redacted 2]` 等），連同其值；文件本身的鍵不變；
 - 任何層級下 `Authorization`、`Cookie`、`PRIVATE-TOKEN`、`token`、`apiKey`、`accessToken`、`clientSecret`、`password` 等鍵的值；
 - 寫在字串裡的憑證欄位（`Authorization`、`Proxy-Authorization`、`PRIVATE-TOKEN`、`X-API-Key`、`token`、`password` 等），形式為 `Name: value`、`name="value"`、`"Name":"value"`（含 JSON 跳脫）或 `Name: ["value", ...]`：有引號或括號的值換到收尾處，沒有引號的值（`Digest username=..., nonce=...`）或沒有收尾的值換到行尾；
 - `Bearer` 後面的值、`token` 後面 12 個字元以上的值、`access_token`、`private_token`、`token`、`key`、`api_key`、`client_secret`、`secret`、`password` 查詢參數、URL 中的密碼，以及 GitHub、GitLab、Linear 的 token 格式。
