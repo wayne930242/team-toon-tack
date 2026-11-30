@@ -70,7 +70,7 @@ export function forgeLabelCases(fx: ForgeFixture) {
 		const after = decode(readFileSync(file, "utf8")) as unknown as Config;
 		expect(after.source?.[fx.provider]?.labels?.in_review).toBe("bug");
 		expect(after.status_transitions?.testing).toBe("bug");
-		const canceled = await run(["bind", "canceled", "bug"], ws);
+		const canceled = await run(["bind", "canceled", fx.mapped.in_progress], ws);
 		expect(canceled.exitCode, canceled.stderr).toBe(
 			fx.provider === "github" ? 1 : 0,
 		);
@@ -78,8 +78,63 @@ export function forgeLabelCases(fx: ForgeFixture) {
 			expect(
 				(decode(readFileSync(file, "utf8")) as unknown as Config).source?.gitlab
 					?.labels?.canceled,
-			).toBe("bug");
+			).toBe(fx.mapped.in_progress);
 	});
+	const pairs = [
+		["in-progress", "in-review"],
+		...(fx.provider === "gitlab"
+			? [
+					["in-progress", "canceled"],
+					["in-review", "canceled"],
+				]
+			: []),
+	];
+	for (const [left, right] of pairs) {
+		test(`${fx.name}: distinct role labels: init refuses ${left}/${right} before any write`, async () => {
+			const ws = fx.workspace({});
+			const file = path.join(ws.dir, "config.toon");
+			const before = readFileSync(file, "utf8");
+			const name = right === "canceled" ? "bug" : "Missing";
+			const result = await runCli(
+				ws,
+				"init.ts",
+				[
+					...fx.initArgs,
+					"--force",
+					"--create-labels",
+					`--${left}-label`,
+					name,
+					`--${right}-label`,
+					name.toUpperCase(),
+					"--json",
+				],
+				{},
+				undefined,
+				ws.dir,
+			);
+			expect(result.exitCode).toBe(1);
+			for (const role of [left, right]) expect(result.stderr).toContain(role);
+			expect(
+				(result.requests as ForgeRequest[]).every((r) => r.method === "GET"),
+			).toBe(true);
+			expect(readFileSync(file, "utf8")).toBe(before);
+		});
+		test(`${fx.name}: distinct role labels: bind refuses ${left}/${right} without changing config`, async () => {
+			const ws = fx.workspace(
+				{},
+				{ labels: { [left.replace("-", "_")]: "bug" } },
+			);
+			const file = path.join(ws.dir, "config.toon");
+			const before = readFileSync(file, "utf8");
+			const result = await run(["bind", right, "BUG"], ws);
+			expect(result.exitCode).toBe(1);
+			for (const role of [left, right]) expect(result.stderr).toContain(role);
+			expect(
+				(result.requests as ForgeRequest[]).every((r) => r.method === "GET"),
+			).toBe(true);
+			expect(readFileSync(file, "utf8")).toBe(before);
+		});
+	}
 	test(`${fx.name}: ttt label uses workspace token auth without calling a logged-out CLI`, async () => {
 		const ws = fx.workspace({});
 		writeFileSync(

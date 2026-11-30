@@ -1,5 +1,9 @@
 import { getPaths, loadConfig, saveConfig } from "../utils.js";
 import type { ForgeLabel } from "./adapters/forge/labels.js";
+import {
+	type LabelRole,
+	requireDistinctRoleLabels,
+} from "./adapters/forge/status-map.js";
 import type { ForgeRepo } from "./adapters/forge/ticket-ref.js";
 import { forgeRepoOf } from "./adapters/registry.js";
 import { withFileLock } from "./file-lock.js";
@@ -8,7 +12,7 @@ import {
 	forgeStatusTransitions,
 } from "./init/forge-init.js";
 
-export type Binding = "in_progress" | "in_review" | "canceled";
+export type Binding = LabelRole;
 
 /** Serialize local label updates. Never carry a config snapshot across a forge request. */
 export async function recordLabel(
@@ -44,7 +48,10 @@ export async function recordLabel(
 				if (key === "in_progress") transitions.in_progress = label.name;
 				if (key === "in_review") transitions.testing = label.name;
 			};
-			if (change && "bind" in change) bind(change.bind);
+			if (change && "bind" in change) {
+				requireDistinctRoleLabels({ ...mapped, [change.bind]: label.name });
+				bind(change.bind);
+			}
 			if (change && "renamedFrom" in change) {
 				for (const key of ["in_progress", "in_review", "canceled"] as const) {
 					if (mapped[key]?.toLowerCase() === change.renamedFrom.toLowerCase())

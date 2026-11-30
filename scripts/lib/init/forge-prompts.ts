@@ -8,6 +8,10 @@ import {
 	findLabel,
 	NEUTRAL_COLOR,
 } from "../adapters/forge/labels.js";
+import {
+	type LabelRole,
+	requireDistinctRoleLabels,
+} from "../adapters/forge/status-map.js";
 import { remoteProject } from "./git-remote.js";
 import type { InitOptions } from "./types.js";
 
@@ -88,7 +92,6 @@ export function forgeKeyArg(key: string): string {
 	return upper;
 }
 
-type Status = "in_progress" | "in_review" | "canceled";
 const titles = {
 	in_progress: "In Progress",
 	in_review: "In Review",
@@ -98,7 +101,7 @@ const custom = Symbol("custom label");
 
 async function selectForgeLabel(
 	labels: ForgeLabel[],
-	status: Status,
+	status: LabelRole,
 	value: string | undefined,
 	options: InitOptions,
 ): Promise<string | null> {
@@ -153,14 +156,14 @@ type LabelResult =
 	| { name: string; action: "created"; color: string; description: string }
 	| null;
 
-/** Resolve all choices before writing anything; keep the inventory current for a second binding to the same label. */
+/** Resolve and validate every role before the first remote or local write. */
 export async function initLabelBindings(
 	api: ForgeLabelApi,
 	labels: ForgeLabel[],
 	options: InitOptions,
 	gitlab: boolean,
 ) {
-	const choices: [Status, string | null][] = [
+	const choices: [LabelRole, string | null][] = [
 		[
 			"in_progress",
 			await selectForgeLabel(
@@ -190,6 +193,7 @@ export async function initLabelBindings(
 				options,
 			),
 		]);
+	requireDistinctRoleLabels(Object.fromEntries(choices));
 	const result: {
 		in_progress: LabelResult;
 		in_review: LabelResult;

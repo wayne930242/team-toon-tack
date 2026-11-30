@@ -13,6 +13,26 @@ export interface ForgeLabels {
 	canceled?: string;
 }
 
+export type LabelRole = keyof ForgeLabels;
+
+/** A label is the evidence of one workflow state, never two. */
+export function requireDistinctRoleLabels(
+	mapping: Partial<Record<LabelRole, string | null>>,
+) {
+	const used = new Map<string, LabelRole>();
+	for (const role of ["in_progress", "in_review", "canceled"] as const) {
+		const name = mapping[role];
+		if (!name) continue;
+		const key = name.toLowerCase();
+		const previous = used.get(key);
+		if (previous)
+			throw new Error(
+				`Label ${JSON.stringify(name)} cannot represent both ${previous.replace("_", "-")} and ${role.replace("_", "-")}. Choose a distinct label for each status.`,
+			);
+		used.set(key, role);
+	}
+}
+
 export const OPEN = "Open";
 export const CLOSED = "Closed";
 export const NOT_PLANNED = "Not planned";
