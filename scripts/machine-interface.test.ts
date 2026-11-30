@@ -688,3 +688,43 @@ describe("R2-F002: the pre-3.22 documents keep every byte", () => {
 		}, 60_000);
 	}
 });
+
+describe("R2-F001: header-shaped text inside a string is scrubbed", () => {
+	test("create and cancel --json: neither stream nor details.prompt holds the value", async () => {
+		const ws = await makeLocalWorkspace();
+		const unknown = "dXNlcjpzZWNyZXQ9";
+		const titles = [
+			`leak Authorization: ["Basic ${unknown}"]`,
+			`leak Authorization: ["Basic ${PLANTED.GH_TOKEN}"]`,
+			`leak {"PRIVATE-TOKEN":"${unknown}"}`,
+			`leak token=["${unknown}", "x"]`,
+		];
+		for (const title of titles) {
+			const created = await ttt(ws, [
+				"create",
+				"-t",
+				title,
+				"--no-interactive",
+				"--json",
+			]);
+			expect(created.exitCode, created.stderr).toBe(0);
+			const id = (envelope(created).data?.ticket as { id: string }).id;
+			const asked = await ttt(ws, ["cancel", id, "--json"]);
+			expect(asked.exitCode).toBe(EXIT_CODES.needs_confirmation);
+			const prompt = envelope(asked).error?.details?.prompt as {
+				message: string;
+			};
+			expect(prompt.message).toContain("leak");
+			for (const run of [created, asked]) {
+				for (const stream of [run.stdout, run.stderr]) {
+					expect({ title, stream }).not.toEqual(
+						expect.objectContaining({
+							stream: expect.stringContaining(unknown),
+						}),
+					);
+					expect(stream).not.toContain(PLANTED.GH_TOKEN);
+				}
+			}
+		}
+	}, 60_000);
+});

@@ -297,3 +297,27 @@ describe("R2-F002: only string leaves are scrubbed", () => {
 		});
 	}
 });
+
+describe("R2-F001: header-shaped text inside a string", () => {
+	const cases: [string, string][] = [
+		['Authorization: ["Basic hdr-secret-a1"]', "hdr-secret-a1"],
+		["Authorization: Basic hdr-secret-a2", "hdr-secret-a2"],
+		['authorization="Bearer hdr-secret-a3"', "hdr-secret-a3"],
+		["Proxy-Authorization = 'hdr-secret-a4'", "hdr-secret-a4"],
+		['{"Authorization":"Bearer hdr-secret-a5"}', "hdr-secret-a5"],
+		['{\\"Authorization\\":\\"hdr-secret-a6\\"}', "hdr-secret-a6"],
+		["PRIVATE-TOKEN: hdr-secret-a7", "hdr-secret-a7"],
+		['token: ["one", "hdr-secret-a8"]', "hdr-secret-a8"],
+		["'token': 'hdr-secret-a9'", "hdr-secret-a9"],
+		['Authorization: ["Basic hdr-secret-b1', "hdr-secret-b1"],
+		['x-api-key="hdr-secret-b2", other=1', "hdr-secret-b2"],
+	];
+	for (const [text, secret] of cases) {
+		test(text, () => {
+			const out = redactText(`before ${text} after`);
+			expect(out).not.toContain(secret);
+			expect(out).toContain("before");
+			expect(out).toContain(REDACTED);
+		});
+	}
+});

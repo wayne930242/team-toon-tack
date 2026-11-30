@@ -85,12 +85,32 @@ function secretValues(): string[] {
 	return [...values].sort((a, b) => b.length - a.length);
 }
 
+/** Header and field names whose value is a credential, longest first. */
+const SECRET_FIELD =
+	"(?:proxy-)?authorization|private-token|job-token|x-api-key|client[-_]?secret|refresh[-_]?token|access[-_]?token|api[-_]?key|set-cookie|cookie|password|token";
+
+/**
+ * A credential field written as text inside a string: `Name: value`,
+ * `name="value"`, `"Name":"value"` (also JSON-escaped), with the value bare
+ * (an optional scheme and one word), quoted, or an array. A value that
+ * does not close (an array or quote cut off) is replaced to the line's end.
+ */
+const HEADER_TEXT = new RegExp(
+	`((?<![A-Za-z0-9_-])\\\\?["']?(?:${SECRET_FIELD})\\\\?["']?\\s*[:=]\\s*)` +
+		"(" +
+		[
+			"\\[[^\\]\\n]*\\]?",
+			'\\\\"(?:(?!\\\\")[^\\n])*(?:\\\\")?',
+			'"(?:[^"\\\\\\n]|\\\\.)*"?',
+			"'[^'\\n]*'?",
+			"(?:(?:bearer|basic|token|digest)\\s+)?[^\\s\"',;}\\]&#]+",
+		].join("|") +
+		")",
+	"gi",
+);
+
 const PATTERNS: [RegExp, string][] = [
-	[
-		/((?:proxy-)?authorization["']?\s*[:=]\s*["']?)(?:(?:bearer|token|basic|digest)\s+)?[^\s"',;}]+/gi,
-		`$1${REDACTED}`,
-	],
-	[/((?:private|job)-token["']?\s*[:=]\s*["']?)[^\s"',;}]+/gi, `$1${REDACTED}`],
+	[HEADER_TEXT, `$1${REDACTED}`],
 	[/\b(bearer)\s+[A-Za-z0-9._~+/=-]+/gi, `$1 ${REDACTED}`],
 	[/\b(token)\s+[A-Za-z0-9._~+/=-]{12,}/gi, `$1 ${REDACTED}`],
 	[
