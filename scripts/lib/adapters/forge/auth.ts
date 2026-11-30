@@ -6,6 +6,7 @@
  */
 import { readFileSync } from "node:fs";
 import { decode } from "@toon-format/toon";
+import { CLI_TOKEN_VARS } from "../../credential-names.js";
 import { parseEnv } from "../../env.js";
 import { getPaths } from "../../paths.js";
 import { type ForgeProvider, TokenTransport } from "./token-transport.js";
@@ -47,17 +48,6 @@ export function envValue(name: string, envPath: string): string | undefined {
 		return undefined;
 	}
 }
-
-/** The token variables each platform CLI reads over its own login. */
-const CLI_TOKEN_VARS: Record<ForgeProvider, string[]> = {
-	github: [
-		"GH_TOKEN",
-		"GITHUB_TOKEN",
-		"GH_ENTERPRISE_TOKEN",
-		"GITHUB_ENTERPRISE_TOKEN",
-	],
-	gitlab: ["GITLAB_TOKEN", "GITLAB_ACCESS_TOKEN", "OAUTH_TOKEN"],
-};
 
 /**
  * What `auth: cli` keeps from the CLI's environment, so it runs as its own

@@ -1,3 +1,10 @@
+import {
+	ENV_ACCESS_TOKEN,
+	ENV_API_KEY,
+	ENV_CLIENT_SECRET,
+} from "./credential-names.js";
+export { ENV_API_KEY, ENV_ACCESS_TOKEN, ENV_CLIENT_SECRET };
+
 /**
  * Linear authentication.
  *
@@ -25,10 +32,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { LinearClient } from "@linear/sdk";
 
-export const ENV_API_KEY = "LINEAR_API_KEY";
-export const ENV_ACCESS_TOKEN = "LINEAR_ACCESS_TOKEN";
 export const ENV_CLIENT_ID = "LINEAR_CLIENT_ID";
-export const ENV_CLIENT_SECRET = "LINEAR_CLIENT_SECRET";
 export const ENV_OAUTH_SCOPE = "LINEAR_OAUTH_SCOPE";
 export const ENV_TOKEN_CACHE = "LINEAR_OAUTH_TOKEN_CACHE";
 export const ENV_TTT_USER = "LINEAR_TTT_USER";

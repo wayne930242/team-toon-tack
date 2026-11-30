@@ -201,6 +201,27 @@ test("project share: custom host requires explicit matching --host before any re
 	}
 });
 
+test("sharing refuses a known credential or user ID inside a workflow name", async () => {
+	for (const [label, env] of [
+		["before-synthetic-opaque-after", { OAUTH_TOKEN: "synthetic-opaque" }],
+		["before-secret-login-after", {}],
+	] as const) {
+		const f = fixture();
+		const r = await f.cli(
+			[
+				...gh,
+				`--in-review-label=${label}`,
+				"--create-labels",
+				"--share-project",
+			],
+			env,
+		);
+		expect(r.exitCode, r.stderr).toBe(1);
+		expect(r.stderr).toContain("personal ID or credential");
+		expect(existsSync(f.file("project.toon"))).toBe(false);
+	}
+});
+
 test("sharing refuses an email label before creating a tracked file", async () => {
 	const f = fixture();
 	const r = await f.cli([

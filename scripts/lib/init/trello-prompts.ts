@@ -1,3 +1,4 @@
+import { TRELLO_KEY, TRELLO_TOKEN } from "../credential-names.js";
 /**
  * Trello-specific prompt functions for init
  */
@@ -43,8 +44,8 @@ export async function promptForTrelloCredentials(
 ): Promise<TrelloCredentials | null> {
 	const flagKey = options.trelloApiKey;
 	const flagToken = options.trelloToken;
-	const envKey = process.env.TRELLO_API_KEY;
-	const envToken = process.env.TRELLO_TOKEN;
+	const envKey = process.env[TRELLO_KEY];
+	const envToken = process.env[TRELLO_TOKEN];
 
 	// Non-interactive: take whatever is available, no prompts
 	if (!options.interactive) {

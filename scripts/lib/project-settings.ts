@@ -8,6 +8,9 @@ import type {
 	SourceConfig,
 	StatusTransitions,
 } from "../utils.js";
+import { credentialNames } from "./credential-names.js";
+import { parseEnv } from "./env.js";
+import { getPaths } from "./paths.js";
 
 export interface ProjectSettings {
 	version: 1;
@@ -282,25 +285,29 @@ export function verifyPublishable(
 				: [];
 	const values = strings(p);
 	const ids = new Set(Object.values(config.users ?? {}).map((u) => u.id));
+	let file: Record<string, string> = {};
+	try {
+		file = parseEnv(readFileSync(getPaths().envPath, "utf8"));
+	} catch (e) {
+		if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+	}
+	const names = credentialNames(local.token_env, local.linear_api_key_env);
 	const secrets = [
-		process.env[local.token_env || "GH_TOKEN"],
-		process.env.GH_TOKEN,
-		process.env.GITHUB_TOKEN,
-		process.env.GITLAB_TOKEN,
-		process.env.LINEAR_CLIENT_SECRET,
-		process.env.LINEAR_ACCESS_TOKEN,
-		process.env[local.linear_api_key_env || "LINEAR_API_KEY"],
-		process.env.TRELLO_TOKEN,
-		process.env.TRELLO_API_KEY,
+		...names.flatMap((name) => [process.env[name], file[name]]),
 		config.source?.trello?.token,
 		config.source?.trello?.apiKey,
 	].filter((v): v is string => !!v);
+	const freeText = [
+		...Object.values(p.teams).map((t) => t.name),
+		...Object.values(p.source.github?.labels ?? p.source.gitlab?.labels ?? {}),
+		...Object.values(p.status_transitions ?? {}).flat(),
+		...Object.values(p.statuses ?? {}).map((s) => s.name),
+		...(p.qa_pm_teams ?? []).map((q) => q.testing_status),
+		p.dev_testing_status ?? "",
+	];
 	if (
-		values.some(
-			(v) =>
-				ids.has(v) ||
-				secrets.some((s) => v === s || (s.length >= 6 && v.includes(s))),
-		)
+		freeText.some((v) => Array.from(ids).some((id) => id && v.includes(id))) ||
+		values.some((v) => ids.has(v) || secrets.some((s) => v.includes(s)))
 	)
 		throw new Error(
 			"Refusing to share a project field containing a personal ID or credential.",
