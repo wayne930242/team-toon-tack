@@ -409,7 +409,7 @@ function respond(
 	if (query.includes("mutation") && query.includes("issueCreate")) {
 		const input = variables.input ?? {};
 		if (envList("MOCK_LINEAR_FAIL_CREATE").includes(input.title ?? "")) {
-			throw new Error(`Refused to create "${input.title}"`);
+			throw new InputError(`Refused to create "${input.title}"`);
 		}
 		if (idTaken(state, input.id)) {
 			throw new Error(`Entity already exists: ${input.id}`);
@@ -450,7 +450,7 @@ function respond(
 	if (query.includes("mutation") && query.includes("issueLabelCreate")) {
 		const input = variables.input ?? {};
 		if (envList("MOCK_LINEAR_FAIL_CREATE").includes(input.name ?? "")) {
-			throw new Error(`Refused to create "${input.name}"`);
+			throw new InputError(`Refused to create "${input.name}"`);
 		}
 		if (idTaken(state, input.id)) {
 			throw new Error(`Entity already exists: ${input.id}`);
@@ -729,6 +729,22 @@ globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
 		appendFileSync(
 			process.env.MOCK_LINEAR_LOG,
 			`${JSON.stringify({ name, variables: body.variables })}\n`,
+		);
+	}
+	// MOCK_LINEAR_HTTP_FAIL="<operation>[@<identifier>]:<status>,...": answer
+	// that operation (for that ticket only, with @) with an HTTP failure
+	for (const item of envList("MOCK_LINEAR_HTTP_FAIL")) {
+		const [target, status] = item.split(":");
+		const [op, ticket] = (target ?? "").split("@");
+		if (op !== name) continue;
+		const ids = [body.variables?.id, body.variables?.input?.issueId];
+		if (ticket && !ids.includes(uuid(ticket))) continue;
+		return new Response(
+			JSON.stringify({ errors: [{ message: "Mock HTTP failure" }] }),
+			{
+				status: Number(status),
+				headers: { "Content-Type": "application/json" },
+			},
 		);
 	}
 	let payload: unknown;

@@ -468,7 +468,7 @@ test("sync (Trello): a local completion whose push fails stays cached for the re
 	const failed = await runCli(ws, "sync.ts", ["--update"], {
 		MOCK_TRELLO_FAIL_UPDATE: "ReviewCa",
 	});
-	assert.equal(failed.exitCode, EXIT_CODES.refused, failed.stdout);
+	assert.equal(failed.exitCode, EXIT_CODES.network, failed.stdout);
 	assert.equal(readBoard(ws).ReviewCa.status, "Review");
 	assert.equal(readLocalStatuses(ws).ReviewCa, "completed");
 
@@ -526,7 +526,7 @@ test("sync (Trello): a local completion keeps its intent when the card moved to 
 	const failed = await runCli(ws, "sync.ts", ["--update"], {
 		MOCK_TRELLO_FAIL_UPDATE: "WorkCard",
 	});
-	assert.equal(failed.exitCode, EXIT_CODES.refused, failed.stdout);
+	assert.equal(failed.exitCode, EXIT_CODES.network, failed.stdout);
 	assert.equal(readBoard(ws).WorkCard.status, "Review");
 	assert.equal(readLocalStatuses(ws).WorkCard, "completed");
 
@@ -772,7 +772,7 @@ test("sync (Trello): an excluded label does not drop a local completion whose Do
 	const failed = await runCli(ws, "sync.ts", ["--update"], {
 		MOCK_TRELLO_FAIL_UPDATE: "WorkCard",
 	});
-	assert.equal(failed.exitCode, EXIT_CODES.refused, failed.stdout);
+	assert.equal(failed.exitCode, EXIT_CODES.network, failed.stdout);
 	assert.match(failed.stderr, /Not pushed to Trello: WorkCard/);
 	const cached = readCycle(ws).tasks.find((t) => t.id === "WorkCard");
 	assert.equal(cached?.localStatus, "completed", "kept, as the CLI says");

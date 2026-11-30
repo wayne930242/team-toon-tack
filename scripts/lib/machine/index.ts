@@ -138,16 +138,15 @@ export function exitAs(
 }
 
 /**
- * What an HTTP status from a tracker's API means in the table: 6 only for a
- * rate limit, a timeout, or a server error; any other 4xx the tracker
- * answered is a refusal.
+ * What an HTTP status means in the table: 6 only for a rate limit, a
+ * timeout, or a server error; any other 4xx the tracker answered is a
+ * refusal.
  */
-export function httpErrorCode(status: number, absent = false): ErrorCode {
+function statusCode(status: number, absent: boolean): ErrorCode {
 	if (status === 401 || status === 403) return "auth";
 	if (status === 404 || status === 410 || absent) return "not_found";
 	if (status === 409 || status === 412) return "conflict";
-	if (status === 408 || status === 429 || status >= 500 || status < 400)
-		return "network";
+	if (status === 408 || status === 429 || status >= 500) return "network";
 	return "refused";
 }
 
@@ -162,6 +161,28 @@ export interface FailedWrite {
 export function failedWrite(error: unknown): FailedWrite {
 	const { code, message } = classify(error);
 	return { success: false, error: message, errorCode: code };
+}
+
+/**
+ * The order in which a batch's failed items decide its exit: the first code
+ * any item has. A blocked credential or connection stops every item, so it
+ * comes first; a single ticket's state comes last.
+ */
+export const BATCH_PRECEDENCE: readonly ErrorCode[] = [
+	"auth",
+	"network",
+	"internal",
+	"conflict",
+	"not_found",
+	"refused",
+	"usage",
+	"needs_confirmation",
+];
+
+/** The exit code of a batch whose failed items have `codes`. */
+export function batchCode(codes: Iterable<ErrorCode>): ErrorCode {
+	const present = new Set(codes);
+	return BATCH_PRECEDENCE.find((code) => present.has(code)) ?? "internal";
 }
 
 /** The code of a write result that failed: its own, else a refusal. */
@@ -205,7 +226,46 @@ const LINEAR_TYPES: Record<string, ErrorCode> = {
 	UserError: "refused",
 };
 
-/** What a thrown error means in the table; a plain Error is internal. */
+/** `error` and what it wraps: its cause, and the Linear SDK's raw error. */
+function chain(error: unknown): Record<string, unknown>[] {
+	const links: Record<string, unknown>[] = [];
+	let link: unknown = error;
+	while (link && typeof link === "object" && links.length < 5) {
+		const current = link as Record<string, unknown>;
+		if (links.includes(current)) break;
+		links.push(current);
+		link = current.cause ?? current.raw;
+	}
+	return links;
+}
+
+/** The HTTP status an error carries: its own, or its response's. */
+function statusOf(links: Record<string, unknown>[]): number | undefined {
+	for (const link of links) {
+		const response = link.response as { status?: unknown } | undefined;
+		for (const status of [link.status, link.statusCode, response?.status]) {
+			if (typeof status === "number" && status >= 400 && status < 600)
+				return status;
+		}
+	}
+	return undefined;
+}
+
+/** The system error code (ECONNRESET, ENOENT, ...) an error carries. */
+function errnoOf(links: Record<string, unknown>[]): string | undefined {
+	for (const link of links) {
+		if (typeof link.code === "string") return link.code;
+	}
+	return undefined;
+}
+
+/**
+ * What a thrown error means in the table, the one place that decides it:
+ * an error naming its own code (a rule ttt applies) keeps it; then the HTTP
+ * status any tracker answered (forge, Trello, Linear); then the Linear
+ * error type of a GraphQL answer without one; then a connection error, a
+ * missing file, an argument-parse error. Anything else is internal.
+ */
 export function classify(error: unknown): MachineError {
 	const message =
 		error instanceof Error ? error.message : String(error ?? "error");
@@ -214,27 +274,28 @@ export function classify(error: unknown): MachineError {
 		const details = (error as { details?: Details }).details;
 		return { code: own, message, ...(details ? { details } : {}) };
 	}
-	const e = error as {
-		code?: unknown;
-		type?: unknown;
-		status?: unknown;
-		cause?: unknown;
-	} | null;
-	if (typeof e?.type === "string" && LINEAR_TYPES[e.type]) {
-		return { code: LINEAR_TYPES[e.type], message };
+	const links = chain(error);
+	const absent = links.some((link) => link.absent === true);
+	const status = statusOf(links);
+	const type = (error as { type?: unknown } | null)?.type;
+	const linearType =
+		typeof type === "string" && Object.hasOwn(LINEAR_TYPES, type)
+			? LINEAR_TYPES[type]
+			: undefined;
+	// A GraphQL error comes as 400 or 200: its type says more than the status
+	if (status !== undefined && !(status === 400 && linearType)) {
+		return { code: statusCode(status, absent), message };
 	}
-	const sysCode =
-		typeof e?.code === "string"
-			? e.code
-			: typeof (e?.cause as { code?: unknown })?.code === "string"
-				? ((e?.cause as { code: string }).code as string)
-				: undefined;
-	if (sysCode && NETWORK_CODES.has(sysCode))
-		return { code: "network", message };
+	if (linearType) return { code: linearType, message };
+	const errno = errnoOf(links);
+	if (errno && NETWORK_CODES.has(errno)) return { code: "network", message };
+	if (errno === "ENOENT") return { code: "not_found", message };
 	// node:util parseArgs: an unknown option, a missing value, a stray word
-	if (sysCode?.startsWith("ERR_PARSE_ARGS_")) return { code: "usage", message };
-	if (sysCode === "ENOENT") return { code: "not_found", message };
-	if (error instanceof TypeError && /fetch failed/i.test(message)) {
+	if (errno?.startsWith("ERR_PARSE_ARGS_")) return { code: "usage", message };
+	if (
+		links.some((link) => link instanceof TypeError) &&
+		/fetch failed/i.test(message)
+	) {
 		return { code: "network", message };
 	}
 	return { code: "internal", message };

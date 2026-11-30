@@ -283,7 +283,7 @@ describe("ttt migrate --to linear", () => {
 		const refused = await migrate(ws, [], {
 			MOCK_LINEAR_FAIL_CREATE: "Dropped",
 		});
-		expect(refused.exitCode).toBe(EXIT_CODES.network);
+		expect(refused.exitCode).toBe(EXIT_CODES.refused);
 		expect(refused.stderr).toContain("rerun");
 		expect(sourceType()).toBe("local");
 		expect(titles()).toEqual(["Blocked", "Child", "Parent"]);
@@ -318,7 +318,7 @@ describe("ttt migrate --to linear", () => {
 		const failed = await migrate(ws, [], {
 			MOCK_LINEAR_FAIL_CREATE: "Dropped",
 		});
-		expect(failed.exitCode).toBe(EXIT_CODES.network);
+		expect(failed.exitCode).toBe(EXIT_CODES.refused);
 
 		// Between the runs: edits through ttt, and a parent set by hand
 		for (const [script, args] of [
@@ -376,7 +376,7 @@ describe("ttt migrate --to linear", () => {
 		const failed = await migrate(ws, [], {
 			MOCK_LINEAR_FAIL_CREATE: "Blocked",
 		});
-		expect(failed.exitCode).toBe(EXIT_CODES.network);
+		expect(failed.exitCode).toBe(EXIT_CODES.refused);
 		rmSync(path.join(ws.dir, "local", "issues", "MP-3.toon"));
 
 		const result = await migrate(ws, []);
@@ -396,7 +396,7 @@ describe("ttt migrate --to linear", () => {
 		const failed = await migrate(ws, [], {
 			MOCK_LINEAR_FAIL_CREATE: "Feature",
 		});
-		expect(failed.exitCode).toBe(EXIT_CODES.network);
+		expect(failed.exitCode).toBe(EXIT_CODES.refused);
 		const state = readRemoteState(ws);
 		state.labels = [
 			...(state.labels ?? []),

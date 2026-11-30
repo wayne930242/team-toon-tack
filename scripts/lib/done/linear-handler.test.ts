@@ -45,7 +45,7 @@ function fakeDeps(parent: ParentUpdateResult = { success: false }) {
 	const deps: CompletionDeps = {
 		updateIssueStatus: async (_id, status) => {
 			writes.push(status);
-			return true;
+			return { success: true };
 		},
 		updateParentToTesting: async () => parent,
 	};

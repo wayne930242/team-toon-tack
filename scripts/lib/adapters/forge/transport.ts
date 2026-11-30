@@ -5,11 +5,7 @@
  * a request that got no HTTP answer (CLI missing, not logged in) throws.
  */
 import { spawn } from "node:child_process";
-import {
-	type ErrorCode,
-	httpErrorCode,
-	TttError,
-} from "../../machine/index.js";
+import { TttError } from "../../machine/index.js";
 
 export interface ForgeResponse {
 	status: number;
@@ -33,11 +29,6 @@ export class ForgeHttpError extends Error {
 	) {
 		super(message);
 		this.name = "ForgeHttpError";
-	}
-
-	/** What the answer means in the exit-code table (lib/machine) */
-	get errorCode(): ErrorCode {
-		return httpErrorCode(this.status);
 	}
 }
 

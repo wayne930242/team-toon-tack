@@ -200,7 +200,7 @@ export async function connectSource(
 	);
 	if (!target.ok) {
 		fail(
-			"network",
+			target.errorCode ?? "refused",
 			`❌ ${getSourceName(config)}: cannot claim (${target.reason}). No ticket claimed.`,
 		);
 	}
@@ -226,9 +226,8 @@ export async function readAtSource(
 		issue = await remote.adapter.searchIssue(task.id);
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
-		const { code } = classify(error);
 		fail(
-			code === "internal" ? "network" : code,
+			classify(error).code,
 			`❌ ${sourceName}: cannot read ${task.id} (${message}). No ticket claimed.`,
 			{ id: task.id },
 		);

@@ -8,7 +8,14 @@ import type {
 	StatusTransitions,
 	Task,
 } from "../../utils.js";
-import { markFailed } from "../machine/index.js";
+import type { SourceWrite } from "../adapters/types.js";
+import {
+	batchCode,
+	classify,
+	type ErrorCode,
+	markFailed,
+	writeErrorCode,
+} from "../machine/index.js";
 import { getReviewStatuses } from "../status-helpers.js";
 
 /**
@@ -94,16 +101,15 @@ export interface PushPlan {
 	/** The source's id of a status name, or undefined when it has none */
 	statusId: (name: string) => string | undefined;
 	/** Move one ticket at the source */
-	write: (
-		task: Task,
-		statusId: string,
-	) => Promise<{ success: boolean; error?: unknown }>;
+	write: (task: Task, statusId: string) => Promise<SourceWrite>;
 }
 
 /** What a push did: how many tickets moved, and the ones that did not. */
 export interface PushResult {
 	pushed: number;
 	failed: string[];
+	/** Each failed ticket's code in the exit-code table, in order */
+	items: { id: string; code: ErrorCode }[];
 	/** Tickets whose local review this push moved to the testing status */
 	reviewed: string[];
 	/** When the push ran */
@@ -132,6 +138,11 @@ export async function pushLocalStatuses(
 ): Promise<PushResult> {
 	let pushCount = 0;
 	const failed: string[] = [];
+	const items: { id: string; code: ErrorCode }[] = [];
+	const fail = (id: string, code: ErrorCode) => {
+		failed.push(id);
+		items.push({ id, code });
+	};
 	const reviewed: string[] = [];
 	const at = new Date().toISOString();
 
@@ -146,7 +157,7 @@ export async function pushLocalStatuses(
 			console.error(
 				`  Failed to update ${task.id}: cannot read it at ${plan.sourceName} (${message})`,
 			);
-			failed.push(task.id);
+			fail(task.id, classify(error).code);
 			continue;
 		}
 		if (!state) {
@@ -166,7 +177,7 @@ export async function pushLocalStatuses(
 			console.error(
 				`  Failed to update ${task.id}: ${plan.sourceName} has no status "${targetName}"`,
 			);
-			failed.push(task.id);
+			fail(task.id, "not_found");
 			continue;
 		}
 
@@ -176,8 +187,8 @@ export async function pushLocalStatuses(
 			pushCount++;
 			if (task.localStatus === "in-review") reviewed.push(task.id);
 		} else {
-			console.error(`  Failed to update ${task.id}:`, result.error);
-			failed.push(task.id);
+			console.error(`  Failed to update ${task.id}: ${result.error}`);
+			fail(task.id, writeErrorCode(result));
 		}
 	}
 
@@ -186,7 +197,7 @@ export async function pushLocalStatuses(
 	} else if (failed.length === 0) {
 		console.log("No local changes to push.");
 	}
-	return { pushed: pushCount, failed, reviewed, at };
+	return { pushed: pushCount, failed, items, reviewed, at };
 }
 
 /**
@@ -234,5 +245,8 @@ export function reportPushFailures(
 	if (!result || result.failed.length === 0) return;
 	const message = `Not pushed to ${sourceName}: ${result.failed.join(", ")}. Their local status is kept; rerun 'ttt sync --update' to push them.`;
 	console.error(message);
-	markFailed("refused", message, { notPushed: result.failed });
+	markFailed(batchCode(result.items.map((item) => item.code)), message, {
+		notPushed: result.failed,
+		items: result.items,
+	});
 }

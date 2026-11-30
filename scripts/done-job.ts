@@ -21,6 +21,7 @@ import {
 import { type CommitInfo, getLatestCommit } from "./lib/git.js";
 import { applyLocalStatus } from "./lib/local-status.js";
 import {
+	batchCode,
 	canPrompt,
 	classify,
 	type ErrorCode,
@@ -75,6 +76,15 @@ function failed(
 ): DoneOutcome {
 	console.error(reason);
 	return { id, kind: "failed", reason, code };
+}
+
+/** Each failed outcome's ticket and code, in order. */
+function failedItems(
+	outcomes: (DoneOutcome | undefined)[],
+): { id: string; code: ErrorCode }[] {
+	return outcomes.flatMap((o) =>
+		o?.kind === "failed" ? [{ id: o.id, code: o.code }] : [],
+	);
 }
 
 /** One outcome as `--json` reports it. */
@@ -272,11 +282,13 @@ async function completeTask(task: Task, run: DoneRun): Promise<DoneOutcome> {
 		});
 
 		if (!completionResult.success) {
+			// Failed before the status moved: by its cause; after it, with
+			// the comment missing: a refusal (the handler says which)
 			return failed(
 				task.id,
 				completionResult.message ||
 					`Failed to update remote status for ${task.id}.`,
-				"refused",
+				completionResult.errorCode,
 			);
 		}
 	} else if (statusSource === "local") {
@@ -467,11 +479,10 @@ async function doneJob() {
 	// A wrong ID in the batch stops it before any ticket moves
 	const unresolved = outcomes.filter((o) => o?.kind === "failed");
 	if (unresolved.length > 0) {
-		const first = unresolved[0];
 		fail(
-			first.kind === "failed" ? first.code : "refused",
+			batchCode(failedItems(unresolved).map((item) => item.code)),
 			`Cannot complete ${unresolved.map((o) => o.id).join(", ")}. Nothing was changed.`,
-			{ tickets: unresolved.map(outcomeData) },
+			{ tickets: unresolved.map(outcomeData), items: failedItems(unresolved) },
 		);
 	}
 
@@ -563,12 +574,12 @@ async function doneJob() {
 			: null,
 		message: promptMessage || null,
 	});
-	const failures = outcomes.filter((o) => o.kind === "failed");
+	const failures = failedItems(outcomes);
 	if (failures.length > 0) {
-		const [first] = failures;
 		exitAs(
-			first.kind === "failed" ? first.code : "refused",
-			`Failed: ${failures.map((o) => o.id).join(", ")}`,
+			batchCode(failures.map((item) => item.code)),
+			`Failed: ${failures.map((item) => item.id).join(", ")}`,
+			{ items: failures },
 		);
 	}
 }

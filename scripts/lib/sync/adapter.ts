@@ -183,17 +183,22 @@ export async function syncThroughAdapter(
 				}
 				// A claim needs a claimer: a bare label would fake one
 				if (!me) {
-					return { success: false, error: NO_CLAIMER };
+					return { success: false, error: NO_CLAIMER, errorCode: "refused" };
 				}
 				const claim = await adapter.claimIssue({ id: task.id, sourceId }, me);
-				return claim.kind === "claimed" || claim.kind === "reclaimed"
-					? { success: true }
+				if (claim.kind === "claimed" || claim.kind === "reclaimed") {
+					return { success: true };
+				}
+				return claim.kind === "contested"
+					? {
+							success: false,
+							error: `contested by ${claim.by}`,
+							errorCode: "conflict",
+						}
 					: {
 							success: false,
-							error:
-								claim.kind === "contested"
-									? `contested by ${claim.by}`
-									: claim.reason,
+							error: claim.reason,
+							errorCode: claim.errorCode ?? "refused",
 						};
 			},
 		});

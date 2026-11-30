@@ -9,7 +9,7 @@ import { decode, encode } from "@toon-format/toon";
 import { withRetry } from "../../utils.js";
 import { writeFileAtomic } from "../atomic-file.js";
 import { localBoardDir } from "../local/store.js";
-import type { ErrorCode } from "../machine/index.js";
+import { classify, type ErrorCode } from "../machine/index.js";
 
 export class MigrateError extends Error {
 	/** What the refusal means in the exit-code table (lib/machine) */
@@ -142,16 +142,20 @@ export async function createOnce(
 	onAttempt?.();
 	entry.attempted = true;
 	await save();
+	let failure: { code: ErrorCode; reason: string } | undefined;
 	try {
 		const payload = await create();
-		if (!payload.success) throw new Error("Linear answered success=false");
-	} catch (error) {
-		if (!(await exists(lookup))) {
-			throw new MigrateError(
-				`Creating ${what} failed: ${message(error)}`,
-				"network",
-			);
+		if (!payload.success) {
+			failure = { code: "refused", reason: "Linear answered success=false" };
 		}
+	} catch (error) {
+		failure = { code: classify(error).code, reason: message(error) };
+	}
+	if (failure && !(await exists(lookup))) {
+		throw new MigrateError(
+			`Creating ${what} failed: ${failure.reason}`,
+			failure.code,
+		);
 	}
 	entry.created = true;
 	await save();

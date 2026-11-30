@@ -16,6 +16,7 @@ import {
 import { displayTaskFull } from "./lib/display.js";
 import { ticketData } from "./lib/machine/data.js";
 import {
+	batchCode,
 	exitAs,
 	fail,
 	markFailed,
@@ -241,14 +242,17 @@ async function claim() {
 		const message = `Not claimed: ${refused.map((t) => t.id).join(", ")} (the source did not take the change; they are unchanged).`;
 		console.error(message);
 		// Another claimer took one meanwhile: a conflict, not a refusal
-		markFailed(
-			refused.some((t) => contested.has(t.id))
-				? "conflict"
-				: (refused.map((t) => failedCodes.get(t.id)).find(Boolean) ??
-						"refused"),
-			message,
-			{ notClaimed: refused.map((t) => t.id) },
-		);
+		// Each ticket keeps its code; the batch exits by the precedence
+		const items = refused.map((t) => ({
+			id: t.id,
+			code: contested.has(t.id)
+				? ("conflict" as const)
+				: (failedCodes.get(t.id) ?? ("refused" as const)),
+		}));
+		markFailed(batchCode(items.map((item) => item.code)), message, {
+			notClaimed: refused.map((t) => t.id),
+			items,
+		});
 	} else if (movedOn.length === 0) {
 		console.log("Next: bun type-check && bun lint");
 	}

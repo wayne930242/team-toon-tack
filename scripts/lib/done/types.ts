@@ -4,6 +4,7 @@
 
 import type { Config, LocalConfig, Task } from "../../utils.js";
 import type { CommitInfo } from "../git.js";
+import type { ErrorCode } from "../machine/index.js";
 
 export interface DoneArgs {
 	/** Tickets to complete, in the order given, without duplicates */
@@ -26,11 +27,19 @@ export interface CompletionContext {
 	promptMessage: string;
 }
 
-export interface CompletionResult {
-	success: boolean;
-	status?: string;
-	message?: string;
-}
+/**
+ * A completion: done, or failed with what the failure means in the
+ * exit-code table (a failure before the status write by its cause; a
+ * missing comment after the status moved is a refusal).
+ */
+export type CompletionResult =
+	| { success: true; status?: string; message?: string }
+	| {
+			success: false;
+			status?: string;
+			message: string;
+			errorCode: ErrorCode;
+	  };
 
 export interface ParentUpdateResult {
 	success: boolean;

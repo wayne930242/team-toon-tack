@@ -1,5 +1,6 @@
 import { type Config, getLinearClient, getTeamId } from "../utils.js";
-import { describeError } from "./machine/index.js";
+import type { SourceWrite } from "./adapters/types.js";
+import { describeError, failedWrite } from "./machine/index.js";
 
 export {
 	fetchIssuesPaged,
@@ -39,27 +40,30 @@ export async function updateIssueStatus(
 	targetStatusName: string,
 	config: Config,
 	teamKey: string,
-): Promise<boolean> {
+): Promise<SourceWrite> {
 	try {
 		const client = getLinearClient();
 		const states = await getWorkflowStates(config, teamKey);
 		const targetState = states.find((s) => s.name === targetStatusName);
 
-		if (targetState) {
-			const payload = await client.updateIssue(linearId, {
-				stateId: targetState.id,
-			});
-			if (!payload.success) {
-				console.error(
-					`Failed to update Linear: mutation returned success=false for ${linearId} → ${targetStatusName}`,
-				);
-				return false;
-			}
-			return true;
+		if (!targetState) {
+			return {
+				success: false,
+				error: `Linear has no status "${targetStatusName}"`,
+				errorCode: "not_found",
+			};
 		}
-		return false;
+		const payload = await client.updateIssue(linearId, {
+			stateId: targetState.id,
+		});
+		if (!payload.success) {
+			const error = `mutation returned success=false for ${linearId} → ${targetStatusName}`;
+			console.error(`Failed to update Linear: ${error}`);
+			return { success: false, error, errorCode: "refused" };
+		}
+		return { success: true };
 	} catch (e) {
 		console.error(`Failed to update Linear: ${describeError(e)}`);
-		return false;
+		return failedWrite(e);
 	}
 }

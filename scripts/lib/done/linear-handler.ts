@@ -5,6 +5,7 @@
 import type { CompletionMode } from "../../utils.js";
 import { createAdapter } from "../adapters/index.js";
 import { updateIssueStatus } from "../linear.js";
+import { writeErrorCode } from "../machine/index.js";
 import { getStatusTransitions } from "../status-helpers.js";
 import { commentMissing, postCompletionComment } from "./comment.js";
 import { updateParentStatus, updateParentToTesting } from "./parent-issue.js";
@@ -44,19 +45,20 @@ async function handleSimpleCompletion(
 	const transitions = getStatusTransitions(config);
 
 	// Mark task as done
-	const success = await updateIssueStatus(
+	const successWrite = await updateIssueStatus(
 		task.linearId,
 		transitions.done,
 		config,
 		localConfig.team,
 	);
-	if (success) {
+	if (successWrite.success) {
 		console.log(`Linear: ${task.id} → ${transitions.done}`);
 	} else {
 		return {
 			success: false,
 			status: task.status,
 			message: `Failed to move ${task.id} to ${transitions.done}`,
+			errorCode: writeErrorCode(successWrite),
 		};
 	}
 
@@ -94,19 +96,20 @@ async function handleStrictReview(
 		localConfig.dev_testing_status || transitions.testing;
 
 	if (devTestingStatus) {
-		const success = await updateIssueStatus(
+		const successWrite = await updateIssueStatus(
 			task.linearId,
 			devTestingStatus,
 			config,
 			localConfig.team,
 		);
-		if (success) {
+		if (successWrite.success) {
 			console.log(`Linear: ${task.id} → ${devTestingStatus}`);
 		} else {
 			return {
 				success: false,
 				status: task.status,
 				message: `Failed to move ${task.id} to ${devTestingStatus}`,
+				errorCode: writeErrorCode(successWrite),
 			};
 		}
 
@@ -133,19 +136,20 @@ async function handleStrictReview(
 
 	// Fallback to done if no testing status configured
 	console.warn("No dev testing status configured, falling back to done");
-	const success = await updateIssueStatus(
+	const successWrite = await updateIssueStatus(
 		task.linearId,
 		transitions.done,
 		config,
 		localConfig.team,
 	);
-	if (success) {
+	if (successWrite.success) {
 		console.log(`Linear: ${task.id} → ${transitions.done}`);
 	} else {
 		return {
 			success: false,
 			status: task.status,
 			message: `Failed to move ${task.id} to ${transitions.done}`,
+			errorCode: writeErrorCode(successWrite),
 		};
 	}
 
@@ -178,13 +182,13 @@ export async function handleUpstreamCompletion(
 		const reason = task.parentIssueId
 			? "qa_pm_teams is not configured"
 			: "no parent issue";
-		const success = await deps.updateIssueStatus(
+		const successWrite = await deps.updateIssueStatus(
 			task.linearId,
 			devTestingStatus,
 			config,
 			localConfig.team,
 		);
-		if (success) {
+		if (successWrite.success) {
 			console.log(
 				`Linear: ${task.id} → ${devTestingStatus} (${reason}; ${STRICT_FALLBACK_HINT})`,
 			);
@@ -194,17 +198,18 @@ export async function handleUpstreamCompletion(
 			success: false,
 			status: task.status,
 			message: `Failed to move ${task.id} to ${devTestingStatus}`,
+			errorCode: writeErrorCode(successWrite),
 		};
 	}
 
 	// First, mark as done
-	const doneSuccess = await deps.updateIssueStatus(
+	const doneSuccessWrite = await deps.updateIssueStatus(
 		task.linearId,
 		transitions.done,
 		config,
 		localConfig.team,
 	);
-	if (doneSuccess) {
+	if (doneSuccessWrite.success) {
 		console.log(`Linear: ${task.id} → ${transitions.done}`);
 	}
 
@@ -243,13 +248,13 @@ export async function handleUpstreamCompletion(
 		devTestingStatus
 	) {
 		// Parent could not be moved to testing, fallback to testing
-		const fallbackSuccess = await deps.updateIssueStatus(
+		const fallbackSuccessWrite = await deps.updateIssueStatus(
 			task.linearId,
 			devTestingStatus,
 			config,
 			localConfig.team,
 		);
-		if (fallbackSuccess) {
+		if (fallbackSuccessWrite.success) {
 			console.log(
 				`Linear: ${task.id} → ${devTestingStatus} (fallback: parent ${task.parentIssueId} could not be moved to testing - its team is not in qa_pm_teams or the update failed; ${STRICT_FALLBACK_HINT})`,
 			);
@@ -259,14 +264,16 @@ export async function handleUpstreamCompletion(
 			success: false,
 			status: task.status,
 			message: `Failed to move ${task.id} to ${devTestingStatus}`,
+			errorCode: writeErrorCode(fallbackSuccessWrite),
 		};
 	}
 
-	if (!doneSuccess) {
+	if (!doneSuccessWrite.success) {
 		return {
 			success: false,
 			status: task.status,
 			message: `Failed to move ${task.id} to ${transitions.done}`,
+			errorCode: writeErrorCode(doneSuccessWrite),
 		};
 	}
 

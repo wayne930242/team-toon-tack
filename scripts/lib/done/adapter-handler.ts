@@ -6,7 +6,7 @@
 
 import { getSourceName } from "../../utils.js";
 import { createAdapter } from "../adapters/index.js";
-import { describeError } from "../machine/index.js";
+import { classify, describeError, writeErrorCode } from "../machine/index.js";
 import { getStatusTransitions } from "../status-helpers.js";
 import { commentMissing, postCompletionComment } from "./comment.js";
 import type { CompletionContext, CompletionResult } from "./types.js";
@@ -18,7 +18,11 @@ export async function handleAdapterCompletion(
 	const sourceId = task.sourceId ?? task.linearId;
 
 	if (!sourceId) {
-		return { success: false, message: "No source ID found" };
+		return {
+			success: false,
+			message: "No source ID found",
+			errorCode: "not_found",
+		};
 	}
 
 	const transitions = getStatusTransitions(config);
@@ -29,14 +33,22 @@ export async function handleAdapterCompletion(
 		const teamId = config.teams[localConfig.team]?.id;
 
 		if (!teamId) {
-			return { success: false, message: "Team not found" };
+			return {
+				success: false,
+				message: "Team not found",
+				errorCode: "not_found",
+			};
 		}
 
 		const statuses = await adapter.getStatuses(teamId);
 		const doneStatus = statuses.find((s) => s.name === transitions.done);
 
 		if (!doneStatus) {
-			return { success: false, message: "Done status not found" };
+			return {
+				success: false,
+				message: "Done status not found",
+				errorCode: "not_found",
+			};
 		}
 
 		// Update status
@@ -48,6 +60,7 @@ export async function handleAdapterCompletion(
 				success: false,
 				message:
 					result.error || `Failed to move ${task.id} to ${transitions.done}`,
+				errorCode: writeErrorCode(result),
 			};
 		}
 
@@ -72,6 +85,7 @@ export async function handleAdapterCompletion(
 		return { success: true, status: transitions.done };
 	} catch (error) {
 		console.error(`Failed to update ${sourceName}: ${describeError(error)}`);
-		return { success: false, message: String(error) };
+		const { code, message } = classify(error);
+		return { success: false, message, errorCode: code };
 	}
 }

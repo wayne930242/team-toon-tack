@@ -5,8 +5,13 @@
  * answer or a network error that echoes it has it replaced first.
  */
 import { bearerValue } from "../../credential-names.js";
+import { TttError } from "../../machine/index.js";
 import { registerSecret } from "../../machine/redact.js";
-import type { ForgeResponse, ForgeTransport } from "./transport.js";
+import {
+	ForgeHttpError,
+	type ForgeResponse,
+	type ForgeTransport,
+} from "./transport.js";
 
 export type ForgeProvider = "github" | "gitlab";
 
@@ -50,7 +55,8 @@ export class TokenTransport implements ForgeTransport {
 		const token = bearerValue(this.readToken());
 		registerSecret(token);
 		if (!token) {
-			throw new Error(
+			throw new TttError(
+				"auth",
 				`${this.tokenEnv} is empty: auth token reads the ${this.forge} token from it. Set it in the environment or .ttt/.env (ttt takes no token flag), or rerun init with --auth cli.`,
 			);
 		}
@@ -72,8 +78,10 @@ export class TokenTransport implements ForgeTransport {
 			});
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
+			// The cause keeps the connection error's code (ECONNRESET, ...)
 			throw new Error(
 				`${this.forge} request to ${this.host} failed: ${hideToken(message, token)}`,
+				{ cause: error },
 			);
 		}
 		const bytes = Buffer.from(await response.arrayBuffer());
@@ -87,7 +95,8 @@ export class TokenTransport implements ForgeTransport {
 			}
 		}
 		if (response.status === 401) {
-			throw new Error(
+			throw new ForgeHttpError(
+				401,
 				`${this.forge} refused the token in ${this.tokenEnv} (401): it is expired, revoked, or for another host than ${this.host}.`,
 			);
 		}

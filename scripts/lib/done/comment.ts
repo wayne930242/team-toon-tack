@@ -66,10 +66,11 @@ export function commentMissing(
 	task: Pick<Task, "id">,
 	status: string,
 	reason: string,
-): { success: false; status: string; message: string } {
+): { success: false; status: string; message: string; errorCode: "refused" } {
 	return {
 		success: false,
 		status,
+		errorCode: "refused",
 		message: `${task.id} is ${status}, but the completion comment is missing (${reason}). Rerun 'ttt done ${task.id} -m ...' to post it; it is not posted twice.`,
 	};
 }

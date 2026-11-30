@@ -28,7 +28,7 @@ import {
 	isLinearImageUrl,
 } from "../files.js";
 import { fetchIssuesPaged, MAX_FETCHED_ISSUES } from "../linear.js";
-import { fail } from "../machine/index.js";
+import { fail, failedWrite } from "../machine/index.js";
 import { getSyncStatuses, mapRemoteToLocalStatus } from "../status-helpers.js";
 import { downloadEmbeddedImages } from "./images.js";
 import {
@@ -437,11 +437,15 @@ export async function syncLinear(
 						{ label: `update ${task.id}` },
 					);
 					if (!payload.success) {
-						throw new Error("Linear mutation returned success=false");
+						return {
+							success: false,
+							error: "Linear mutation returned success=false",
+							errorCode: "refused",
+						};
 					}
 					return { success: true };
 				} catch (error) {
-					return { success: false, error };
+					return failedWrite(error);
 				}
 			},
 		});

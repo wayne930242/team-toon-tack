@@ -2,7 +2,6 @@
  * Trello REST API Client
  * Low-level wrapper for Trello API calls
  */
-import { type ErrorCode, httpErrorCode } from "./machine/index.js";
 
 const BASE_URL = "https://api.trello.com/1";
 
@@ -109,18 +108,16 @@ export class TrelloApiError extends Error {
 		this.name = "TrelloApiError";
 	}
 
-	/** What the answer means in the exit-code table (lib/machine) */
-	get errorCode(): ErrorCode {
-		return httpErrorCode(this.status, /invalid id/i.test(this.body));
+	/** Trello's answer for an id that names nothing: absent, not refused */
+	get absent(): boolean {
+		return this.status === 400 && /invalid id/i.test(this.body);
 	}
 }
 
 /** Trello says the card or board does not exist (or the id is not one). */
 export function isTrelloAbsent(error: unknown): boolean {
 	return (
-		error instanceof TrelloApiError &&
-		(error.status === 404 ||
-			(error.status === 400 && /invalid id/i.test(error.body)))
+		error instanceof TrelloApiError && (error.status === 404 || error.absent)
 	);
 }
 
@@ -174,7 +171,7 @@ export class TrelloClient {
 		} catch (error) {
 			// A network error may name the URL, key and token in it
 			const message = error instanceof Error ? error.message : String(error);
-			throw new Error(this.redact(message));
+			throw new Error(this.redact(message), { cause: error });
 		}
 
 		if (!response.ok) {

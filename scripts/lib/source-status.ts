@@ -36,6 +36,7 @@ export async function resolveSourceTarget(
 		return {
 			ok: false,
 			reason: `team "${localConfig.team}" from local.toon is not in config.toon`,
+			errorCode: "not_found",
 		};
 	}
 	try {
@@ -46,6 +47,7 @@ export async function resolveSourceTarget(
 			return {
 				ok: false,
 				reason: `the source has no status "${statusName}" (it has ${statuses.map((s) => s.name).join(", ") || "none"})`,
+				errorCode: "not_found",
 			};
 		}
 		return { ok: true, value: { adapter, status, statuses } };
