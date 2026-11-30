@@ -379,8 +379,13 @@ Examples:
 		BARE_NUMBER.test(issueId) &&
 		!sourceOf(showConfig).singleIssueId.test(issueId)
 	) {
+		// Team-keyed sources take <KEY>-n; Trello takes a card's id
+		const keyed = sourceOf(showConfig).singleIssueId.test(`A-${issueId}`);
+		const flags = `--remote${asToon ? " --toon" : ""}`;
 		console.error(
-			`${issueId} is a bare number, and ${getSourceName(showConfig)} reads a ticket by its full id: ttt show <KEY>-${issueId} --remote${asToon ? " --toon" : ""}`,
+			keyed
+				? `${issueId} is a bare number, and ${getSourceName(showConfig)} reads a ticket by its full id: ttt show <KEY>-${issueId} ${flags}`
+				: `${issueId} is a bare number, and ${getSourceName(showConfig)} reads a card by its card id (the shortLink ttt sync shows): ttt show <card id> ${flags}`,
 		);
 		process.exit(1);
 	}

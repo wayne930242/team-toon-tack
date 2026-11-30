@@ -13,6 +13,7 @@ import {
 	makeLocalWorkspace,
 	runLocal,
 } from "./test-support/local-workspace.js";
+import { makeTrelloWorkspace } from "./test-support/trello-workspace.js";
 
 test("ttt show <id> prints the Status line", async () => {
 	const dir = mkdtempSync(path.join(tmpdir(), "ttt-show-test-"));
@@ -330,4 +331,13 @@ test("ttt show <n> --remote --toon names the team key a bare number lacks, not -
 	assert.match(run.stderr, /42 is a bare number/);
 	assert.match(run.stderr, /<KEY>-42/);
 	assert.equal(run.stdout, "");
+});
+
+test("ttt show <n> --remote on Trello names the card id it reads, not a team key", async () => {
+	const ws = makeTrelloWorkspace({ abcdEFGH: { list: "list-todo" } });
+	const run = await runCli(ws, "show.ts", ["42", "--remote", "--toon"]);
+	assert.equal(run.exitCode, 1);
+	assert.match(run.stderr, /42 is a bare number/);
+	assert.doesNotMatch(run.stderr, /<KEY>/);
+	assert.match(run.stderr, /card id/);
 });
