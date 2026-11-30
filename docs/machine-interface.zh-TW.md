@@ -92,13 +92,17 @@
 
 ## 機密
 
-JSON 文件不會含有任何憑證。
-寫出前，文件中的每個字串都會清除：
+JSON 文件不會含有任何憑證；`--json` 模式下 stderr 也不會。
+stdout 的文件逐值清除一次，序列化成最後一行後再清除一次；stderr 的每次寫入在寫出時清除。
+stderr 上的錯誤只顯示訊息與代碼；其他物件只顯示種類。
+清除的內容：
 
-- `LINEAR_API_KEY`、`LINEAR_ACCESS_TOKEN`、`LINEAR_CLIENT_SECRET`、`TRELLO_API_KEY`、`TRELLO_TOKEN`、`GH_TOKEN`、`GITHUB_TOKEN`、`GITLAB_TOKEN`，以及 `gh`、`glab` 讀取的其他 token 變數的值；
-- 名稱含 `TOKEN`、`SECRET`、`API_KEY`、`PASSWORD`、`CREDENTIAL`、`PRIVATE_KEY` 或 `AUTH` 的環境變數的值；
-- `.ttt/.env` 中的每個值，以及傳輸層或 Linear OAuth 流程讀到的每個 token；
-- `Authorization` 標頭、`Bearer` 與 `token` 後面的值，以及 GitHub、GitLab、Linear 的 token 格式。
+- `LINEAR_API_KEY`、`LINEAR_ACCESS_TOKEN`、`LINEAR_CLIENT_SECRET`、`TRELLO_API_KEY`、`TRELLO_TOKEN`、`GH_TOKEN`、`GITHUB_TOKEN`、`GITLAB_TOKEN`，以及 `gh`、`glab` 讀取的其他 token 變數的值（4 個字元以上）；
+- 名稱含 `TOKEN`、`SECRET`、`API_KEY`、`PASSWORD`、`CREDENTIAL`、`PRIVATE_KEY` 或 `AUTH` 的環境變數的值（8 個字元以上；不含數字、`true`、`false`、`yes`、`no`）；
+- `.ttt/.env` 中的每個值，以及傳輸層或 Linear OAuth 流程讀到的每個 token（4 個字元以上）；
+- 以上各值的 URL 編碼、表單編碼與 JSON 跳脫形式；
+- 任何層級下 `Authorization`、`Cookie`、`PRIVATE-TOKEN`、`token`、`apiKey`、`accessToken`、`clientSecret`、`password` 等鍵的值；
+- `Authorization` 與 `PRIVATE-TOKEN` 標頭的值、`Bearer` 後面的值、`token` 後面 12 個字元以上的值、`access_token`、`private_token`、`token`、`key`、`api_key`、`client_secret`、`secret`、`password` 查詢參數、URL 中的密碼，以及 GitHub、GitLab、Linear 的 token 格式。
 
 以上都換成 `[redacted]`。
 

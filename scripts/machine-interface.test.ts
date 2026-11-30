@@ -502,3 +502,31 @@ describe("F001: stderr carries no credential in --json mode", () => {
 		}
 	});
 });
+
+describe("F002: the final strings of both streams are scrubbed", () => {
+	test("encoded and short known credentials never reach stdout or stderr", async () => {
+		const ws = await makeLocalWorkspace();
+		const encoded = "s3cr/et+v@l=ue#9 &x";
+		const short = "Zq7w";
+		const env = { LINEAR_API_KEY: encoded, GITLAB_TOKEN: short };
+		const title = `leak ${encodeURIComponent(encoded)} ${short} ${JSON.stringify(encoded)}`;
+		const created = await ttt(
+			ws,
+			["create", "-t", title, "--no-interactive", "--json"],
+			env,
+		);
+		const bad = await ttt(
+			ws,
+			["show", `${encodeURIComponent(encoded)}-${short}`, "--json"],
+			env,
+		);
+		for (const run of [created, bad]) {
+			envelope(run);
+			for (const stream of [run.stdout, run.stderr]) {
+				expect(stream).not.toContain(encodeURIComponent(encoded));
+				expect(stream).not.toContain(short);
+				expect(stream).not.toContain("s3cr");
+			}
+		}
+	});
+});

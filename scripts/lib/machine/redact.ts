@@ -12,26 +12,73 @@ export const REDACTED = "[redacted]";
 const SECRET_NAME =
 	/(TOKEN|SECRET|API_?KEY|PASSWORD|PASSWD|CREDENTIAL|PRIVATE_KEY|AUTH)/i;
 
-/** Values shorter than this are too common to replace safely. */
-const MIN_LENGTH = 6;
+/**
+ * A known credential (a token variable, a `.ttt/.env` value, a token read at
+ * run time) is scrubbed from this length; a variable only named like one,
+ * which may hold a flag or a path, from the longer one.
+ */
+const MIN_KNOWN = 4;
+const MIN_NAMED = 8;
+
+/** A key whose value is a credential whatever it holds. */
+const SECRET_KEYS = new Set([
+	"authorization",
+	"proxyauthorization",
+	"cookie",
+	"setcookie",
+	"privatetoken",
+	"jobtoken",
+	"xapikey",
+	"apikey",
+	"accesstoken",
+	"refreshtoken",
+	"idtoken",
+	"clientsecret",
+	"password",
+	"secret",
+	"token",
+	"bearer",
+]);
+
+const isSecretKey = (key: string) =>
+	SECRET_KEYS.has(key.toLowerCase().replace(/[-_\s]/g, ""));
 
 const registered = new Set<string>();
 
 /** Remember a credential value read at run time, so it is scrubbed too. */
 export function registerSecret(value: string | undefined | null): void {
 	const trimmed = value?.trim();
-	if (trimmed && trimmed.length >= MIN_LENGTH) registered.add(trimmed);
+	if (trimmed && trimmed.length >= MIN_KNOWN) registered.add(trimmed);
+}
+
+/** The forms a value takes in a URL, a form body, or a JSON string. */
+function encodedForms(value: string): string[] {
+	const forms = new Set([value]);
+	const component = encodeURIComponent(value);
+	forms.add(component);
+	forms.add(component.replace(/%[0-9A-F]{2}/g, (h) => h.toLowerCase()));
+	forms.add(component.replace(/%20/g, "+"));
+	forms.add(encodeURI(value));
+	forms.add(JSON.stringify(value).slice(1, -1));
+	forms.add(JSON.stringify(JSON.stringify(value)).slice(3, -3));
+	return [...forms].filter((form) => form.length > 0);
 }
 
 function secretValues(): string[] {
-	const values = new Set(registered);
-	const add = (value: string | undefined) => {
+	const values = new Set<string>();
+	const add = (value: string | undefined, min: number) => {
 		const trimmed = value?.trim();
-		if (trimmed && trimmed.length >= MIN_LENGTH) values.add(trimmed);
+		if (!trimmed || trimmed.length < min) return;
+		for (const form of encodedForms(trimmed)) values.add(form);
 	};
-	for (const name of credentialNames()) add(process.env[name]);
+	for (const value of registered) add(value, MIN_KNOWN);
+	for (const name of credentialNames()) add(process.env[name], MIN_KNOWN);
 	for (const [name, value] of Object.entries(process.env)) {
-		if (SECRET_NAME.test(name)) add(value);
+		if (
+			SECRET_NAME.test(name) &&
+			!/^(true|false|yes|no|\d+)$/i.test(value ?? "")
+		)
+			add(value, MIN_NAMED);
 	}
 	// Longest first: a value that contains another is replaced whole
 	return [...values].sort((a, b) => b.length - a.length);
@@ -39,17 +86,24 @@ function secretValues(): string[] {
 
 const PATTERNS: [RegExp, string][] = [
 	[
-		/(authorization["']?\s*[:=]\s*["']?)(?:(?:bearer|token|basic)\s+)?[^\s"',;}]+/gi,
+		/((?:proxy-)?authorization["']?\s*[:=]\s*["']?)(?:(?:bearer|token|basic|digest)\s+)?[^\s"',;}]+/gi,
 		`$1${REDACTED}`,
 	],
-	[/\b(bearer|token)\s+[A-Za-z0-9._~+/=-]{12,}/gi, `$1 ${REDACTED}`],
+	[/((?:private|job)-token["']?\s*[:=]\s*["']?)[^\s"',;}]+/gi, `$1${REDACTED}`],
+	[/\b(bearer)\s+[A-Za-z0-9._~+/=-]+/gi, `$1 ${REDACTED}`],
+	[/\b(token)\s+[A-Za-z0-9._~+/=-]{12,}/gi, `$1 ${REDACTED}`],
+	[
+		/([?&;](?:access_token|refresh_token|private_token|oauth_token|token|key|api_key|apikey|client_secret|secret|password)=)[^&#\s"'\\]+/gi,
+		`$1${REDACTED}`,
+	],
+	[/(\/\/[^/\s:@"']+:)[^/\s@"']+@/g, `$1${REDACTED}@`],
 	[
 		/\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,}|gloas-[A-Za-z0-9_-]{16,}|lin_api_[A-Za-z0-9]{16,}|lin_oauth_[A-Za-z0-9]{16,})/g,
 		REDACTED,
 	],
 ];
 
-/** `text` with every known secret and token-shaped value replaced. */
+/** `text` with every known secret, in any encoding, and token shape replaced. */
 export function redactText(text: string, secrets = secretValues()): string {
 	let out = text;
 	for (const secret of secrets) out = out.split(secret).join(REDACTED);
@@ -59,9 +113,26 @@ export function redactText(text: string, secrets = secretValues()): string {
 	return out;
 }
 
-/** A deep copy of `value` with every string (keys included) redacted. */
-export function redactValue<T>(value: T): T {
-	const secrets = secretValues();
+/** Every string under a credential key, whatever its shape, redacted. */
+function blank(value: unknown): unknown {
+	if (typeof value === "string") return REDACTED;
+	if (Array.isArray(value)) return value.map(blank);
+	if (value && typeof value === "object") {
+		return Object.fromEntries(
+			Object.entries(value as Record<string, unknown>).map(([k, v]) => [
+				k,
+				blank(v),
+			]),
+		);
+	}
+	return value;
+}
+
+/**
+ * A deep copy of `value` with every string (keys included) redacted, and
+ * every value under a credential key (`Authorization`, `token`, ...) blanked.
+ */
+export function redactValue<T>(value: T, secrets = secretValues()): T {
 	const walk = (v: unknown): unknown => {
 		if (typeof v === "string") return redactText(v, secrets);
 		if (Array.isArray(v)) return v.map(walk);
@@ -74,11 +145,38 @@ export function redactValue<T>(value: T): T {
 			return Object.fromEntries(
 				Object.entries(v as Record<string, unknown>).map(([k, inner]) => [
 					redactText(k, secrets),
-					walk(inner),
+					isSecretKey(k) && inner !== null && inner !== undefined
+						? blank(inner)
+						: walk(inner),
 				]),
 			);
 		}
 		return v;
 	};
 	return walk(value) as T;
+}
+
+/** Each JSON string literal of `line` redacted; the rest kept as it is. */
+function redactStringLiterals(line: string, secrets: string[]): string {
+	return line.replace(/"(?:[^"\\]|\\.)*"/g, (literal) =>
+		JSON.stringify(redactText(JSON.parse(literal) as string, secrets)),
+	);
+}
+
+/**
+ * The one line a `--json` document is written as: redacted value by value,
+ * serialized, and scrubbed again on the final string, where a value split
+ * across fields or escaped by serialization shows. A scrub that would break
+ * the JSON syntax falls back to scrubbing each string literal.
+ */
+export function serializeDocument(doc: unknown): string {
+	const secrets = secretValues();
+	const line = JSON.stringify(redactValue(doc, secrets)) ?? "null";
+	const scrubbed = redactText(line, secrets);
+	try {
+		JSON.parse(scrubbed);
+		return scrubbed;
+	} catch {
+		return redactStringLiterals(line, secrets);
+	}
 }

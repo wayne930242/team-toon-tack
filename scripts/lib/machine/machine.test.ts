@@ -13,7 +13,13 @@ import {
 	stderrLine,
 	TttError,
 } from "./index.js";
-import { REDACTED, redactText, redactValue, registerSecret } from "./redact.js";
+import {
+	REDACTED,
+	redactText,
+	redactValue,
+	registerSecret,
+	serializeDocument,
+} from "./redact.js";
 
 describe("classify", () => {
 	test("each error class names its code in the table", () => {
@@ -140,5 +146,66 @@ describe("F001: stderr lines", () => {
 		expect(line).toContain("request failed");
 		expect(line).toContain("42");
 		expect(line).not.toContain("raw-config-secret");
+	});
+});
+
+describe("F002: scrubbing at the serialization boundary", () => {
+	const ENCODED = "s3cr/et+v@l=ue#9 &x";
+	const SHORT = "Zq7w";
+	test("encoded forms and short values of a known secret are gone", () => {
+		registerSecret(ENCODED);
+		registerSecret(SHORT);
+		const text = [
+			ENCODED,
+			encodeURIComponent(ENCODED),
+			encodeURIComponent(ENCODED).toLowerCase(),
+			encodeURI(ENCODED),
+			JSON.stringify(ENCODED),
+			encodeURIComponent(ENCODED).replace(/%20/g, "+"),
+			`id ${SHORT}.`,
+		].join(" | ");
+		const out = redactText(text);
+		expect(out).not.toContain("s3cr");
+		expect(out).not.toContain("ue%23");
+		expect(out).not.toContain(SHORT);
+	});
+
+	test("query-string tokens, short bearer tokens, and nested Authorization values", () => {
+		const doc = {
+			url: "https://api.trello.com/1/cards?key=abc123&token=xyz789",
+			gitlab: "https://gitlab.com/api/v4/x?private_token=pq12",
+			header: "Bearer k1",
+			request: {
+				headers: {
+					Authorization: "Basic dXNlcjpwYXNz",
+					"PRIVATE-TOKEN": "glx9",
+				},
+				nested: [{ authorization: { value: "deep-auth-value" } }],
+			},
+			plain: "ok",
+			count: 3,
+			flag: true,
+		};
+		const line = serializeDocument(doc);
+		for (const leaked of [
+			"abc123",
+			"xyz789",
+			"pq12",
+			"k1",
+			"dXNlcjpwYXNz",
+			"glx9",
+			"deep-auth-value",
+		]) {
+			expect(line).not.toContain(leaked);
+		}
+		const parsed = JSON.parse(line);
+		expect(parsed).toMatchObject({ plain: "ok", count: 3, flag: true });
+	});
+
+	test("a secret equal to JSON syntax keeps the document valid", () => {
+		registerSecret("true,");
+		const line = serializeDocument({ a: true, b: [1, 2], s: "x true, y" });
+		expect(JSON.parse(line)).toMatchObject({ a: true, b: [1, 2] });
+		expect(line).not.toContain("x true, y");
 	});
 });

@@ -92,13 +92,17 @@ Answer with the command's own option and run it again:
 
 ## Secrets
 
-No JSON document holds a credential.
-Before it is written, every string in it is scrubbed:
+No JSON document holds a credential, and in `--json` mode stderr holds none either.
+The stdout document is scrubbed value by value and again as the final line; every stderr write is scrubbed as written.
+An error on stderr shows its message and code only; any other object shows its kind only.
+Scrubbed:
 
-- the values of `LINEAR_API_KEY`, `LINEAR_ACCESS_TOKEN`, `LINEAR_CLIENT_SECRET`, `TRELLO_API_KEY`, `TRELLO_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN`, `GITLAB_TOKEN`, and the other token variables `gh` and `glab` read;
-- the value of every environment variable whose name contains `TOKEN`, `SECRET`, `API_KEY`, `PASSWORD`, `CREDENTIAL`, `PRIVATE_KEY`, or `AUTH`;
-- every value in `.ttt/.env`, and every token a transport or the Linear OAuth flow read;
-- `Authorization` headers, `Bearer` and `token` values, and GitHub, GitLab, and Linear token shapes.
+- the values of `LINEAR_API_KEY`, `LINEAR_ACCESS_TOKEN`, `LINEAR_CLIENT_SECRET`, `TRELLO_API_KEY`, `TRELLO_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN`, `GITLAB_TOKEN`, and the other token variables `gh` and `glab` read (4 characters or more);
+- the value of every environment variable whose name contains `TOKEN`, `SECRET`, `API_KEY`, `PASSWORD`, `CREDENTIAL`, `PRIVATE_KEY`, or `AUTH` (8 characters or more; not a number, `true`, `false`, `yes`, or `no`);
+- every value in `.ttt/.env`, and every token a transport or the Linear OAuth flow read (4 characters or more);
+- each of these values URL-encoded, form-encoded, and JSON-escaped;
+- every value under a key such as `Authorization`, `Cookie`, `PRIVATE-TOKEN`, `token`, `apiKey`, `accessToken`, `clientSecret`, or `password`, at any depth;
+- `Authorization` and `PRIVATE-TOKEN` header values, `Bearer` values, `token` values of 12 characters or more, `access_token`, `private_token`, `token`, `key`, `api_key`, `client_secret`, `secret`, and `password` query parameters, URL passwords, and GitHub, GitLab, and Linear token shapes.
 
 Each becomes `[redacted]`.
 

@@ -9,7 +9,7 @@
  * `{"v":1,"command":...,"ok":...}` to stdout.
  */
 import { writeSync } from "node:fs";
-import { redactText, redactValue } from "./redact.js";
+import { redactText, serializeDocument } from "./redact.js";
 
 export const EXIT_CODES = {
 	ok: 0,
@@ -390,6 +390,6 @@ export function startCommand(
 		if (!envelope.ok) process.exitCode = EXIT_CODES[envelope.error.code];
 		const doc =
 			envelope.ok && state.legacy !== undefined ? state.legacy : envelope;
-		writeAllSync(1, `${JSON.stringify(redactValue(doc))}\n`);
+		writeAllSync(1, `${serializeDocument(doc)}\n`);
 	});
 }
