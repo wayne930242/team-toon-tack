@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { enterCommand } from "../scripts/lib/command-entry.js";
+import { enterCommand, isResolveInit } from "../scripts/lib/command-entry.js";
 import { loadDotEnv, resolveLinearApiKey } from "../scripts/lib/env.js";
 import { prepareLinearAuth } from "../scripts/lib/linear-auth.js";
 import { findAncestorWithTtt } from "../scripts/utils.js";
@@ -257,7 +257,7 @@ async function main() {
 	// OAuth client credentials: fetch (or reuse the cached) token up front so
 	// the synchronous client builders can use it. A failure is kept and
 	// reported only when a command actually reaches Linear.
-	if (!OFFLINE_COMMANDS.has(command)) {
+	if (!OFFLINE_COMMANDS.has(command) && !isResolveInit(command, commandArgs)) {
 		await prepareLinearAuth({ lenient: true });
 	}
 

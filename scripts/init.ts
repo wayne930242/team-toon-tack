@@ -6,6 +6,7 @@
 
 import { confirm } from "@inquirer/prompts";
 import { SOURCES } from "./lib/adapters/registry.js";
+import { isResolveInit } from "./lib/command-entry.js";
 import {
 	type InitPaths,
 	parseArgs,
@@ -24,6 +25,11 @@ async function init() {
 	}
 
 	const options = parseArgs(args);
+	if (isResolveInit("init", args)) {
+		const { resolveTrello } = await import("./lib/init/trello-selection.js");
+		console.log(JSON.stringify(await resolveTrello(options)));
+		return;
+	}
 	// `init` always targets cwd/.ttt, never a discovered ancestor - see
 	// getPaths' doc comment.
 	const paths = getPaths({ search: false });

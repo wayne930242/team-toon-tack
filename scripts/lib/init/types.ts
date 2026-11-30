@@ -30,6 +30,7 @@ export interface InitOptions {
 	key?: string;
 	createLabels?: boolean;
 	json?: boolean;
+	resolve?: boolean;
 	labelColor?: string;
 	labelDescription?: string;
 	/** Forges: the label that stands for In Progress */

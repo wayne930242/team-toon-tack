@@ -204,6 +204,10 @@ export function parseArgs(args: string[]): InitOptions {
 			case "--create-labels":
 				options.createLabels = true;
 				break;
+			case "--resolve":
+				options.resolve = true;
+				options.interactive = false;
+				break;
 			case "--json":
 				options.json = true;
 				options.interactive = false;
@@ -248,6 +252,11 @@ OPTIONS:
   -l, --labels <names>  Label filters, comma-separated (e.g., "Frontend,Backend")
                         (local: the board's labels)
   -f, --force           Overwrite existing config files
+
+TRELLO SOURCE:
+  Non-interactive init requires --team <board> and --user <member>.
+  --resolve --json      Read only: print the matched board and member, without
+                        creating a workspace. Requires --source trello.
 
 LOCAL SOURCE (a work board in .ttt/local, no Linear/Trello login):
   -u, --user <name>     Your name (default: your OS user name)

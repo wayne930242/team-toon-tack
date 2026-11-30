@@ -4,7 +4,16 @@
  */
 import { expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { makeGitHubWorkspace } from "./test-support/github-workspace.js";
 import { makeGitLabWorkspace } from "./test-support/gitlab-workspace.js";
@@ -43,13 +52,91 @@ test("ttt init --source trello writes config.toon and local.toon private", async
 	const run = await runCli(
 		ws,
 		"init.ts",
-		["--source", "trello", "-y"],
+		["--source", "trello", "--team", "dev", "--user", "ME", "-y"],
 		{ MOCK_TRELLO_MEMBER: "1" },
 		undefined,
 		ws.dir,
 	);
 	expect(run.exitCode, run.stdout + run.stderr).toBe(0);
 	expectPrivate(ws.dir);
+});
+
+for (const resolve of [false, true]) {
+	for (const [args, flag, input, available] of [
+		[["--team", "Typo", "--user", "me"], "--team", "Typo", "Dev"],
+		[["--team", "dev", "--user", "Typo"], "--user", "Typo", "me"],
+		[["--user", "me"], "--team", "", "Dev"],
+		[["--team", "dev"], "--user", "", "me"],
+	] as const)
+		test(`Trello selection ${resolve ? "resolve" : "init"}: ${flag} ${input || "missing"} refuses; choices shown`, async () => {
+			const ws = fresh(makeTrelloWorkspace({}));
+			const result = await runCli(
+				ws,
+				"../bin/cli.ts",
+				[
+					"init",
+					"--source",
+					"trello",
+					...args,
+					...(resolve ? ["--resolve", "--json"] : ["-y"]),
+				],
+				{ MOCK_TRELLO_MEMBER: "1" },
+				undefined,
+				ws.dir,
+			);
+			expect(result.exitCode, result.stdout).toBe(1);
+			for (const piece of [flag, input, available].filter(Boolean))
+				expect(result.stderr).toContain(piece);
+			for (const file of ["config.toon", "local.toon", ".gitignore"])
+				expect(existsSync(path.join(ws.dir, file))).toBe(false);
+		});
+}
+
+test("Trello selection resolve: exact identities, read-only, with or without a workspace", async () => {
+	const ws = makeTrelloWorkspace({});
+	const cwd = mkdtempSync(path.join(tmpdir(), "ttt-resolve-"));
+	try {
+		for (const dir of ["", ws.dir]) {
+			const before = readdirSync(ws.dir).sort();
+			const run = await runCli(
+				ws,
+				"../bin/cli.ts",
+				[
+					"init",
+					"--source",
+					"trello",
+					"--team",
+					"DEV",
+					"--user",
+					"Me",
+					"--resolve",
+					"--json",
+				],
+				{ TOON_DIR: dir, LINEAR_TOON_DIR: "", MOCK_TRELLO_MEMBER: "1" },
+				undefined,
+				cwd,
+			);
+			expect(run.exitCode, run.stderr).toBe(0);
+			expect(JSON.parse(run.stdout)).toEqual({
+				board: { id: "board-1", name: "Dev" },
+				member: { id: "me", username: "me", fullName: "Me" },
+			});
+			expect(run.requests.map((r) => (r as { path: string }).path)).toEqual([
+				"/1/members/me/boards",
+				"/1/boards/board-1/members",
+			]);
+			expect(readdirSync(cwd)).toEqual([]);
+			expect(readdirSync(ws.dir).sort()).toEqual(before);
+		}
+	} finally {
+		rmSync(cwd, { recursive: true, force: true });
+	}
+});
+
+test("Trello selection resolve: init help lists --resolve", async () => {
+	const ws = makeTrelloWorkspace({});
+	const run = await runCli(ws, "../bin/cli.ts", ["init", "--help"]);
+	expect(run.stdout).toContain("--resolve --json");
 });
 
 test("ttt init --source local writes config.toon and local.toon private", async () => {

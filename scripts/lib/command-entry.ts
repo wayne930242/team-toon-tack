@@ -16,6 +16,11 @@ import {
 	migrationInProgressMessage,
 } from "./migration-marker.js";
 
+/** This exact marker always routes init to resolution or an error, never to setup. */
+export function isResolveInit(command: string, args: readonly string[]) {
+	return command === "init" && args.includes("--resolve");
+}
+
 /**
  * True unless the command only reads: show, capabilities, skill, a status without
  * `--set`, a config show, an order list or show, help and version, and any
@@ -24,7 +29,12 @@ import {
  * itself with its marker.
  */
 export function takesLease(command: string, args: readonly string[]): boolean {
-	if (args.includes("--help") || args.includes("-h")) return false;
+	if (
+		args.includes("--help") ||
+		args.includes("-h") ||
+		isResolveInit(command, args)
+	)
+		return false;
 	switch (command) {
 		case "show":
 		case "capabilities":

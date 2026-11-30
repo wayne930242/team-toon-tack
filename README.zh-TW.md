@@ -240,6 +240,10 @@ ttt label edit "QA" --name "Review" --color 445566 --description "Awaiting revie
 
 ### 無人值守的設定與 forge 驗證
 
+Trello 的非互動設定必須同時指定 `--team` 和 `--user`；找不到名稱或名稱不唯一時，程式會列出選項並停止設定。
+若只想核對看板與成員，不建立或修改工作區，請設定 `TRELLO_API_KEY` 與 `TRELLO_TOKEN`，再執行 `ttt init --source trello --team 'Product Board' --user alice --resolve --json`。
+結果包含 `board`（`id`、`name`）和 `member`（`id`、`username`、`fullName`）；初始化時也可以用這兩個 ID 代替名稱。
+
 加上 `-y`，或標準輸入不是終端機時，`ttt init` 從不提問：還缺哪個旗標，就以錯誤結束並指出該旗標。
 在 GitHub 和 GitLab 上，若 `git remote get-url origin` 位於 `--host`，`--repo` 和 `--project` 預設取該遠端的路徑。
 

@@ -15,10 +15,11 @@ import type {
 import type { LinearLabel } from "../config-builder.js";
 import { writeDotEnv } from "../env.js";
 import { formatTodoStatus } from "../status-helpers.js";
-import { TrelloClient } from "../trello.js";
+import { type TrelloBoard, TrelloClient } from "../trello.js";
 import { updateGitignore, writeConfigFile } from "./file-ops.js";
 import { selectLabelFilter, selectStatusSource } from "./prompts.js";
 import { promptForTrelloCredentials } from "./trello-prompts.js";
+import { namedBoard, namedMember } from "./trello-selection.js";
 import type { InitOptions, InitPaths } from "./types.js";
 
 export async function initTrello(
@@ -56,15 +57,6 @@ export async function initTrello(
 			default: true,
 		});
 	}
-	if (saveToEnvFile) {
-		await fs.mkdir(paths.baseDir, { recursive: true });
-		await writeDotEnv(paths.envPath, {
-			TRELLO_API_KEY: credentials.apiKey,
-			TRELLO_TOKEN: credentials.token,
-		});
-		console.log(`  ✓ Wrote TRELLO_API_KEY / TRELLO_TOKEN to ${paths.envPath}`);
-	}
-
 	const client = new TrelloClient(credentials.apiKey, credentials.token);
 
 	console.log("\n📡 Fetching data from Trello...");
@@ -72,25 +64,28 @@ export async function initTrello(
 	// Fetch boards (equivalent to teams)
 	const boards = await client.getBoards();
 
-	if (boards.length === 0) {
+	if (
+		boards.length === 0 &&
+		options.interactive &&
+		options.team === undefined
+	) {
 		console.error("Error: No boards found in your Trello account.");
 		process.exit(1);
 	}
 
 	// Select board (dev team)
-	let selectedBoard = boards[0];
-	if (options.team) {
-		const found = boards.find(
-			(b) => b.name.toLowerCase() === options.team?.toLowerCase(),
-		);
-		if (found) selectedBoard = found;
-	} else if (options.interactive && boards.length > 1) {
+	let selectedBoard: TrelloBoard;
+	if (options.team !== undefined || !options.interactive) {
+		selectedBoard = namedBoard(boards, options.team);
+	} else if (boards.length > 1) {
 		console.log("\n📋 Board Selection:");
 		const boardId = await select({
 			message: "Select your board:",
 			choices: boards.map((b) => ({ name: b.name, value: b.id })),
 		});
-		selectedBoard = boards.find((b) => b.id === boardId) || boards[0];
+		selectedBoard = namedBoard(boards, boardId);
+	} else {
+		selectedBoard = boards[0];
 	}
 	console.log(`  Board: ${selectedBoard.name}`);
 
@@ -107,14 +102,9 @@ export async function initTrello(
 
 	// Select user(s) - multi-select or skip
 	let selectedMembers: typeof members = [];
-	if (options.user) {
-		const found = members.find(
-			(m) =>
-				m.username.toLowerCase() === options.user?.toLowerCase() ||
-				m.fullName.toLowerCase() === options.user?.toLowerCase(),
-		);
-		selectedMembers = found ? [found] : [members[0]];
-	} else if (options.interactive && members.length > 0) {
+	if (options.user !== undefined || !options.interactive) {
+		selectedMembers = [namedMember(members, options.user)];
+	} else if (members.length > 0) {
 		const memberIds = await checkbox({
 			message:
 				"Select team member(s) to track (space to select, enter to confirm, skip for all):",
@@ -128,8 +118,6 @@ export async function initTrello(
 		} else {
 			selectedMembers = members.filter((m) => memberIds.includes(m.id));
 		}
-	} else {
-		selectedMembers = [members[0]];
 	}
 
 	// Select status mappings (lists)
@@ -294,6 +282,13 @@ export async function initTrello(
 	console.log("\n📝 Writing configuration files...");
 	await fs.mkdir(paths.baseDir, { recursive: true });
 
+	if (saveToEnvFile) {
+		await writeDotEnv(paths.envPath, {
+			TRELLO_API_KEY: credentials.apiKey,
+			TRELLO_TOKEN: credentials.token,
+		});
+		console.log(`  ✓ Wrote TRELLO_API_KEY / TRELLO_TOKEN to ${paths.envPath}`);
+	}
 	await writeConfigFile(paths.configPath, encode(config));
 	console.log(`  ✓ ${paths.configPath}`);
 
