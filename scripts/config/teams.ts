@@ -1,5 +1,6 @@
-import { checkbox, select } from "@inquirer/prompts";
 import { getDefaultStatusTransitions } from "../lib/config-builder.js";
+import { fail, result } from "../lib/machine/index.js";
+import { checkbox, select } from "../lib/machine/prompt.js";
 import {
 	type Config,
 	getLinearClient,
@@ -25,8 +26,7 @@ export async function configureTeams(
 	const teams = teamsData.nodes;
 
 	if (teams.length === 0) {
-		console.error("No teams found.");
-		process.exit(1);
+		fail("not_found", "No teams found.");
 	}
 
 	// Build team key mapping
@@ -185,6 +185,12 @@ export async function configureTeams(
 	delete (localConfig as unknown as Record<string, unknown>).qa_pm_team;
 
 	await saveLocalConfig(localConfig);
+	result({
+		team: devTeamKey,
+		devTestingStatus: devTestingStatus ?? null,
+		completionMode,
+		qaPmTeams,
+	});
 
 	console.log("\n✅ Teams updated:");
 	console.log(`  Dev Team: ${devTeam?.name || devTeamKey}`);

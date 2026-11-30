@@ -1,10 +1,10 @@
 #!/usr/bin/env bun
+
 /**
  * ttt done - Complete one or more tasks
  * Entry point that delegates to source-specific completion handlers
  */
 
-import { input, select } from "@inquirer/prompts";
 import { createAdapter, sourceCapabilities } from "./lib/adapters/index.js";
 import { fieldsOf, type TicketWrite, writeTickets } from "./lib/cycle-cache.js";
 import { commentMissing, postCompletionComment } from "./lib/done/comment.js";
@@ -20,6 +20,16 @@ import {
 } from "./lib/done/status-check.js";
 import { type CommitInfo, getLatestCommit } from "./lib/git.js";
 import { applyLocalStatus } from "./lib/local-status.js";
+import {
+	canPrompt,
+	classify,
+	type ErrorCode,
+	exitAs,
+	fail,
+	reportError,
+	result,
+} from "./lib/machine/index.js";
+import { input, select } from "./lib/machine/prompt.js";
 import { describeHeld, holdingOrder } from "./lib/order/holding.js";
 import { sourceIssueToTask } from "./lib/remote-task.js";
 import { getStatusTransitions } from "./lib/status-helpers.js";
@@ -47,7 +57,7 @@ type DoneOutcome =
 			status: string;
 			task: Pick<Task, "id" | "sourceId" | "linearId">;
 	  }
-	| { id: string; kind: "failed"; reason: string };
+	| { id: string; kind: "failed"; reason: string; code: ErrorCode };
 
 interface DoneRun {
 	config: Config;
@@ -58,9 +68,39 @@ interface DoneRun {
 	promptMessage: string;
 }
 
-function failed(id: string, reason: string): DoneOutcome {
+function failed(
+	id: string,
+	reason: string,
+	code: ErrorCode = "refused",
+): DoneOutcome {
 	console.error(reason);
-	return { id, kind: "failed", reason };
+	return { id, kind: "failed", reason, code };
+}
+
+/** One outcome as `--json` reports it. */
+function outcomeData(outcome: DoneOutcome) {
+	switch (outcome.kind) {
+		case "done":
+			return {
+				id: outcome.id,
+				outcome: "done",
+				status: outcome.status ?? outcome.task.status,
+				localStatus: outcome.task.localStatus,
+			};
+		case "already-done":
+			return {
+				id: outcome.id,
+				outcome: "already-done",
+				status: outcome.status,
+			};
+		case "failed":
+			return {
+				id: outcome.id,
+				outcome: "failed",
+				code: outcome.code,
+				reason: outcome.reason,
+			};
+	}
 }
 
 /** Pick the ticket when no ID was given: the only in-progress one, or ask. */
@@ -71,6 +111,7 @@ async function pickInProgressTask(data: CycleData): Promise<string> {
 
 	if (inProgressTasks.length === 0) {
 		console.log("沒有進行中的任務");
+		result({ tickets: [], inProgress: 0 });
 		process.exit(0);
 	}
 
@@ -79,7 +120,7 @@ async function pickInProgressTask(data: CycleData): Promise<string> {
 		return inProgressTasks[0].id;
 	}
 
-	if (process.stdin.isTTY) {
+	if (canPrompt()) {
 		const selectedId = await select({
 			message: "選擇要完成的任務:",
 			choices: inProgressTasks.map((t) => ({
@@ -91,6 +132,7 @@ async function pickInProgressTask(data: CycleData): Promise<string> {
 
 		if (!selectedId) {
 			console.log("已取消");
+			result({ tickets: [], canceled: true });
 			process.exit(0);
 		}
 		return selectedId;
@@ -100,7 +142,20 @@ async function pickInProgressTask(data: CycleData): Promise<string> {
 	for (const t of inProgressTasks) {
 		console.log(`  - ${t.id}: ${t.title}`);
 	}
-	process.exit(1);
+	exitAs(
+		"needs_confirmation",
+		"Several tickets are in progress: name the one to complete.",
+		{
+			prompt: {
+				kind: "select",
+				message: "選擇要完成的任務:",
+				choices: inProgressTasks.map((t) => ({
+					value: t.id,
+					name: `${t.id}: ${t.title}`,
+				})),
+			},
+		},
+	);
 }
 
 /**
@@ -149,6 +204,7 @@ async function resolveTask(
 				outcome: failed(
 					issueId,
 					`Issue ${issueId} not found in ${sourceName}.`,
+					"not_found",
 				),
 			};
 		}
@@ -178,6 +234,7 @@ async function resolveTask(
 			outcome: failed(
 				issueId,
 				`Issue ${issueId} not found in local data.\nHint: Run 'ttt sync ${issueId}' or use '--from-remote' flag.`,
+				"not_found",
 			),
 		};
 	}
@@ -219,6 +276,7 @@ async function completeTask(task: Task, run: DoneRun): Promise<DoneOutcome> {
 				task.id,
 				completionResult.message ||
 					`Failed to update remote status for ${task.id}.`,
+				"refused",
 			);
 		}
 	} else if (statusSource === "local") {
@@ -253,6 +311,7 @@ async function completeTask(task: Task, run: DoneRun): Promise<DoneOutcome> {
 				return failed(
 					task.id,
 					`Remote status verification failed for ${task.id}: expected ${completionResult.status}, got ${syncedTask.status}. Another actor (e.g. a Git integration or automation) may have changed it; check the issue in Linear.`,
+					"conflict",
 				);
 			}
 		}
@@ -276,6 +335,7 @@ async function completeTask(task: Task, run: DoneRun): Promise<DoneOutcome> {
 			return failed(
 				task.id,
 				`Cannot record the completion of ${task.id}: there is no cycle.toon, and status_source is local, so the source was not changed. Run 'ttt sync' first, then 'ttt done ${task.id}'.`,
+				"not_found",
 			);
 		}
 	}
@@ -307,6 +367,7 @@ async function ensureCompletionComment(
 		return failed(
 			outcome.id,
 			commentMissing(outcome.task, outcome.status, comment.reason).message,
+			"refused",
 		);
 	}
 	if (comment.posted) {
@@ -370,14 +431,10 @@ async function doneJob() {
 	let issueIds = resolveTicketInputs(config, argIssueIds);
 	if (fromRemote) {
 		if (issueIds.length === 0) {
-			console.error("--from-remote requires an issue ID.");
-			process.exit(1);
+			fail("usage", "--from-remote requires an issue ID.");
 		}
 	} else {
-		if (!data) {
-			console.error("No cycle data found. Run 'ttt sync' first.");
-			process.exit(1);
-		}
+		if (!data) fail("not_found", "No cycle data found. Run 'ttt sync' first.");
 		if (issueIds.length === 0) {
 			issueIds = [await pickInProgressTask(data)];
 		}
@@ -386,10 +443,11 @@ async function doneJob() {
 	// Get the commit to record: HEAD by default, or the one named with --commit
 	const commit = getLatestCommit({ ref: commitRef, cwd: repo });
 	if ((commitRef || repo) && !commit) {
-		console.error(
+		fail(
+			"not_found",
 			`Cannot read commit ${commitRef ?? "HEAD"} from ${repo ?? "the current directory"}. Nothing was changed.`,
+			{ commit: commitRef ?? "HEAD" },
 		);
-		process.exit(1);
 	}
 
 	// Resolve every ticket before asking for a message or changing anything.
@@ -409,10 +467,12 @@ async function doneJob() {
 	// A wrong ID in the batch stops it before any ticket moves
 	const unresolved = outcomes.filter((o) => o?.kind === "failed");
 	if (unresolved.length > 0) {
-		console.error(
+		const first = unresolved[0];
+		fail(
+			first.kind === "failed" ? first.code : "refused",
 			`Cannot complete ${unresolved.map((o) => o.id).join(", ")}. Nothing was changed.`,
+			{ tickets: unresolved.map(outcomeData) },
 		);
-		process.exit(1);
 	}
 
 	// A ticket a local work order holds is its writer's to close (D1)
@@ -420,25 +480,28 @@ async function doneJob() {
 		...pending.map((p) => p.task.id),
 		...outcomes.filter((o) => o?.kind === "already-done").map((o) => o.id),
 	];
-	let held = false;
+	const held: { id: string; order: string }[] = [];
 	for (const id of resolvedIds) {
 		const order = await holdingOrder(id);
 		if (!order) continue;
-		held = true;
+		held.push({ id, order: order.id });
 		console.error(
 			force
 				? `⚠️ ${describeHeld(order, id)} Completing it anyway (--force).`
 				: `Error: ${describeHeld(order, id)}`,
 		);
 	}
-	if (held && !force) {
-		console.error("Pass --force to complete it anyway. Nothing was changed.");
-		process.exit(1);
+	if (held.length > 0 && !force) {
+		fail(
+			"refused",
+			"Pass --force to complete it anyway. Nothing was changed.",
+			{ held },
+		);
 	}
 
 	// Get AI summary message, shared by every ticket in the run
 	let promptMessage = argMessage || "";
-	if (pending.length > 0 && !promptMessage && process.stdin.isTTY) {
+	if (pending.length > 0 && !promptMessage && canPrompt()) {
 		promptMessage = await input({
 			message: "🔧 修復說明 (如何解決此問題):",
 		});
@@ -464,6 +527,7 @@ async function doneJob() {
 			outcomes[index] = failed(
 				task.id,
 				error instanceof Error ? error.message : String(error),
+				classify(error).code,
 			);
 		}
 	}
@@ -487,12 +551,26 @@ async function doneJob() {
 		);
 	}
 
-	if (outcomes.some((o) => o.kind === "failed")) {
-		process.exit(1);
+	result({
+		tickets: outcomes.map(outcomeData),
+		commit: commit
+			? {
+					hash: commit.fullHash,
+					shortHash: commit.shortHash,
+					message: commit.message,
+					url: commit.commitUrl,
+				}
+			: null,
+		message: promptMessage || null,
+	});
+	const failures = outcomes.filter((o) => o.kind === "failed");
+	if (failures.length > 0) {
+		const [first] = failures;
+		exitAs(
+			first.kind === "failed" ? first.code : "refused",
+			`Failed: ${failures.map((o) => o.id).join(", ")}`,
+		);
 	}
 }
 
-doneJob().catch((error) => {
-	console.error(error instanceof Error ? error.message : error);
-	process.exitCode = 1;
-});
+doneJob().catch(reportError);

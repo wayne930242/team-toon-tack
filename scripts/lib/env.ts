@@ -6,6 +6,7 @@
 
 import fs from "node:fs/promises";
 import { writeFileAtomic } from "./atomic-file.js";
+import { registerSecret } from "./machine/redact.js";
 
 const ENV_LINE = /^([A-Z_][A-Z0-9_]*)\s*=\s*(.*)$/i;
 
@@ -47,6 +48,8 @@ export async function loadDotEnv(envPath: string): Promise<void> {
 	}
 	const parsed = parseEnv(content);
 	for (const [key, value] of Object.entries(parsed)) {
+		// Everything .ttt/.env holds is a credential: never in a --json document
+		registerSecret(value);
 		if (process.env[key] === undefined) {
 			process.env[key] = value;
 		}

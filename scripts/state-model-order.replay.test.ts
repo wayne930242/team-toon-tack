@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { decode } from "@toon-format/toon";
+import { EXIT_CODES } from "./lib/machine/index.js";
 import type { WorkOrder } from "./lib/order/types.js";
 import {
 	type LinearWorkspace,
@@ -242,7 +243,7 @@ test("OrderClose local mode: a ticket the source sent back after its review was 
 	writeFileSync(ws.statePath, JSON.stringify(remote));
 
 	const c = await order(ws, ["close", ORDER, "--merged", "bbbbbbb"]);
-	assert.equal(c.exitCode, 1, c.stdout);
+	assert.equal(c.exitCode, EXIT_CODES.refused, c.stdout);
 	assert.match(c.stdout + c.stderr, /MP-1.*In Progress at the source/);
 	assert.deepEqual(
 		[readRemote(ws)["MP-1"].status, readRemote(ws)["MP-2"].status],
@@ -265,7 +266,7 @@ test("OrderClose local mode: a send-back stays refused after a plain sync pulled
 	assert.equal(readLocalStatuses(ws)["MP-1"], "in-progress");
 
 	const c = await order(ws, ["close", ORDER, "--merged", "bbbbbbb"]);
-	assert.equal(c.exitCode, 1, c.stdout);
+	assert.equal(c.exitCode, EXIT_CODES.refused, c.stdout);
 	assert.match(c.stdout + c.stderr, /MP-1.*In Progress at the source/);
 	assert.deepEqual(
 		[readRemote(ws)["MP-1"].status, readRemote(ws)["MP-2"].status],
@@ -311,7 +312,7 @@ test(
 		assert.equal((await runCli(ws, "sync.ts", [])).exitCode, 0);
 
 		const c = await order(ws, ["close", ORDER, "--merged", "bbbbbbb"]);
-		assert.equal(c.exitCode, 1, c.stdout);
+		assert.equal(c.exitCode, EXIT_CODES.refused, c.stdout);
 		assert.match(c.stdout + c.stderr, /MP-1.*Todo at the source/);
 		assert.deepEqual(
 			[readRemote(ws)["MP-1"].status, readRemote(ws)["MP-2"].status],
@@ -421,7 +422,7 @@ test("OrderClaim: a claim --order the source refuses is withdrawn from the order
 	const c = await runCli(ws, "claim.ts", ["MP-4", "--order", ORDER], {
 		MOCK_LINEAR_FAIL_UPDATE: "MP-4",
 	});
-	assert.equal(c.exitCode, 1);
+	assert.equal(c.exitCode, EXIT_CODES.refused);
 	assert.match(c.stderr, /withdrew MP-4/);
 	assert.equal(readRemote(ws)["MP-4"].status, "Todo");
 	assert.deepEqual(

@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
-import { input, select } from "@inquirer/prompts";
 import { writeTickets } from "./lib/cycle-cache.js";
+import { canPrompt, fail, reportError, result } from "./lib/machine/index.js";
+import { input, select } from "./lib/machine/prompt.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
 	findTaskByIssueId,
@@ -111,7 +112,7 @@ async function resolveTask(
 		return undefined;
 	}
 
-	if (!process.stdin.isTTY) {
+	if (!canPrompt()) {
 		return undefined;
 	}
 
@@ -134,7 +135,7 @@ async function resolveHours(hours?: number): Promise<number | undefined> {
 		return hours;
 	}
 
-	if (!process.stdin.isTTY) {
+	if (!canPrompt()) {
 		return undefined;
 	}
 
@@ -177,25 +178,37 @@ Examples:
 			: resolveTicketInput(await loadConfig(), parsed.issueId);
 	const data = await loadCycleData();
 
-	if (!data) {
-		console.error("No cycle data found. Run ttt sync first.");
-		process.exit(1);
-	}
+	if (!data) fail("not_found", "No cycle data found. Run ttt sync first.");
 
 	const task = await resolveTask(data.tasks, issueId);
 	if (!task) {
-		console.error(
-			issueId
-				? `Issue ${issueId} not found in local data.`
-				: "No in-progress task found. Specify issue ID explicitly.",
+		const inProgress = data.tasks.filter(
+			(t) => t.localStatus === "in-progress",
 		);
-		process.exit(1);
+		const message = issueId
+			? `Issue ${issueId} not found in local data.`
+			: "No in-progress task found. Specify issue ID explicitly.";
+		// Several in progress: a terminal would have asked which one
+		if (!issueId && inProgress.length > 1) {
+			fail("needs_confirmation", message, {
+				prompt: {
+					kind: "select",
+					message: "選擇要寫入估時的任務:",
+					choices: inProgress.map((t) => ({
+						value: t.id,
+						name: `${t.id}: ${t.title}`,
+					})),
+				},
+			});
+		}
+		fail("not_found", message, issueId ? { id: issueId } : undefined);
 	}
 
 	if (clear) {
 		delete task.estimate;
 		await writeEstimate(task);
 		console.log(`Local: ${task.id} estimate cleared`);
+		result({ id: task.id, estimate: null, cleared: true });
 		process.exit(0);
 	}
 
@@ -205,8 +218,19 @@ Examples:
 		Number.isNaN(resolvedHours) ||
 		resolvedHours <= 0
 	) {
-		console.error("Estimated hours must be a positive number.");
-		process.exit(1);
+		// No hours given and no terminal to ask for them
+		fail(
+			hours === undefined && !canPrompt() ? "needs_confirmation" : "usage",
+			"Estimated hours must be a positive number.",
+			hours === undefined && !canPrompt()
+				? {
+						prompt: {
+							kind: "input",
+							message: "預估工時（小時，可含小數）:",
+						},
+					}
+				: undefined,
+		);
 	}
 
 	task.estimate = {
@@ -218,9 +242,7 @@ Examples:
 	await writeEstimate(task);
 	const suffix = task.estimate.note ? ` (${task.estimate.note})` : "";
 	console.log(`Local: ${task.id} estimate → ${task.estimate.hours}h${suffix}`);
+	result({ id: task.id, estimate: task.estimate, cleared: false });
 }
 
-estimate().catch((error) => {
-	console.error(error instanceof Error ? error.message : error);
-	process.exitCode = 1;
-});
+estimate().catch(reportError);

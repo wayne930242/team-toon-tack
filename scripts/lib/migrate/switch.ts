@@ -200,6 +200,7 @@ export async function applySwitch(
 	if (left.length > 0) {
 		throw new MigrateError(
 			`cycle.toon still holds ${left.map((t) => t.id).join(", ")} under the board's ids after the switch moved them; rerun to finish it.`,
+			"conflict",
 		);
 	}
 
@@ -219,6 +220,7 @@ export async function applySwitch(
 	if (waiting.length > 0) {
 		throw new MigrateError(
 			`Work orders ${waiting.join(", ")} still name the board's ids after the switch renamed them; rerun to finish it.`,
+			"conflict",
 		);
 	}
 
@@ -265,6 +267,7 @@ async function writePlanned(file: string, value: unknown): Promise<void> {
 	if ((await readFile(file, "utf8")) !== content) {
 		throw new MigrateError(
 			`${file} does not hold what the switch wrote; rerun to finish it.`,
+			"conflict",
 		);
 	}
 }

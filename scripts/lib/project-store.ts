@@ -4,6 +4,7 @@ import path from "node:path";
 import { decode, encode } from "@toon-format/toon";
 import type { Config, LocalConfig } from "../utils.js";
 import { writeFileAtomic } from "./atomic-file.js";
+import { TttError } from "./machine/index.js";
 import { getPaths } from "./paths.js";
 import {
 	checkPin,
@@ -103,12 +104,19 @@ export async function saveConfigParts(config: Config) {
 		return;
 	}
 	const stored = storedLocal(paths.localPath);
-	if (!stored) throw new Error("Missing personal configuration; run ttt init.");
+	if (!stored)
+		throw new TttError(
+			"not_found",
+			"Missing personal configuration; run ttt init.",
+		);
 	const local = projectLocal(p, stored);
 	const next = projectSettings(config, local);
 	verifyPublishable(next, config, local);
 	if (targetPin(next) !== targetPin(p))
-		throw new Error("Project target changed; use ttt init to confirm it.");
+		throw new TttError(
+			"refused",
+			"Project target changed; use ttt init to confirm it.",
+		);
 	await write(paths.configPath, privateConfig(config, next));
 	if (encode(p) !== encode(next)) await write(paths.projectPath, next);
 }
@@ -128,7 +136,8 @@ export async function saveLocalParts(local: LocalConfig) {
 	const next = projectSettings(config, local);
 	verifyPublishable(next, config, local);
 	if (targetPin(next) !== targetPin(p))
-		throw new Error(
+		throw new TttError(
+			"refused",
 			"Project target changed; update project.toon and confirm it with ttt init.",
 		);
 	await write(paths.projectPath, next);

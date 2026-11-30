@@ -21,6 +21,7 @@ import type { ForgeProvider } from "../adapters/forge/token-transport.js";
 import type { ForgeTransport } from "../adapters/forge/transport.js";
 import type { SourceLabel, SourceUser } from "../adapters/types.js";
 import { bearerValue } from "../credential-names.js";
+import { exitAs } from "../machine/index.js";
 import type { InitOptions, InitPaths } from "./types.js";
 
 /** A config key for a login, label, or repo name. */
@@ -124,7 +125,7 @@ export function initTransport(
 	if (options.auth !== "token") {
 		if (options.tokenEnv) {
 			console.error("Error: --token-env needs --auth token.");
-			process.exit(1);
+			exitAs("usage");
 		}
 		const auth: ForgeAuth = { mode: "cli" };
 		return {
@@ -140,7 +141,7 @@ export function initTransport(
 		console.error(
 			`Error: ${named} is empty: --auth token reads the token from that variable (the environment or .ttt/.env); ttt takes no token flag.`,
 		);
-		process.exit(1);
+		exitAs("auth");
 	}
 	const auth: ForgeAuth = { mode: "token", tokenEnv };
 	return {

@@ -102,7 +102,10 @@ export async function createIssues(run: MigrationRun): Promise<void> {
 				client.updateIssue(entry.id, fieldsOf(issue)),
 			);
 			if (!payload.success) {
-				throw new MigrateError(`Updating ${entry.identifier} failed.`);
+				throw new MigrateError(
+					`Updating ${entry.identifier} failed.`,
+					"network",
+				);
 			}
 			entry.updated_at = issue.updated_at;
 			await save();
@@ -134,6 +137,7 @@ export async function linkParentsAndComments(run: MigrationRun): Promise<void> {
 			if (!payload.success) {
 				throw new MigrateError(
 					`Setting the parent of ${issue.identifier} failed.`,
+					"network",
 				);
 			}
 			if (wanted) entry.parent = wanted;

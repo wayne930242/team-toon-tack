@@ -4,6 +4,7 @@
  */
 import type { LinearClient } from "@linear/sdk";
 import { createLinearClient } from "./lib/linear-auth.js";
+import { reportError, result, TttError } from "./lib/machine/index.js";
 import {
 	MigrateBusyError,
 	MigrateError,
@@ -65,7 +66,7 @@ function parseArgs(args: string[]): MigrateArgs {
 		} else if (arg === "--to" || arg === "--team") {
 			const value = args[++i];
 			if (!value || value.startsWith("-")) {
-				throw new MigrateError(`${arg} requires a value.`);
+				throw new TttError("usage", `${arg} requires a value.`);
 			}
 			if (arg === "--to") parsed.to = value;
 			else parsed.team = value;
@@ -74,7 +75,7 @@ function parseArgs(args: string[]): MigrateArgs {
 		} else if (arg.startsWith("--team=")) {
 			parsed.team = arg.slice("--team=".length);
 		} else {
-			throw new MigrateError(`Unknown argument: ${arg}`);
+			throw new TttError("usage", `Unknown argument: ${arg}`);
 		}
 	}
 	return parsed;
@@ -88,7 +89,8 @@ async function migrate(): Promise<void> {
 	}
 	const parsed = parseArgs(args);
 	if (parsed.to !== "linear") {
-		throw new MigrateError(
+		throw new TttError(
+			"usage",
 			parsed.to
 				? `Cannot migrate to "${parsed.to}": only --to linear is supported.`
 				: "Name the target: ttt migrate --to linear",
@@ -96,11 +98,15 @@ async function migrate(): Promise<void> {
 	}
 
 	const paths = getPaths();
+	const steps: string[] = [];
 	try {
 		await migrateToLinear({
 			team: parsed.team,
 			dryRun: parsed.dryRun,
-			log: (line) => console.log(line),
+			log: (line) => {
+				steps.push(line);
+				console.log(line);
+			},
 			configPath: paths.configPath,
 			localPath: paths.localPath,
 			cyclePath: paths.cyclePath,
@@ -112,7 +118,7 @@ async function migrate(): Promise<void> {
 				try {
 					client = createLinearClient();
 				} catch (error) {
-					throw new MigrateError((error as Error).message);
+					throw new MigrateError((error as Error).message, "auth");
 				}
 				return { client, config, localConfig };
 			},
@@ -134,9 +140,14 @@ async function migrate(): Promise<void> {
 		);
 		console.log("Next: ttt sync");
 	}
+	result({
+		to: parsed.to,
+		team: parsed.team ?? null,
+		dryRun: parsed.dryRun,
+		migrated: !parsed.dryRun,
+		mapping: parsed.dryRun ? null : mappingPath(),
+		steps,
+	});
 }
 
-migrate().catch((error) => {
-	console.error(`Error: ${error instanceof Error ? error.message : error}`);
-	process.exitCode = 1;
-});
+migrate().catch((error) => reportError(error, "Error: "));

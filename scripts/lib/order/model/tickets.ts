@@ -105,11 +105,13 @@ export function parseTestRun(
 	if (!rest || !result) {
 		throw new OrderError(
 			`--tests expects "<command> [@ <sha>] [= <result>]", got "${text}".`,
+			"usage",
 		);
 	}
 	if (!sha) {
 		throw new OrderError(
 			`--tests "${text}" names no commit: add " @ <sha>" or record the ticket's --head first.`,
+			"usage",
 		);
 	}
 	assertSha(sha, "--tests @");
@@ -188,6 +190,7 @@ export function setTicket(
 	if (changed.length === 0) {
 		throw new OrderError(
 			"Nothing to record: pass at least one of --branch, --mr, --head, --review, --tests.",
+			"usage",
 		);
 	}
 	const stale = fields.head !== undefined ? reviewStaleness(ticket) : undefined;
@@ -243,7 +246,10 @@ export function setTrain(
 ): void {
 	assertWritable(order);
 	if (fields.branch === undefined && fields.mr === undefined) {
-		throw new OrderError("Nothing to record: pass --branch and/or --mr.");
+		throw new OrderError(
+			"Nothing to record: pass --branch and/or --mr.",
+			"usage",
+		);
 	}
 	if (fields.branch !== undefined) order.train.branch = fields.branch;
 	if (fields.mr !== undefined) order.train.mr = fields.mr;
@@ -327,7 +333,7 @@ export function dropTicket(
 		);
 	}
 	if (!reason.trim()) {
-		throw new OrderError("drop needs --reason <text>.");
+		throw new OrderError("drop needs --reason <text>.", "usage");
 	}
 	ticket.state = "dropped";
 	ticket.reason = reason;
@@ -337,7 +343,10 @@ export function dropTicket(
 export function requireHeld(order: WorkOrder, ticketId: string): OrderTicket {
 	const ticket = findTicket(order, ticketId);
 	if (!ticket) {
-		throw new OrderError(`${ticketId} is not in order ${order.id}.`);
+		throw new OrderError(
+			`${ticketId} is not in order ${order.id}.`,
+			"not_found",
+		);
 	}
 	return ticket;
 }
@@ -373,7 +382,7 @@ export function returnTickets(
 ): string[] {
 	assertReturnable(order, ticketIds);
 	if (!reason.trim()) {
-		throw new OrderError("return needs --reason <text>.");
+		throw new OrderError("return needs --reason <text>.", "usage");
 	}
 	const returned: string[] = [];
 	for (const id of ticketIds) {
@@ -427,7 +436,7 @@ export function reworkTicket(
 ): boolean {
 	const ticket = assertReworkable(order, ticketId);
 	if (!reason.trim()) {
-		throw new OrderError("rework needs --reason <text>.");
+		throw new OrderError("rework needs --reason <text>.", "usage");
 	}
 	if (ticket.state === "in-progress") return false;
 	ticket.state = "in-progress";

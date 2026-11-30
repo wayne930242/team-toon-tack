@@ -32,6 +32,16 @@ export function ticketToon(
 	localStatus?: string,
 	authorOf?: (c: SourceComment) => string | undefined,
 ): string {
+	return encode(ticketDocument(issue, statuses, localStatus, authorOf));
+}
+
+/** The document `ticketToon` encodes. */
+export function ticketDocument(
+	issue: SourceIssue,
+	statuses: SourceStatus[],
+	localStatus?: string,
+	authorOf?: (c: SourceComment) => string | undefined,
+) {
 	const ticket = {
 		id: issue.id,
 		title: issue.title,
@@ -52,5 +62,5 @@ export function ticketToon(
 		body: c.body,
 	}));
 	const handoffs = trustedHandoffs(issue.comments, authorOf);
-	return encode({ ticket, comments, handoffs });
+	return { ticket, comments, handoffs };
 }

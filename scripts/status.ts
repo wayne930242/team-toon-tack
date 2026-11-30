@@ -8,6 +8,8 @@ import {
 	applySteps,
 	stepLocalStatus,
 } from "./lib/local-status.js";
+import { ticketData } from "./lib/machine/data.js";
+import { fail, reportError, result } from "./lib/machine/index.js";
 import { assigneeFields } from "./lib/remote-task.js";
 import { resolveSourceTarget, writeSourceStatus } from "./lib/source-status.js";
 import { refuseWithout } from "./lib/source-writes.js";
@@ -134,10 +136,7 @@ Examples:
 	const localConfig = await loadLocalConfig();
 	const data = await loadCycleData();
 
-	if (!data) {
-		console.error("No cycle data found. Run ttt sync first.");
-		process.exit(1);
-	}
+	if (!data) fail("not_found", "No cycle data found. Run ttt sync first.");
 
 	// Find task
 	let task: Task | undefined;
@@ -159,6 +158,7 @@ Examples:
 					`  ${getStatusIcon(t.localStatus)} ${t.id}: ${t.title} [${t.localStatus}]${estimate}`,
 				);
 			}
+			result({ ticket: null, tickets: data.tasks.map(ticketData) });
 			process.exit(0);
 		}
 		task = inProgressTasks[0];
@@ -172,13 +172,13 @@ Examples:
 			);
 			task = await fetchTaskFromRemote(issueId, config);
 			if (!task) {
-				console.error(`Issue ${issueId} not found.`);
-				process.exit(1);
+				fail("not_found", `Issue ${issueId} not found.`, { id: issueId });
 			}
 			issueId = task.id;
 		}
 	}
 
+	const setFrom = { localStatus: task.localStatus, status: task.status };
 	// If setting status
 	if (setStatus) {
 		let newLocalStatus: Task["localStatus"] | undefined;
@@ -213,8 +213,23 @@ Examples:
 				newLinearStatus = transitions.testing;
 			}
 		} else {
-			console.error(`Unknown status: ${setStatus}`);
-			process.exit(1);
+			fail("usage", `Unknown status: ${setStatus}`, {
+				allowed: [
+					"+1",
+					"-1",
+					"+2",
+					"-2",
+					"pending",
+					"in-progress",
+					"in-review",
+					"completed",
+					"blocked",
+					"todo",
+					"in_progress",
+					"done",
+					"testing",
+				],
+			});
 		}
 
 		// Track if we need to save, and whether the source took a status
@@ -255,10 +270,11 @@ Examples:
 					? await writeSourceStatus(target.value, sourceId)
 					: target;
 				if (!moved.ok) {
-					console.error(
+					fail(
+						"refused",
 						`❌ ${sourceName}: ${task.id} not moved to ${targetStateName} (${moved.reason}). Nothing changed.`,
+						{ id: task.id, status: targetStateName },
 					);
-					process.exit(1);
 				}
 				task.status = targetStateName;
 				wroteStatus = true;
@@ -307,9 +323,24 @@ Examples:
 
 	// Display task info using shared function
 	displayTaskWithStatus(task);
+	result({
+		ticket: ticketData(task),
+		...(setStatus
+			? {
+					set: setStatus,
+					changed: {
+						localStatus:
+							task.localStatus !== setFrom.localStatus
+								? { from: setFrom.localStatus, to: task.localStatus }
+								: null,
+						status:
+							task.status !== setFrom.status
+								? { from: setFrom.status, to: task.status }
+								: null,
+					},
+				}
+			: {}),
+	});
 }
 
-status().catch((error) => {
-	console.error(error instanceof Error ? error.message : error);
-	process.exitCode = 1;
-});
+status().catch(reportError);

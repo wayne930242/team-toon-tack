@@ -3,6 +3,7 @@
  * train, seal.
  */
 
+import { markFailed, result } from "../lib/machine/index.js";
 import {
 	assertReviewable,
 	assertSegment,
@@ -56,7 +57,10 @@ export async function cmdOpen(args: string[]): Promise<void> {
 	if (id) {
 		const parts = parseOrderId(id);
 		if (project && project !== parts.project) {
-			throw new OrderError(`--project ${project} does not match order ${id}.`);
+			throw new OrderError(
+				`--project ${project} does not match order ${id}.`,
+				"usage",
+			);
 		}
 		({ project, code } = parts);
 	}
@@ -69,6 +73,7 @@ export async function cmdOpen(args: string[]): Promise<void> {
 		stampFor(await loadLocalConfig()),
 	);
 	console.log(`Opened order ${order.id} (owner ${order.owner})`);
+	result({ order });
 }
 
 export async function cmdList(args: string[]): Promise<void> {
@@ -79,6 +84,17 @@ export async function cmdList(args: string[]): Promise<void> {
 	const orders = (await listOrders(project)).filter(
 		(o) => all || o.stage !== "closed",
 	);
+	result({
+		all,
+		orders: orders.map((o) => ({
+			id: o.id,
+			stage: o.stage,
+			rev: o.rev,
+			owner: o.owner,
+			handedOff: Boolean(o.handed_off),
+			tickets: o.tickets.map((t) => ({ id: t.id, state: t.state })),
+		})),
+	});
 	if (orders.length === 0) {
 		console.log(
 			all ? "No orders." : "No open orders ('--all' lists closed ones).",
@@ -95,6 +111,7 @@ export async function cmdList(args: string[]): Promise<void> {
 export async function cmdShow(args: string[]): Promise<void> {
 	const parsed = parseFlags(args, { "--toon": "switch" });
 	const order = await loadOrder(requireId(parsed, "show <id> [--toon]"));
+	result({ order });
 	if (parsed.switches.has("--toon")) {
 		// The stored text without the fence
 		console.log(renderOrderBlock(order).split("\n").slice(1, -1).join("\n"));
@@ -115,7 +132,7 @@ export async function cmdSet(args: string[]): Promise<void> {
 	const id = requireId(parsed, usage);
 	const ticketArg = parsed.positional[1];
 	if (!ticketArg || parsed.positional.length > 2) {
-		throw new OrderError(`Usage: ttt order ${usage}`);
+		throw new OrderError(`Usage: ttt order ${usage}`, "usage");
 	}
 	const [ticketId] = await ticketArgs([ticketArg]);
 	const stamp = stampFor(await loadLocalConfig());
@@ -134,6 +151,7 @@ export async function cmdSet(args: string[]): Promise<void> {
 		);
 	});
 	const ticket = order.tickets.find((t) => t.id === ticketId);
+	result({ order, ticket: ticket ?? null });
 	console.log(`Order ${id}:`);
 	if (ticket) for (const line of describeTicket(ticket)) console.log(line);
 	printReopened(order);
@@ -144,7 +162,7 @@ export async function cmdReview(args: string[]): Promise<void> {
 	const id = requireId(parsed, "review <id> <ticket>... [--status <name>]");
 	const ticketIds = await ticketArgs(parsed.positional.slice(1));
 	if (ticketIds.length === 0) {
-		throw new OrderError("Usage: ttt order review <id> <ticket>...");
+		throw new OrderError("Usage: ttt order review <id> <ticket>...", "usage");
 	}
 	const config = await loadConfig();
 	const localConfig = await loadLocalConfig();
@@ -196,12 +214,22 @@ export async function cmdReview(args: string[]): Promise<void> {
 	}
 
 	const moved = results.filter((r) => r.ok).map((r) => r.id);
+	let order = current;
 	if (moved.length > 0) {
-		await updateOrder(id, (o) => markInReview(o, moved, stamp));
+		order = await updateOrder(id, (o) => markInReview(o, moved, stamp));
 		await recordLocalStatuses(updates, "in-review", config, localConfig);
 		console.log(`Order ${id}: ${moved.join(", ")} → in-review`);
 	}
-	if (moved.length < ticketIds.length) process.exitCode = 1;
+	result({ order, moved, results });
+	if (moved.length < ticketIds.length) {
+		markFailed(
+			"refused",
+			`Not moved to review: ${results
+				.filter((r) => !r.ok)
+				.map((r) => r.id)
+				.join(", ")}`,
+		);
+	}
 }
 
 export async function cmdTrain(args: string[]): Promise<void> {
@@ -218,6 +246,7 @@ export async function cmdTrain(args: string[]): Promise<void> {
 	console.log(
 		`Order ${id}: train branch ${order.train.branch ?? "-"}, MR ${order.train.mr ?? "-"}`,
 	);
+	result({ order });
 }
 
 export async function cmdSeal(args: string[]): Promise<void> {
@@ -227,16 +256,19 @@ export async function cmdSeal(args: string[]): Promise<void> {
 	});
 	const id = requireId(parsed, "seal <id> --gated-head <sha> [--force]");
 	const gatedHead = parsed.values["--gated-head"];
-	if (!gatedHead) throw new OrderError("seal needs --gated-head <sha>.");
+	if (!gatedHead)
+		throw new OrderError("seal needs --gated-head <sha>.", "usage");
 	const stamp = stampFor(await loadLocalConfig());
 	const force = parsed.switches.has("--force");
 	const order = await updateOrder(id, (o) =>
 		sealOrder(o, gatedHead, stamp, force),
 	);
+	const forced: string[] = [];
 	for (const ticket of order.tickets) {
 		if (ticket.state !== "in-review") continue;
 		const stale = reviewStaleness(ticket);
 		if (stale || !ticket.review) {
+			forced.push(ticket.id);
 			console.error(
 				`⚠️ ${ticket.id}: sealed with --force over ${stale ? `a stale review (${describeStaleness(stale)})` : "no review"}.`,
 			);
@@ -245,4 +277,5 @@ export async function cmdSeal(args: string[]): Promise<void> {
 	console.log(
 		`Order ${id} sealed at ${gatedHead}: ${countByState(order)}. Next: ttt order export ${id} --handoff`,
 	);
+	result({ order, forced });
 }

@@ -1,7 +1,6 @@
 #!/usr/bin/env bun
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { input, select } from "@inquirer/prompts";
 import {
 	createAdapter,
 	sourceCapabilities,
@@ -13,6 +12,9 @@ import type {
 	TaskSourceAdapter,
 } from "./lib/adapters/types.js";
 import { recordSourceRead } from "./lib/cycle-cache.js";
+import { ticketData } from "./lib/machine/data.js";
+import { exitAs, fail, reportError, result } from "./lib/machine/index.js";
+import { input, select } from "./lib/machine/prompt.js";
 import { refuseWithout } from "./lib/source-writes.js";
 import {
 	type Config,
@@ -60,8 +62,7 @@ function parseArgs(args: string[]): CreateArgs {
 			case "--priority": {
 				const p = Number.parseInt(args[++i], 10);
 				if (Number.isNaN(p) || p < 0 || p > 4) {
-					console.error("Priority must be 0-4.");
-					process.exit(1);
+					fail("usage", "Priority must be 0-4.");
 				}
 				result.priority = p;
 				break;
@@ -81,10 +82,10 @@ function parseArgs(args: string[]): CreateArgs {
 				const value = args[++i];
 				const n = Number(value);
 				if (!value || !Number.isInteger(n) || n < 0) {
-					console.error(
+					fail(
+						"usage",
 						"Estimate must be a whole number of points (0 or more).",
 					);
-					process.exit(1);
 				}
 				result.estimate = n;
 				break;
@@ -107,7 +108,10 @@ function resolveAssigneeId(
 	if (!user) {
 		console.error(`User "${assigneeKey}" not found in config.`);
 		console.error(`Available: ${Object.keys(config.users).join(", ")}`);
-		process.exit(1);
+		exitAs("not_found", `User "${assigneeKey}" not found in config.`, {
+			user: assigneeKey,
+			available: Object.keys(config.users),
+		});
 	}
 	return user.id;
 }
@@ -147,12 +151,13 @@ async function resolveStatusId(
 		(s) => s.name.toLowerCase() === targetName.toLowerCase(),
 	);
 	if (!target) {
-		console.error(
+		fail(
+			"not_found",
 			`Status "${statusName}" not found. Available: ${statuses
 				.map((s) => s.name)
 				.join(", ")}`,
+			{ status: statusName, available: statuses.map((s) => s.name) },
 		);
-		process.exit(1);
 	}
 	return target.id;
 }
@@ -225,8 +230,9 @@ async function resolveParentSourceId(
 	if (!parentIdentifier) return undefined;
 	const parent = await adapter.searchIssue(parentIdentifier);
 	if (!parent) {
-		console.error(`Parent issue "${parentIdentifier}" not found.`);
-		process.exit(1);
+		fail("not_found", `Parent issue "${parentIdentifier}" not found.`, {
+			id: parentIdentifier,
+		});
 	}
 	return parent.sourceId;
 }
@@ -274,22 +280,20 @@ Examples:
 	const parentId = parsed.parent;
 	const capabilities = sourceCapabilities(config);
 	if (!capabilities.parents && parentId) {
-		console.error(
+		fail(
+			"refused",
 			sourceOf(config).missingCapability?.("parents", config) ??
 				`Parent issues are not supported for ${getSourceName(config)} cards.`,
 		);
-		process.exit(1);
 	}
 
 	if (!title) {
 		if (!parsed.interactive) {
-			console.error("Title is required when --no-interactive is set.");
-			process.exit(1);
+			fail("usage", "Title is required when --no-interactive is set.");
 		}
 		title = await input({ message: "Issue title:" });
 		if (!title.trim()) {
-			console.error("Title is required.");
-			process.exit(1);
+			fail("usage", "Title is required.");
 		}
 	}
 
@@ -335,15 +339,16 @@ Examples:
 
 	const adapter = createAdapter(config);
 	if (parsed.estimate !== undefined && !adapter.supportsEstimate) {
-		console.error(`${getSourceName(config)} has no estimate field.`);
-		process.exit(1);
+		fail("refused", `${getSourceName(config)} has no estimate field.`);
 	}
 	let cycleData = capabilities.createNeedsCycleData
 		? await loadCycleData()
 		: null;
 	if (capabilities.createNeedsCycleData && !cycleData) {
-		console.error("No cycle data found. Run ttt sync before creating a card.");
-		process.exit(1);
+		fail(
+			"not_found",
+			"No cycle data found. Run ttt sync before creating a card.",
+		);
 	}
 
 	const assigneeId = resolveAssigneeId(config, assigneeKey);
@@ -373,22 +378,22 @@ Examples:
 		estimate: parsed.estimate,
 	};
 
-	const result = await adapter.createIssue(options);
-	if (!result.success || !result.issue) {
-		console.error(`Failed to create issue: ${result.error}`);
-		process.exit(1);
+	const created = await adapter.createIssue(options);
+	if (!created.success || !created.issue) {
+		fail("refused", `Failed to create issue: ${created.error}`);
 	}
 
-	const issue = result.issue;
+	const issue = created.issue;
 	console.log(`\n✅ Created ${issue.id}: ${issue.title}`);
 	if (issue.url) console.log(`   ${issue.url}`);
 
 	if (!capabilities.createNeedsCycleData) cycleData = await loadCycleData();
+	const task = sourceIssueToTask(issue, sourceType);
 	if (cycleData) {
-		const task = sourceIssueToTask(issue, sourceType);
 		await recordSourceRead(task);
 		console.log(`   Added to local cycle data.`);
 	}
+	result({ ticket: ticketData(task), cached: cycleData !== null });
 }
 
 const entryPath = process.argv[1];
@@ -396,11 +401,5 @@ if (
 	entryPath &&
 	import.meta.url === pathToFileURL(path.resolve(entryPath)).href
 ) {
-	create().catch((error) => {
-		console.error(
-			"Failed to create issue:",
-			error instanceof Error ? error.message : error,
-		);
-		process.exitCode = 1;
-	});
+	create().catch((error) => reportError(error, "Failed to create issue: "));
 }

@@ -4,6 +4,7 @@
  * (`ttt order close`), so `ttt done` refuses it unless `--force`.
  */
 import { expect, test } from "bun:test";
+import { EXIT_CODES } from "./lib/machine/index.js";
 import {
 	type LinearWorkspace,
 	makeLinearWorkspace,
@@ -38,7 +39,7 @@ async function claimedIntoOrder(): Promise<LinearWorkspace> {
 test("ttt done refuses a ticket an unclosed local order holds, naming the order's close", async () => {
 	const ws = await claimedIntoOrder();
 	const refused = await runCli(ws, "done-job.ts", ["MP-1", "-m", "merged"]);
-	expect(refused.exitCode).toBe(1);
+	expect(refused.exitCode).toBe(EXIT_CODES.refused);
 	expect(refused.stderr).toContain(`work order ${ORDER} holds MP-1`);
 	expect(refused.stderr).toContain(`ttt order close ${ORDER} --merged <sha>`);
 	expect(refused.stderr).toContain("--force");
@@ -51,7 +52,7 @@ test("ttt done on a handed-off copy's ticket names the order's writer", async ()
 	const exported = await runCli(ws, "order.ts", ["export", ORDER, "--handoff"]);
 	expect(exported.exitCode, exported.stderr).toBe(0);
 	const refused = await runCli(ws, "done-job.ts", ["MP-1", "-m", "merged"]);
-	expect(refused.exitCode).toBe(1);
+	expect(refused.exitCode).toBe(EXIT_CODES.refused);
 	expect(refused.stderr).toContain("handed off");
 	expect(refused.stderr).toContain("its writer closes MP-1");
 	expect(readRemote(ws)["MP-1"].status).toBe("In Progress");

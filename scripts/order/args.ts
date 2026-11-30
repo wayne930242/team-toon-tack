@@ -37,6 +37,7 @@ export function parseFlags(
 		if (!kind) {
 			throw new OrderError(
 				`Unknown option ${arg}. Run 'ttt order --help' for usage.`,
+				"usage",
 			);
 		}
 		if (kind === "switch") {
@@ -45,7 +46,7 @@ export function parseFlags(
 		}
 		const value = args[++i];
 		if (value === undefined || value in spec) {
-			throw new OrderError(`${arg} requires a value.`);
+			throw new OrderError(`${arg} requires a value.`, "usage");
 		}
 		if (kind === "list") {
 			parsed.lists[arg] = [...(parsed.lists[arg] ?? []), value];
@@ -58,7 +59,7 @@ export function parseFlags(
 
 export function requireId(parsed: ParsedArgs, usage: string): string {
 	const id = parsed.positional[0];
-	if (!id) throw new OrderError(`Usage: ttt order ${usage}`);
+	if (!id) throw new OrderError(`Usage: ttt order ${usage}`, "usage");
 	parseOrderId(id);
 	return id;
 }

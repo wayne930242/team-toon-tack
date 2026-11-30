@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { decode } from "@toon-format/toon";
+import { EXIT_CODES } from "./lib/machine/index.js";
 import type { WorkOrder } from "./lib/order/types.js";
 import {
 	type LinearWorkspace,
@@ -147,7 +148,7 @@ test("a work order carries a batch from claim on the box to Done on the Mac", as
 
 	// Seal refuses while MP-3 is still in progress
 	const early = await order(box, ["seal", ORDER, "--gated-head", "5d6e7f8"]);
-	assert.equal(early.exitCode, 1);
+	assert.equal(early.exitCode, EXIT_CODES.refused);
 	assert.match(early.stderr, /MP-3 still in progress/);
 	await order(box, ["drop", ORDER, "MP-3", "--reason", "not ready"]);
 	await order(box, [
@@ -165,7 +166,7 @@ test("a work order carries a batch from claim on the box to Done on the Mac", as
 		"--gated-head",
 		"5d6e7f8",
 	]);
-	assert.equal(unreviewed.exitCode, 1);
+	assert.equal(unreviewed.exitCode, EXIT_CODES.refused);
 	assert.match(unreviewed.stderr, /MP-2 \(no review\).*--force/);
 	await order(box, [
 		"set",
@@ -181,7 +182,7 @@ test("a work order carries a batch from claim on the box to Done on the Mac", as
 
 	// After the seal the next ticket opens the next order
 	const late = await runCli(box, "claim.ts", ["MP-3", "--order", ORDER]);
-	assert.equal(late.exitCode, 1);
+	assert.equal(late.exitCode, EXIT_CODES.refused);
 	assert.match(late.stderr, /sealed and takes no more tickets/);
 
 	// Hand off: the block goes into the train MR, the local copy is read-only
@@ -189,7 +190,7 @@ test("a work order carries a batch from claim on the box to Done on the Mac", as
 	assert.equal(exported.exitCode, 0, exported.stderr);
 	assert.match(exported.stdout, /^```toon ttt-order\n/);
 	const refused = await order(box, ["set", ORDER, "MP-1", "--mr", "!813"]);
-	assert.equal(refused.exitCode, 1);
+	assert.equal(refused.exitCode, EXIT_CODES.refused);
 	assert.match(refused.stderr, /read-only.*ttt order reclaim/);
 	assert.equal(readOrder(box).tickets[0].mr, "!812");
 
@@ -223,7 +224,7 @@ test("a work order carries a batch from claim on the box to Done on the Mac", as
 		["close", ORDER, "--merged", "9a8b7c6", "--version", "v1.2.0"],
 		{ ...asMac, MOCK_LINEAR_FAIL_UPDATE: "MP-2" },
 	);
-	assert.equal(partial.exitCode, 1);
+	assert.equal(partial.exitCode, EXIT_CODES.refused);
 	assert.match(partial.stdout, /✅ MP-1 → Done/);
 	assert.match(partial.stdout, /❌ MP-2 Failed to move MP-2 to Done/);
 	assert.equal(readOrder(mac).stage, "merged");
@@ -332,7 +333,7 @@ test("ttt claim --order refuses before claiming when the order cannot take the t
 
 	const result = await runCli(box, "claim.ts", ["MP-4", "--order", ORDER]);
 
-	assert.equal(result.exitCode, 1);
+	assert.equal(result.exitCode, EXIT_CODES.refused);
 	assert.match(result.stderr, /takes no more tickets.*--order auto/);
 	assert.equal(readRemote(box)["MP-4"].status, "Todo", "nothing was claimed");
 	assert.equal(readLocalStatuses(box)["MP-4"], "pending");
@@ -352,7 +353,7 @@ test("ttt claim --order refuses a ticket missing from cycle.toon that is already
 		"app",
 	]);
 
-	assert.equal(result.exitCode, 1, result.stdout);
+	assert.equal(result.exitCode, EXIT_CODES.conflict, result.stdout);
 	assert.match(result.stderr, /MP-9 is already In Progress at the source/);
 	assert.equal(
 		existsSync(path.join(box.dir, "orders", `${ORDER}.toon`)),
@@ -405,7 +406,7 @@ test("ttt claim --order refuses a cached in-progress ticket the source has In Pr
 		"app",
 	]);
 
-	assert.equal(result.exitCode, 1, result.stdout);
+	assert.equal(result.exitCode, EXIT_CODES.conflict, result.stdout);
 	assert.match(result.stderr, /MP-1 is already In Progress at the source/);
 	assert.equal(
 		existsSync(path.join(box.dir, "orders", `${ORDER}.toon`)),
@@ -454,7 +455,7 @@ test("close leaves a canceled ticket alone, skips a done one, and never comments
 
 	const first = await order(box, ["close", ORDER, "--merged", "9a8b7c6"]);
 
-	assert.equal(first.exitCode, 1);
+	assert.equal(first.exitCode, EXIT_CODES.refused);
 	assert.match(
 		first.stdout,
 		/❌ MP-1 is Canceled at the source.*ttt order return/,
@@ -471,7 +472,7 @@ test("close leaves a canceled ticket alone, skips a done one, and never comments
 	// A merged order takes no drop: the canceled ticket is returned, and
 	// stays canceled at the source
 	const merged = await order(box, ["drop", ORDER, "MP-1", "--reason", "x"]);
-	assert.equal(merged.exitCode, 1);
+	assert.equal(merged.exitCode, EXIT_CODES.refused);
 	assert.match(merged.stderr, /already merged/);
 	const back = await order(box, [
 		"return",
@@ -502,7 +503,7 @@ test("ttt order review reports a refused ticket and keeps it in progress", async
 		MOCK_LINEAR_FAIL_UPDATE: "MP-2",
 	});
 
-	assert.equal(review.exitCode, 1);
+	assert.equal(review.exitCode, EXIT_CODES.refused);
 	assert.match(review.stdout, /MP-2 未更新/);
 	assert.deepEqual(states(readOrder(box)), {
 		"MP-1": "in-review",
@@ -548,7 +549,7 @@ test("reclaim makes a handed-off order writable again; import over a writable co
 	assert.equal(set.exitCode, 0, set.stderr);
 
 	const overwrite = await order(box, ["import", "-"], {}, exported.stdout);
-	assert.equal(overwrite.exitCode, 1);
+	assert.equal(overwrite.exitCode, EXIT_CODES.conflict);
 	assert.match(overwrite.stderr, /writable copy.*--force/);
 	assert.equal(readOrder(box).tickets[0].head, "2b3c4d5");
 });
@@ -557,11 +558,11 @@ test("ttt order rejects unknown commands and options without changing anything",
 	const box = makeLinearWorkspace(threeTodo);
 
 	const unknown = await order(box, ["ship", ORDER]);
-	assert.equal(unknown.exitCode, 1);
+	assert.equal(unknown.exitCode, EXIT_CODES.usage);
 	assert.match(unknown.stderr, /Unknown order command: ship/);
 
 	const badFlag = await order(box, ["open", "--projct", "app"]);
-	assert.equal(badFlag.exitCode, 1);
+	assert.equal(badFlag.exitCode, EXIT_CODES.usage);
 	assert.match(badFlag.stderr, /Unknown option --projct/);
 
 	const help = await order(box, ["--help"]);
@@ -596,7 +597,11 @@ test("close refuses a completion mode that stops at testing and keeps the order 
 
 		const close = await order(box, ["close", ORDER, "--merged", "9a8b7c6"]);
 
-		assert.equal(close.exitCode, 1, localConfig.completion_mode);
+		assert.equal(
+			close.exitCode,
+			EXIT_CODES.refused,
+			localConfig.completion_mode,
+		);
 		assert.match(close.stdout, /❌ MP-1 is In Review, not Done/);
 		assert.equal(readOrder(box).stage, "merged");
 		assert.deepEqual(states(readOrder(box)), { "MP-1": "in-review" });
@@ -612,7 +617,7 @@ test("close refuses a ticket that left review after the seal", async () => {
 
 	const close = await order(box, ["close", ORDER, "--merged", "9a8b7c6"]);
 
-	assert.equal(close.exitCode, 1);
+	assert.equal(close.exitCode, EXIT_CODES.refused);
 	assert.match(
 		close.stdout,
 		/❌ MP-1 is Todo at the source, no longer in review.*ttt order return/,
@@ -665,7 +670,7 @@ test("close refuses a ticket sent back to In Progress after the seal", async () 
 
 	const close = await order(box, ["close", ORDER, "--merged", "9a8b7c6"]);
 
-	assert.equal(close.exitCode, 1);
+	assert.equal(close.exitCode, EXIT_CODES.refused);
 	assert.match(
 		close.stdout,
 		/❌ MP-1 is In Progress at the source, no longer in review/,
@@ -691,7 +696,7 @@ test("ttt order review leaves a Done or Canceled ticket where it is", async () =
 
 	const review = await order(box, ["review", ORDER, "MP-1", "MP-2", "MP-3"]);
 
-	assert.equal(review.exitCode, 1);
+	assert.equal(review.exitCode, EXIT_CODES.refused);
 	assert.match(review.stdout, /MP-1 未更新 \(is Done at the source/);
 	assert.match(review.stdout, /MP-2 未更新 \(is Canceled at the source/);
 	const remote = readRemote(box);
@@ -713,7 +718,7 @@ test("ttt order review does not adopt a ticket another order of the project hold
 
 	const review = await order(box, ["review", next, "MP-1"]);
 
-	assert.equal(review.exitCode, 1);
+	assert.equal(review.exitCode, EXIT_CODES.conflict);
 	assert.match(review.stderr, new RegExp(`MP-1 already in order ${ORDER}`));
 	assert.equal(
 		review.requests.some((r) => r.name === "updateIssue"),
@@ -895,7 +900,7 @@ test("return hands a ticket back with its history: close skips it and the coordi
 	// A text with both blocks: the reader says which one it means
 	const both = `${exported}\n\n${returned.stdout}\n`;
 	const unclear = await order(box, ["import", "-"], {}, both);
-	assert.equal(unclear.exitCode, 1);
+	assert.equal(unclear.exitCode, EXIT_CODES.usage);
 	assert.match(unclear.stderr, /--returns.*--order/);
 	const picked = await order(box, ["import", "-", "--returns"], {}, both);
 	assert.equal(picked.exitCode, 0, picked.stderr);
@@ -1014,7 +1019,7 @@ test("carry takes a returned ticket into the next order with its history, and a 
 		"--from",
 		ORDER,
 	]);
-	assert.equal(held.exitCode, 1);
+	assert.equal(held.exitCode, EXIT_CODES.refused);
 	assert.match(
 		held.stderr,
 		/MP-1 is still in-review in order .* which was handed off.*ttt order return/,
@@ -1069,7 +1074,7 @@ test("carry --text reads the history out of a return notice on a machine without
 		{},
 		exported,
 	);
-	assert.equal(held.exitCode, 1);
+	assert.equal(held.exitCode, EXIT_CODES.refused);
 	assert.match(
 		held.stderr,
 		/MP-1 is still in-review in order .* is not on this machine/,
@@ -1129,7 +1134,7 @@ test("carry out of an order this machine writes drops the ticket there", async (
 		"--from",
 		NEXT,
 	]);
-	assert.equal(self.exitCode, 1);
+	assert.equal(self.exitCode, EXIT_CODES.refused);
 	assert.match(self.stderr, /into itself/);
 });
 
@@ -1137,7 +1142,7 @@ test("rework sends a ticket of a sealed, imported order back to work: the order 
 	const { box, mac } = await handedToMac();
 
 	const readOnly = await order(box, ["rework", ORDER, "MP-1", "--reason", "x"]);
-	assert.equal(readOnly.exitCode, 1);
+	assert.equal(readOnly.exitCode, EXIT_CODES.refused);
 	assert.match(readOnly.stderr, /read-only/);
 
 	const rework = await order(
@@ -1171,7 +1176,7 @@ test("rework sends a ticket of a sealed, imported order back to work: the order 
 		["close", ORDER, "--merged", "9a8b7c6"],
 		asMac,
 	);
-	assert.equal(close.exitCode, 1);
+	assert.equal(close.exitCode, EXIT_CODES.refused);
 	assert.match(close.stderr, /is not sealed/);
 	const early = await order(
 		mac,
@@ -1280,7 +1285,7 @@ test("an order file written by 3.13 loads, shows, and takes the new commands", a
 	const mac = makeLinearWorkspace({}, { sameRemoteAs: box });
 	const block = `\`\`\`toon ttt-order\n${ORDER_FILE_3_13.trimEnd()}\n\`\`\``;
 	const plain = await order(mac, ["import", "-"], asMac, block);
-	assert.equal(plain.exitCode, 1);
+	assert.equal(plain.exitCode, EXIT_CODES.refused);
 	assert.match(plain.stderr, /not handed off/);
 	const imported = await order(mac, ["import", "-", "--force"], asMac, block);
 	assert.equal(imported.exitCode, 0, imported.stderr);
@@ -1357,13 +1362,13 @@ test("return on a closed order refuses done tickets, and an open order still ref
 	const { mac } = await withDroppedTicketOnClosedOrder();
 
 	const done = await order(mac, ["return", ORDER, "MP-1"], asMac);
-	assert.equal(done.exitCode, 1);
+	assert.equal(done.exitCode, EXIT_CODES.refused);
 	assert.match(done.stderr, /MP-1 is done in order/);
 	assert.equal(done.stdout, "");
 
 	const open = await sealedOnBox(threeTodo);
 	const refused = await order(open, ["return", ORDER, "MP-3", "--reason", "x"]);
-	assert.equal(refused.exitCode, 1);
+	assert.equal(refused.exitCode, EXIT_CODES.refused);
 	assert.match(refused.stderr, /was dropped from order/);
 });
 

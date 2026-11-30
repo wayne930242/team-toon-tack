@@ -8,6 +8,7 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { decode } from "@toon-format/toon";
+import { EXIT_CODES } from "./lib/machine/index.js";
 import { PR_END, PR_START } from "./lib/order/pr-store.js";
 import { renderOrderBlock } from "./lib/order/transfer.js";
 import type { WorkOrder } from "./lib/order/types.js";
@@ -108,7 +109,7 @@ test("a train rides a PR description from claim on one machine to close on anoth
 
 	// The handed-off copy can no longer replace the PR's block (P1)
 	const stale = await order(a, ["export", ORDER, "--to-pr", "7"]);
-	expect(stale.exitCode).toBe(1);
+	expect(stale.exitCode).toBe(EXIT_CODES.refused);
 	expect(stale.stderr).toContain("handed off");
 	expect(pullBody(a)).toBe(body);
 
@@ -154,7 +155,7 @@ test("a train rides a PR description from claim on one machine to close on anoth
 
 	// The coordinator's copy still holds the tickets; ttt done leaves them to the writer
 	const done = await runCli(a, "done-job.ts", ["SKALD-3", "-m", "x"], COORD);
-	expect(done.exitCode).toBe(1);
+	expect(done.exitCode).toBe(EXIT_CODES.refused);
 	expect(done.stderr).toContain(`work order ${ORDER} holds SKALD-3`);
 });
 
@@ -168,7 +169,7 @@ test("export --to-pr refuses a newer block of the order, another order's block, 
 			`${PR_START}\n${renderOrderBlock({ ...local, rev: local.rev + 5 })}\n${PR_END}\n`;
 	});
 	const newer = await order(a, ["export", ORDER, "--to-pr", "7"]);
-	expect(newer.exitCode).toBe(1);
+	expect(newer.exitCode).toBe(EXIT_CODES.conflict);
 	expect(newer.stderr).toContain(`newer copy of ${ORDER}`);
 
 	editForge(a, (state) => {
@@ -176,7 +177,7 @@ test("export --to-pr refuses a newer block of the order, another order's block, 
 			`${PR_START}\n${renderOrderBlock({ ...local, id: "app/2026-01-01-a" })}\n${PR_END}\n`;
 	});
 	const other = await order(a, ["export", ORDER, "--to-pr", "7"]);
-	expect(other.exitCode).toBe(1);
+	expect(other.exitCode).toBe(EXIT_CODES.refused);
 	expect(other.stderr).toContain("holds work order app/2026-01-01-a");
 
 	const elsewhere = await order(a, [
@@ -185,11 +186,11 @@ test("export --to-pr refuses a newer block of the order, another order's block, 
 		"--to-pr",
 		"someone/fork#7",
 	]);
-	expect(elsewhere.exitCode).toBe(1);
+	expect(elsewhere.exitCode).toBe(EXIT_CODES.usage);
 	expect(elsewhere.stderr).toContain("is in another repo");
 
 	const issue = await order(a, ["export", ORDER, "--to-pr", "3"]);
-	expect(issue.exitCode).toBe(1);
+	expect(issue.exitCode).toBe(EXIT_CODES.not_found);
 	expect(issue.stderr).toContain("no pull request #3");
 	// Nothing above handed the copy off
 	expect(readOrder(a).handed_off).toBeUndefined();
@@ -201,13 +202,13 @@ test("import --from-pr refuses a description without the block, and a plain expo
 	const b = secondMachine(a, make);
 	await claimed(a);
 	const none = await order(b, ["import", "--from-pr", "7"], INTEG);
-	expect(none.exitCode).toBe(1);
+	expect(none.exitCode).toBe(EXIT_CODES.not_found);
 	expect(none.stderr).toContain("holds no work order");
 
 	const plain = await order(a, ["export", ORDER, "--to-pr", "7"]);
 	expect(plain.exitCode, plain.stderr).toBe(0);
 	const refused = await order(b, ["import", "--from-pr", "7"], INTEG);
-	expect(refused.exitCode).toBe(1);
+	expect(refused.exitCode).toBe(EXIT_CODES.refused);
 	expect(refused.stderr).toContain("was not handed off");
 });
 
@@ -235,9 +236,9 @@ test("a source without pull requests refuses --to-pr and --from-pr", async () =>
 	const opened = await runLocal(ws, "order.ts", ["open", ORDER]);
 	expect(opened.exitCode, opened.stderr).toBe(0);
 	const out = await runLocal(ws, "order.ts", ["export", ORDER, "--to-pr", "7"]);
-	expect(out.exitCode).toBe(1);
+	expect(out.exitCode).toBe(EXIT_CODES.refused);
 	expect(out.stderr).toContain("GitHub and GitLab only");
 	const into = await runLocal(ws, "order.ts", ["import", "--from-pr", "7"]);
-	expect(into.exitCode).toBe(1);
+	expect(into.exitCode).toBe(EXIT_CODES.refused);
 	expect(into.stderr).toContain("GitHub and GitLab only");
 });

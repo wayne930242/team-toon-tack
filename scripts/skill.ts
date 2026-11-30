@@ -3,7 +3,8 @@
  * ttt skills / ttt skill <name> [page] - print the skill text bundled with
  * this version of the CLI
  */
-import { renderSkill, renderSkillList } from "./lib/skills.js";
+import { classify, exitAs, result, TttError } from "./lib/machine/index.js";
+import { listSkills, renderSkill, renderSkillList } from "./lib/skills.js";
 
 const HELP = `Usage: ttt skills
        ttt skill <name> [page]
@@ -27,7 +28,8 @@ function skill(): void {
 	}
 	const unknown = args.find((arg) => arg.startsWith("-"));
 	if (unknown || args.length > 2) {
-		throw new Error(
+		throw new TttError(
+			"usage",
 			unknown
 				? `Unknown option ${unknown}. Usage: ttt skill <name> [page]`
 				: "Usage: ttt skill <name> [page]",
@@ -35,12 +37,25 @@ function skill(): void {
 	}
 	const [name, page] = args;
 	// Trailing newline trimmed: console.log adds one
-	console.log((name ? renderSkill(name, page) : renderSkillList()).trimEnd());
+	const text = (name ? renderSkill(name, page) : renderSkillList()).trimEnd();
+	console.log(text);
+	result(
+		name
+			? { name, page: page ?? null, text }
+			: {
+					skills: listSkills().map((s) => ({
+						name: s.name,
+						description: s.description,
+						pages: s.pages,
+					})),
+				},
+	);
 }
 
 try {
 	skill();
 } catch (error) {
 	console.error(error instanceof Error ? error.message : error);
-	process.exitCode = 1;
+	const { code, message, details } = classify(error);
+	exitAs(code, message, details);
 }

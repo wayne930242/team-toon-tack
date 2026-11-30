@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { confirm, input, select } from "@inquirer/prompts";
 import type { LocalConfig } from "../../utils.js";
 import { writeFileAtomic } from "../atomic-file.js";
+import { confirm, input, select } from "../machine/prompt.js";
 import {
 	type ProjectSettings,
 	targetDescription,

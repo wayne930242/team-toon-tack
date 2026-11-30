@@ -7,6 +7,8 @@
  */
 import type { Config, LocalConfig, UserConfig } from "../../utils.js";
 import type { InitOptions, InitPaths } from "../init/types.js";
+import { exitAs } from "../machine/index.js";
+import { registerSecret } from "../machine/redact.js";
 import type { SyncOptions } from "../sync/linear.js";
 import { workspaceTransport } from "./forge/auth.js";
 import { forgeCapabilities, forgeMissingCapability } from "./forge/entry.js";
@@ -132,11 +134,13 @@ function trelloAdapter(config: Config): TaskSourceAdapter {
 	const apiKey = config.source?.trello?.apiKey || process.env.TRELLO_API_KEY;
 	const token = config.source?.trello?.token || process.env.TRELLO_TOKEN;
 
+	registerSecret(apiKey);
+	registerSecret(token);
 	if (!apiKey || !token) {
 		console.error("Error: Trello credentials not configured.");
 		console.error("Set TRELLO_API_KEY and TRELLO_TOKEN environment variables,");
 		console.error("or run 'ttt init --source=trello' to configure.");
-		process.exit(1);
+		exitAs("auth", "Trello credentials not configured.");
 	}
 
 	return new TrelloAdapter(apiKey, token);

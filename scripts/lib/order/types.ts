@@ -1,3 +1,4 @@
+import type { ErrorCode } from "../machine/index.js";
 /**
  * Work order: one file per train batch that carries its tickets from claim
  * to Done. Field names are the on-disk (TOON) names.
@@ -128,7 +129,11 @@ export interface WorkOrder {
 
 /** A rule of the order was broken; the message says what to do instead. */
 export class OrderError extends Error {
-	constructor(message: string) {
+	/** What the refusal means in the exit-code table (lib/machine) */
+	constructor(
+		message: string,
+		readonly errorCode: ErrorCode = "refused",
+	) {
 		super(message);
 		this.name = "OrderError";
 	}

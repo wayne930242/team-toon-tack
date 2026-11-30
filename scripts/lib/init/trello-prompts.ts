@@ -3,7 +3,7 @@ import { TRELLO_KEY, TRELLO_TOKEN } from "../credential-names.js";
  * Trello-specific prompt functions for init
  */
 
-import { confirm, input, password } from "@inquirer/prompts";
+import { confirm, input, password } from "../machine/prompt.js";
 import { TrelloClient } from "../trello.js";
 import type { InitOptions } from "./types.js";
 

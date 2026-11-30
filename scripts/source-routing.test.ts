@@ -11,6 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { decode, encode } from "@toon-format/toon";
 import { SOURCES } from "./lib/adapters/registry.js";
+import { EXIT_CODES } from "./lib/machine/index.js";
 import {
 	makeLinearWorkspace,
 	runCli,
@@ -142,7 +143,10 @@ test("an unknown source.type fails every command before it reaches Linear", asyn
 		["status.ts", []],
 	] as const) {
 		const run = await runCli(ws, script, [...args]);
-		expect({ script, exitCode: run.exitCode }).toEqual({ script, exitCode: 1 });
+		expect({ script, exitCode: run.exitCode }).toEqual({
+			script,
+			exitCode: EXIT_CODES.usage,
+		});
 		expect(run.stderr).toMatch(/Unknown source type "jira"/);
 		expect(run.requests).toEqual([]);
 	}
@@ -152,7 +156,7 @@ test("init refuses an unknown --source instead of setting up Linear", async () =
 	const ws = makeLinearWorkspace({});
 	for (const flag of [["--source=jira"], ["--source", "jira"]]) {
 		const run = await runCli(ws, "init.ts", [...flag, "-y", "--force"]);
-		expect(run.exitCode).toBe(1);
+		expect(run.exitCode).toBe(EXIT_CODES.usage);
 		expect(run.stderr).toMatch(/Unknown source type "jira"/);
 		expect(run.requests).toEqual([]);
 	}
@@ -162,7 +166,10 @@ test("ttt config teams, filters, and status refuse on a source without Linear's 
 	const ws = makeTrelloWorkspace({ TodoCard: { list: "list-todo" } });
 	for (const sub of ["teams", "filters", "status"]) {
 		const run = await runCli(ws, "config.ts", [sub]);
-		expect({ sub, exitCode: run.exitCode }).toEqual({ sub, exitCode: 1 });
+		expect({ sub, exitCode: run.exitCode }).toEqual({
+			sub,
+			exitCode: EXIT_CODES.refused,
+		});
 		expect(run.stderr).toContain(
 			`'ttt config ${sub}' configures Linear teams and workflow states; Trello has none.`,
 		);
@@ -174,7 +181,7 @@ test("init's --source error and help list the registry's types", async () => {
 	const ws = makeLinearWorkspace({});
 	const types = Object.keys(SOURCES);
 	const missing = await runCli(ws, "init.ts", ["--source"]);
-	expect(missing.exitCode).toBe(1);
+	expect(missing.exitCode).toBe(EXIT_CODES.usage);
 	expect(missing.stderr).toContain(
 		`--source needs a type: ${types.join(", ")}.`,
 	);

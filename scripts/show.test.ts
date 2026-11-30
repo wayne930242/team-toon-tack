@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { decode, encode } from "@toon-format/toon";
+import { EXIT_CODES } from "./lib/machine/index.js";
 import { makeGitHubWorkspace } from "./test-support/github-workspace.js";
 import {
 	makeLinearWorkspace,
@@ -302,7 +303,7 @@ test("ttt show <id> --remote --toon prints the ticket and its comments as one TO
 test("ttt show --toon needs --remote and one ticket", async () => {
 	const ws = makeGitHubWorkspace({ "3": {} });
 	const run = await runCli(ws, "show.ts", ["SKALD-3", "--toon"]);
-	assert.equal(run.exitCode, 1);
+	assert.equal(run.exitCode, EXIT_CODES.usage);
 	assert.match(run.stderr, /--toon needs --remote and one ticket/);
 	assert.equal(run.stdout, "");
 });
@@ -326,7 +327,7 @@ test("ttt show <n> --remote --toon on the local board reads <KEY>-<n>", async ()
 test("ttt show <n> --remote --toon names the team key a bare number lacks, not --toon", async () => {
 	const ws = makeLinearWorkspace({ "MP-42": { state: "s-todo" } });
 	const run = await runCli(ws, "show.ts", ["42", "--remote", "--toon"]);
-	assert.equal(run.exitCode, 1);
+	assert.equal(run.exitCode, EXIT_CODES.usage);
 	assert.doesNotMatch(run.stderr, /--toon needs/);
 	assert.match(run.stderr, /42 is a bare number/);
 	assert.match(run.stderr, /<KEY>-42/);
@@ -336,7 +337,7 @@ test("ttt show <n> --remote --toon names the team key a bare number lacks, not -
 test("ttt show <n> --remote on Trello names the card id it reads, not a team key", async () => {
 	const ws = makeTrelloWorkspace({ abcdEFGH: { list: "list-todo" } });
 	const run = await runCli(ws, "show.ts", ["42", "--remote", "--toon"]);
-	assert.equal(run.exitCode, 1);
+	assert.equal(run.exitCode, EXIT_CODES.usage);
 	assert.match(run.stderr, /42 is a bare number/);
 	assert.doesNotMatch(run.stderr, /<KEY>/);
 	assert.match(run.stderr, /card id/);

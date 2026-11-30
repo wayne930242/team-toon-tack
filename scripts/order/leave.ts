@@ -3,6 +3,7 @@
  * drop, rework, return, carry.
  */
 
+import { markFailed, result } from "../lib/machine/index.js";
 import {
 	applyReturnNotice,
 	assertNoticeable,
@@ -60,7 +61,7 @@ export async function cmdDrop(args: string[]): Promise<void> {
 	const id = requireId(parsed, usage);
 	const ticketArg = parsed.positional[1];
 	if (!ticketArg || parsed.positional.length > 2) {
-		throw new OrderError(`Usage: ttt order ${usage}`);
+		throw new OrderError(`Usage: ttt order ${usage}`, "usage");
 	}
 	const [ticketId] = await ticketArgs([ticketArg]);
 	const stamp = stampFor(await loadLocalConfig());
@@ -71,6 +72,7 @@ export async function cmdDrop(args: string[]): Promise<void> {
 	if (!parsed.switches.has("--notice")) {
 		console.log(message);
 		printReopened(dropped);
+		result({ order: dropped, dropped: ticketId, notice: null });
 		return;
 	}
 	// With the notice, stdout holds only the block, so it can be piped or pasted
@@ -81,6 +83,12 @@ export async function cmdDrop(args: string[]): Promise<void> {
 		`Send the block below to the coordinator, who takes the ticket on with 'ttt order carry ${ticketId} --to auto --text <file|->'.`,
 	);
 	console.log(renderReturnBlock(notice));
+	result({
+		order: dropped,
+		dropped: ticketId,
+		notice,
+		block: renderReturnBlock(notice),
+	});
 }
 
 /**
@@ -134,11 +142,12 @@ export async function cmdRework(args: string[]): Promise<void> {
 	const id = requireId(parsed, usage);
 	const ticketArg = parsed.positional[1];
 	if (!ticketArg || parsed.positional.length > 2) {
-		throw new OrderError(`Usage: ttt order ${usage}`);
+		throw new OrderError(`Usage: ttt order ${usage}`, "usage");
 	}
 	const [ticketId] = await ticketArgs([ticketArg]);
 	const reason = parsed.values["--reason"] ?? "";
-	if (!reason.trim()) throw new OrderError("rework needs --reason <text>.");
+	if (!reason.trim())
+		throw new OrderError("rework needs --reason <text>.", "usage");
 	const config = await loadConfig();
 	const localConfig = await loadLocalConfig();
 	const stamp = stampFor(localConfig);
@@ -149,6 +158,7 @@ export async function cmdRework(args: string[]): Promise<void> {
 		console.log(
 			`${ticketId} is already in progress in order ${id}; nothing to do.`,
 		);
+		result({ order: current, ticket: ticketId, reworked: false });
 		return;
 	}
 	const { moved, updates } = await moveBackToWork(
@@ -158,10 +168,17 @@ export async function cmdRework(args: string[]): Promise<void> {
 		(line) => console.log(line),
 	);
 	if (moved.length === 0) {
-		process.exitCode = 1;
+		markFailed(
+			"refused",
+			`${ticketId} did not move back to work at the source; order ${id} is unchanged.`,
+			{ ticket: ticketId },
+		);
 		return;
 	}
-	await updateOrder(id, (o) => reworkTicket(o, ticketId, reason, stamp));
+	const reworked = await updateOrder(id, (o) =>
+		reworkTicket(o, ticketId, reason, stamp),
+	);
+	result({ order: reworked, ticket: ticketId, reworked: true, reason });
 	await recordLocalStatuses(updates, "in-progress", config, localConfig);
 	console.log(`Order ${id}: ${ticketId} → in-progress (rework: ${reason})`);
 	if (current.stage === "sealed") {
@@ -178,7 +195,7 @@ export async function cmdReturn(args: string[]): Promise<void> {
 	const id = requireId(parsed, usage);
 	const ticketIds = await ticketArgs(parsed.positional.slice(1));
 	if (ticketIds.length === 0) {
-		throw new OrderError(`Usage: ttt order ${usage}`);
+		throw new OrderError(`Usage: ttt order ${usage}`, "usage");
 	}
 	const reason = parsed.values["--reason"] ?? "";
 	const current = await loadOrder(id);
@@ -196,10 +213,18 @@ export async function cmdReturn(args: string[]): Promise<void> {
 			`Send the block below to the coordinator, who takes the tickets on with 'ttt order carry ${ticketIds.join(" ")} --to auto --text <file|->'.`,
 		);
 		console.log(renderReturnBlock(notice));
+		result({
+			order: current,
+			returned: [],
+			alreadyReturned: [],
+			notice,
+			block: renderReturnBlock(notice),
+		});
 		return;
 	}
 
-	if (!reason.trim()) throw new OrderError("return needs --reason <text>.");
+	if (!reason.trim())
+		throw new OrderError("return needs --reason <text>.", "usage");
 	const config = await loadConfig();
 	const localConfig = await loadLocalConfig();
 	const stamp = stampFor(localConfig);
@@ -246,7 +271,19 @@ export async function cmdReturn(args: string[]): Promise<void> {
 		);
 		console.log(renderReturnBlock(notice));
 	}
-	if (moved.length < pending.length) process.exitCode = 1;
+	result({
+		order,
+		returned: moved,
+		alreadyReturned: already,
+		notice: notice.tickets.length > 0 ? notice : null,
+		block: notice.tickets.length > 0 ? renderReturnBlock(notice) : null,
+	});
+	if (moved.length < pending.length) {
+		markFailed(
+			"refused",
+			`Not returned: ${pending.filter((t) => !moved.includes(t)).join(", ")}`,
+		);
+	}
 }
 
 /** The newest block in `text` that holds `ticketId`: a return notice first. */
@@ -270,6 +307,7 @@ function pickFromText(
 	if (!notice && new Set(holders.map((o) => o.id)).size > 1) {
 		throw new OrderError(
 			`${ticketId} is in more than one order in the text (${[...new Set(holders.map((o) => o.id))].join(", ")}); name the source with --from.`,
+			"usage",
 		);
 	}
 	const source = notice
@@ -290,14 +328,18 @@ export async function cmdCarry(args: string[]): Promise<void> {
 	const usage =
 		"carry <ticket>... --to <id|auto> [--project <p>] [--from <id> | --text <file|->]";
 	const ticketIds = await ticketArgs(parsed.positional);
-	if (ticketIds.length === 0) throw new OrderError(`Usage: ttt order ${usage}`);
+	if (ticketIds.length === 0)
+		throw new OrderError(`Usage: ttt order ${usage}`, "usage");
 	const to = parsed.values["--to"];
-	if (!to) throw new OrderError("carry needs --to <id|auto>.");
+	if (!to) throw new OrderError("carry needs --to <id|auto>.", "usage");
 	if (to !== "auto") parseOrderId(to);
 	const from = parsed.values["--from"];
 	const textSource = parsed.values["--text"];
 	if (from && textSource) {
-		throw new OrderError("Pass --from <id> or --text <file|->, not both.");
+		throw new OrderError(
+			"Pass --from <id> or --text <file|->, not both.",
+			"usage",
+		);
 	}
 	const blocks = textSource
 		? readBlocks(await readText(textSource))
@@ -335,6 +377,7 @@ export async function cmdCarry(args: string[]): Promise<void> {
 			if (!found) {
 				throw new OrderError(
 					`${ticketId} is in no return notice or work order block of the text.`,
+					"not_found",
 				);
 			}
 			carried.push(found.carried);
@@ -350,11 +393,15 @@ export async function cmdCarry(args: string[]): Promise<void> {
 			if (!source) {
 				throw new OrderError(
 					`No order of project ${project} on this machine holds ${ticketId}. Name its source with --from <id>, or pass the writer's return notice with --text <file|->.`,
+					"not_found",
 				);
 			}
 			const ticket = findTicket(source, ticketId);
 			if (!ticket) {
-				throw new OrderError(`${ticketId} is not in order ${source.id}.`);
+				throw new OrderError(
+					`${ticketId} is not in order ${source.id}.`,
+					"not_found",
+				);
 			}
 			carried.push({ sourceId: source.id, ticket });
 		}
@@ -382,14 +429,15 @@ export async function cmdCarry(args: string[]): Promise<void> {
 		}
 	}
 
-	const result = await carryTickets(target, carried, stamp);
-	const dest = result.order;
+	const carry = await carryTickets(target, carried, stamp);
+	const dest = carry.order;
 	console.log(
-		result.carried.length > 0
-			? `Order ${dest.id}${result.created ? " (new)" : ""}: carried ${result.carried.join(", ")} with branch, MR, head, review, and test runs (${dest.tickets.length} in the order)`
+		carry.carried.length > 0
+			? `Order ${dest.id}${carry.created ? " (new)" : ""}: carried ${carry.carried.join(", ")} with branch, MR, head, review, and test runs (${dest.tickets.length} in the order)`
 			: `Order ${dest.id}: ${ticketIds.join(", ")} already carried; nothing to do`,
 	);
-	for (const ticketId of result.carried) {
+	const droppedFrom: { order: string; tickets: string[] }[] = [];
+	for (const ticketId of carry.carried) {
 		const ticket = findTicket(dest, ticketId);
 		if (ticket) for (const line of describeTicket(ticket)) console.log(line);
 	}
@@ -414,11 +462,18 @@ export async function cmdCarry(args: string[]): Promise<void> {
 			return dropped.length > 0;
 		});
 		if (dropped.length > 0) {
+			droppedFrom.push({ order: sourceId, tickets: dropped });
 			console.log(
 				`Order ${sourceId}: dropped ${dropped.join(", ")} (carried to ${dest.id})`,
 			);
 		}
 	}
+	result({
+		order: dest,
+		created: carry.created,
+		carried: carry.carried,
+		droppedFrom,
+	});
 	const inReview = carried.filter((c) => c.ticket.state === "in-review");
 	if (inReview.length > 0) {
 		console.log(

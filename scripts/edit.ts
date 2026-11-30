@@ -1,5 +1,4 @@
 #!/usr/bin/env bun
-import { checkbox, input, select } from "@inquirer/prompts";
 import { createAdapter } from "./lib/adapters/index.js";
 import type {
 	SourceRelationType,
@@ -7,6 +6,9 @@ import type {
 	UpdateIssueFields,
 } from "./lib/adapters/types.js";
 import { recordSourceRead } from "./lib/cycle-cache.js";
+import { ticketData } from "./lib/machine/data.js";
+import { fail, reportError, result } from "./lib/machine/index.js";
+import { checkbox, input, select } from "./lib/machine/prompt.js";
 import { refuseWithout } from "./lib/source-writes.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
@@ -40,8 +42,7 @@ const RELATION_FLAGS: Record<string, SourceRelationType> = {
 function parseEstimate(value: string | undefined): number {
 	const n = Number(value);
 	if (value === undefined || value === "" || !Number.isInteger(n) || n < 0) {
-		console.error("Estimate must be a whole number of points (0 or more).");
-		process.exit(1);
+		fail("usage", "Estimate must be a whole number of points (0 or more).");
 	}
 	return n;
 }
@@ -66,8 +67,7 @@ function parseArgs(args: string[]): EditArgs {
 			case "--priority": {
 				const p = Number.parseInt(args[++i], 10);
 				if (Number.isNaN(p) || p < 0 || p > 4) {
-					console.error("Priority must be 0-4.");
-					process.exit(1);
+					fail("usage", "Priority must be 0-4.");
 				}
 				result.priority = p;
 				result.interactive = false;
@@ -90,8 +90,7 @@ function parseArgs(args: string[]): EditArgs {
 					.map((id) => id.trim())
 					.filter(Boolean);
 				if (ids.length === 0) {
-					console.error(`${arg} needs one or more issue IDs.`);
-					process.exit(1);
+					fail("usage", `${arg} needs one or more issue IDs.`);
 				}
 				for (const issueId of ids) {
 					result.relations.push({ type: RELATION_FLAGS[arg], issueId });
@@ -120,27 +119,28 @@ async function addRelations(
 ): Promise<void> {
 	if (relations.length === 0) return;
 	if (!adapter.addRelation) {
-		console.error(
+		fail(
+			"refused",
 			`Relations are not supported by this source (${adapter.type}).`,
 		);
-		process.exit(1);
 	}
 	for (const relation of relations) {
 		const other = await adapter.searchIssue(relation.issueId);
 		if (!other) {
-			console.error(`Issue ${relation.issueId} not found.`);
-			process.exit(1);
+			fail("not_found", `Issue ${relation.issueId} not found.`, {
+				id: relation.issueId,
+			});
 		}
-		const result = await adapter.addRelation(
+		const related = await adapter.addRelation(
 			sourceId,
 			relation.type,
 			other.sourceId,
 		);
-		if (!result.success) {
-			console.error(
-				`Failed to relate ${taskId} to ${other.id}: ${result.error}`,
+		if (!related.success) {
+			fail(
+				"refused",
+				`Failed to relate ${taskId} to ${other.id}: ${related.error}`,
 			);
-			process.exit(1);
 		}
 		console.log(`   ${taskId} ${relation.type.replace("_", " ")} ${other.id}`);
 	}
@@ -194,8 +194,7 @@ Examples:
 	if (!parsed.issueId) {
 		task = cycleData?.tasks.find((t) => t.localStatus === "in-progress");
 		if (!task) {
-			console.error("No in-progress task. Specify issue ID.");
-			process.exit(1);
+			fail("not_found", "No in-progress task. Specify issue ID.");
 		}
 	} else {
 		task = cycleData
@@ -205,8 +204,9 @@ Examples:
 			const adapter = createAdapter(config);
 			const issue = await adapter.searchIssue(parsed.issueId);
 			if (!issue) {
-				console.error(`Issue ${parsed.issueId} not found.`);
-				process.exit(1);
+				fail("not_found", `Issue ${parsed.issueId} not found.`, {
+					id: parsed.issueId,
+				});
 			}
 			const sourceType = getSourceType(config);
 			task = sourceIssueToTask(issue, sourceType);
@@ -328,39 +328,38 @@ Examples:
 
 	if (!hasChanges && parsed.relations.length === 0) {
 		console.log("No changes specified.");
+		result({ id: task.id, changed: [], relations: [] });
 		process.exit(0);
 	}
 
 	const sourceId = getTaskSourceId(task);
 	if (!sourceId) {
-		console.error(`No source ID for ${task.id}.`);
-		process.exit(1);
+		fail("not_found", `No source ID for ${task.id}.`, { id: task.id });
 	}
 
 	console.log(`Updating ${task.id}...`);
 	const adapter = createAdapter(config);
 	if (fields.estimate !== undefined && !adapter.supportsEstimate) {
-		console.error(`${getSourceName(config)} has no estimate field.`);
-		process.exit(1);
+		fail("refused", `${getSourceName(config)} has no estimate field.`);
 	}
 	// Refused before the fields are written, so no edit half-lands
 	if (parsed.relations.length > 0 && !adapter.addRelation) {
-		console.error(
+		fail(
+			"refused",
 			`Relations are not supported by this source (${adapter.type}). Nothing changed.`,
 		);
-		process.exit(1);
 	}
 	if (hasChanges) {
-		const result = await adapter.updateIssue(sourceId, fields);
-		if (!result.success) {
-			console.error(`Failed: ${result.error}`);
-			process.exit(1);
+		const updated = await adapter.updateIssue(sourceId, fields);
+		if (!updated.success) {
+			fail("refused", `Failed: ${updated.error}`, { id: task.id });
 		}
 	}
 	await addRelations(adapter, task.id, sourceId, parsed.relations);
 
 	console.log(`\n✅ ${task.id} updated.`);
 
+	let refreshedTicket: Task | undefined;
 	if (cycleData) {
 		const refreshed = await adapter.getIssue(sourceId);
 		if (refreshed) {
@@ -371,6 +370,7 @@ Examples:
 				task.localStatus,
 			);
 			await recordSourceRead(updatedTask);
+			refreshedTicket = updatedTask;
 			console.log(`   Local cache updated.`);
 		} else {
 			console.error(
@@ -378,9 +378,14 @@ Examples:
 			);
 		}
 	}
+	result({
+		id: task.id,
+		changed: Object.keys(fields),
+		fields,
+		relations: parsed.relations,
+		cached: refreshedTicket !== undefined,
+		...(refreshedTicket ? { ticket: ticketData(refreshedTicket) } : {}),
+	});
 }
 
-edit().catch((error) => {
-	console.error(error instanceof Error ? error.message : error);
-	process.exitCode = 1;
-});
+edit().catch(reportError);

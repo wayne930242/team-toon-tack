@@ -10,6 +10,7 @@ import type {
 } from "../utils.js";
 import { bearerValue, credentialNames } from "./credential-names.js";
 import { parseEnv } from "./env.js";
+import { TttError } from "./machine/index.js";
 import { getPaths } from "./paths.js";
 
 export interface ProjectSettings {
@@ -26,7 +27,8 @@ export interface ProjectSettings {
 	statuses?: Config["statuses"];
 }
 const invalid = () =>
-	new Error(
+	new TttError(
+		"refused",
 		"Invalid project settings; expected only project fields, without credentials or personal data.",
 	);
 function text(v: unknown): string {
@@ -205,7 +207,8 @@ export function checkPin(
 			? local?.project_target !== targetPin(project)
 			: local?.project_target !== undefined
 	)
-		throw new Error(
+		throw new TttError(
+			"refused",
 			"Project target is new, changed or missing. Confirm the target with ttt init before using personal credentials.",
 		);
 }
@@ -311,7 +314,8 @@ export function verifyPublishable(
 		freeText.some((v) => Array.from(ids).some((id) => id && v.includes(id))) ||
 		values.some((v) => ids.has(v) || secrets.some((s) => v.includes(s)))
 	)
-		throw new Error(
+		throw new TttError(
+			"refused",
 			"Refusing to share a project field containing a personal ID or credential.",
 		);
 }

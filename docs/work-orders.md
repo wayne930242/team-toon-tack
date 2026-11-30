@@ -96,7 +96,7 @@ On a GitHub or GitLab workspace the order can travel in the train's pull or merg
 `export --to-pr` without `--handoff` keeps the PR's block current while this copy stays the writer.
 
 `export --to-pr` refuses from a handed-off copy, and over the PR's block of another order or of a newer revision, so a stale copy never replaces the handoff the receiver waits for.
-If the description cannot be written after the handoff, the command exits 1: take the copy back with `reclaim` and export again.
+If the description cannot be written after the handoff, the command exits nonzero: take the copy back with `reclaim` and export again.
 Other sources refuse `--to-pr` and `--from-pr`; paste the printed block instead.
 
 ```bash

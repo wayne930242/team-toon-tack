@@ -2,6 +2,7 @@
  * Trello REST API Client
  * Low-level wrapper for Trello API calls
  */
+import { type ErrorCode, httpErrorCode } from "./machine/index.js";
 
 const BASE_URL = "https://api.trello.com/1";
 
@@ -106,6 +107,11 @@ export class TrelloApiError extends Error {
 	) {
 		super(`Trello API error (${status}): ${body}`);
 		this.name = "TrelloApiError";
+	}
+
+	/** What the answer means in the exit-code table (lib/machine) */
+	get errorCode(): ErrorCode {
+		return httpErrorCode(this.status, /invalid id/i.test(this.body));
 	}
 }
 

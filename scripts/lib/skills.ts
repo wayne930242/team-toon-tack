@@ -7,6 +7,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { ErrorCode } from "./machine/index.js";
 
 const PACKAGE_NAME = "team-toon-tack";
 const SKILLS_DIR = "bundled-skills";
@@ -25,6 +26,7 @@ export interface BundledSkill {
 }
 
 export class SkillError extends Error {
+	readonly errorCode: ErrorCode = "not_found";
 	constructor(message: string) {
 		super(message);
 		this.name = "SkillError";

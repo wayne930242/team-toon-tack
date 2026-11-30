@@ -1,5 +1,6 @@
-import { select } from "@inquirer/prompts";
 import { getWorkflowStates } from "../lib/linear.js";
+import { fail, result } from "../lib/machine/index.js";
+import { select } from "../lib/machine/prompt.js";
 import { getFirstTodoStatus } from "../lib/status-helpers.js";
 import {
 	type Config,
@@ -17,8 +18,7 @@ export async function configureStatus(
 	const states = await getWorkflowStates(config, localConfig.team);
 
 	if (states.length === 0) {
-		console.error("No workflow states found for this team.");
-		process.exit(1);
+		fail("not_found", "No workflow states found for this team.");
 	}
 
 	const stateChoices = states.map((s) => ({
@@ -79,6 +79,7 @@ export async function configureStatus(
 
 	config.status_transitions = statusTransitions;
 	await saveConfig(config);
+	result({ statusTransitions });
 
 	console.log("\n✅ Status mappings updated:");
 	console.log(`  Todo: ${statusTransitions.todo}`);

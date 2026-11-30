@@ -8,6 +8,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { decode, encode } from "@toon-format/toon";
 import { handoffBody } from "./lib/handoff/block.js";
+import { type ErrorCode, EXIT_CODES } from "./lib/machine/index.js";
 import { makeGitRemote } from "./test-support/git-remote.js";
 import {
 	editForge,
@@ -103,7 +104,7 @@ test("a preview posts nothing; the post with its digest posts that body once", a
 test("a post without the preview's digest, or with a changed value, is refused", async () => {
 	const ws = workspace();
 	const none = await run(ws, base());
-	expect(none.exitCode).toBe(1);
+	expect(none.exitCode).toBe(EXIT_CODES.usage);
 	expect(none.stderr).toContain("--dry-run first");
 	const shown = await preview(ws);
 	const changed = await run(ws, [
@@ -113,33 +114,39 @@ test("a post without the preview's digest, or with a changed value, is refused",
 		"--at",
 		shown.at,
 	]);
-	expect(changed.exitCode).toBe(1);
+	expect(changed.exitCode).toBe(EXIT_CODES.conflict);
 	expect(changed.stderr).toContain("not the one previewed");
 	expect(comments(ws)).toEqual([]);
 });
 
 test("each value that fails verification is refused before the preview", async () => {
 	const ws = workspace();
-	const cases: [string[], RegExp][] = [
-		[["--head", repo.local], /is not origin\/feat\/x/],
-		[["--tests", `bun test @ ${repo.other} = pass`], /is not on the branch/],
+	const cases: [string[], RegExp, ErrorCode][] = [
+		[["--head", repo.local], /is not origin\/feat\/x/, "conflict"],
+		[
+			["--tests", `bun test @ ${repo.other} = pass`],
+			/is not on the branch/,
+			"refused",
+		],
 		[
 			["--reviewed-head", repo.other, "--review", "P0/P1=0"],
 			/is not on the branch/,
+			"refused",
 		],
-		[["--pr", "8"], /--pr 8 is not open/],
-		[["--pr", "3"], /--pr 3 is not a pull request/],
-		[["--pr", "9"], /--pr 9 comes from another repository/],
-		[["--next", "two\nlines"], /--next must be one line/],
-		[["--blocker", "a\nb"], /--blocker must be one line/],
-		[["--next", "Check tests[2]: a,b"], /would not read back/],
+		[["--pr", "8"], /--pr 8 is not open/, "refused"],
+		[["--pr", "3"], /--pr 3 is not a pull request/, "not_found"],
+		[["--pr", "9"], /--pr 9 comes from another repository/, "refused"],
+		[["--next", "two\nlines"], /--next must be one line/, "usage"],
+		[["--blocker", "a\nb"], /--blocker must be one line/, "usage"],
+		[["--next", "Check tests[2]: a,b"], /would not read back/, "refused"],
 		[
 			["--reviewed-head", repo.pushed, "--review", "x [1]: y"],
 			/would not read back/,
+			"refused",
 		],
-		[["--order", "skald/2026-11-30-a"], /not a work order/],
+		[["--order", "skald/2026-11-30-a"], /not a work order/, "refused"],
 	];
-	for (const [extra, refusal] of cases) {
+	for (const [extra, refusal, code] of cases) {
 		const args = base();
 		const inPlace = extra[0] === "--head" || extra[0] === "--next";
 		if (extra[0] === "--head") args[4] = extra[1];
@@ -149,7 +156,7 @@ test("each value that fails verification is refused before the preview", async (
 			...(inPlace ? [] : extra),
 			"--dry-run",
 		]);
-		expect(shown.exitCode, extra.join(" ")).toBe(1);
+		expect(shown.exitCode, extra.join(" ")).toBe(EXIT_CODES[code]);
 		expect(shown.stderr).toMatch(refusal);
 		expect(shown.stdout).toBe("");
 	}
@@ -200,7 +207,7 @@ test("--release refuses a ticket the user is not assigned to, posting nothing", 
 		"--at",
 		shown.at,
 	]);
-	expect(posted.exitCode).toBe(1);
+	expect(posted.exitCode).toBe(EXIT_CODES.refused);
 	expect(posted.stderr).toContain("not assigned to wayne930242");
 	expect(comments(ws)).toEqual([]);
 });
@@ -208,7 +215,7 @@ test("--release refuses a ticket the user is not assigned to, posting nothing", 
 test("--release on a source without a mapped in-progress label is refused", async () => {
 	const ws = makeGitHubWorkspace({ "3": { assignees: ["wayne930242"] } });
 	const shown = await run(ws, [...base(["--release"]), "--dry-run"]);
-	expect(shown.exitCode).toBe(1);
+	expect(shown.exitCode).toBe(EXIT_CODES.refused);
 	expect(shown.stderr).toContain("no claim to release");
 });
 
@@ -261,7 +268,7 @@ test("--order names a local order holding the ticket; --release is refused for s
 	const shown = await preview(ws, ["--order", ORDER]);
 	expect(shown.body).toContain(`order: ${ORDER}`);
 	const release = await run(ws, [...base(["--release"]), "--dry-run"]);
-	expect(release.exitCode).toBe(1);
+	expect(release.exitCode).toBe(EXIT_CODES.refused);
 	expect(release.stderr).toContain(
 		`work order ${ORDER} holds SKALD-3; hand the order off with 'ttt order export ${ORDER} --handoff'`,
 	);
@@ -282,10 +289,10 @@ test("on GitLab, --pr is an open merge request of the branch, and --release take
 		},
 	);
 	const wrong = await run(ws, [...base(["--pr", "8"]), "--dry-run"]);
-	expect(wrong.exitCode).toBe(1);
+	expect(wrong.exitCode).toBe(EXIT_CODES.refused);
 	expect(wrong.stderr).toContain("--pr 8 is the pull request of other");
 	const fork = await run(ws, [...base(["--pr", "9"]), "--dry-run"]);
-	expect(fork.exitCode).toBe(1);
+	expect(fork.exitCode).toBe(EXIT_CODES.refused);
 	expect(fork.stderr).toContain("--pr 9 comes from another repository");
 	const shown = await preview(ws, ["--pr", "!7", "--release"]);
 	expect(shown.body).toContain("pr: 7");
@@ -314,7 +321,7 @@ test("--release that the source refuses posts nothing and exits 1", async () => 
 		undefined,
 		repo.checkout,
 	);
-	expect(posted.exitCode).toBe(1);
+	expect(posted.exitCode).toBe(EXIT_CODES.refused);
 	expect(posted.stderr).toContain("release of SKALD-3 refused");
 	expect(comments(ws)).toEqual([]);
 });
@@ -330,7 +337,7 @@ test("--release that succeeds but whose post fails says so and exits 1", async (
 		undefined,
 		repo.checkout,
 	);
-	expect(posted.exitCode).toBe(1);
+	expect(posted.exitCode).toBe(EXIT_CODES.refused);
 	expect(posted.stderr).toContain(
 		"released; handoff not posted: preview again without --release",
 	);

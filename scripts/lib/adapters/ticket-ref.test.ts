@@ -10,6 +10,7 @@ import {
 	runCli,
 } from "../../test-support/linear-workspace.js";
 import type { Config } from "../../utils.js";
+import { EXIT_CODES } from "../machine/index.js";
 import { SOURCES } from "./registry.js";
 
 const LINEAR: Config = { teams: {}, users: {} };
@@ -131,7 +132,10 @@ test("every command refuses a pull request id before it reads or writes anything
 	];
 	for (const [script, args] of runs) {
 		const run = await runCli(ws, script, args);
-		expect({ script, exitCode: run.exitCode }).toEqual({ script, exitCode: 1 });
+		expect({ script, exitCode: run.exitCode }).toEqual({
+			script,
+			exitCode: EXIT_CODES.usage,
+		});
 		expect({ script, stderr: run.stderr }).toEqual({
 			script,
 			stderr: expect.stringContaining("is a pull request"),
@@ -246,7 +250,10 @@ test("every command refuses a merge request id on GitLab before it reads or writ
 	];
 	for (const [script, args] of runs) {
 		const run = await runCli(ws, script, args);
-		expect({ script, exitCode: run.exitCode }).toEqual({ script, exitCode: 1 });
+		expect({ script, exitCode: run.exitCode }).toEqual({
+			script,
+			exitCode: EXIT_CODES.usage,
+		});
 		expect({ script, stderr: run.stderr }).toEqual({
 			script,
 			stderr: expect.stringContaining("is a merge request"),

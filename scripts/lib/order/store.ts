@@ -46,6 +46,7 @@ export function defaultProject(): string {
 	} catch {
 		throw new OrderError(
 			`Cannot derive a project name from "${name}"; pass --project <name>.`,
+			"usage",
 		);
 	}
 	return name;
@@ -76,6 +77,7 @@ async function withProjectLock<T>(
 		(holder) =>
 			new OrderError(
 				`Orders of project ${project} are locked by ${holder} (${lockPath}). Retry in a moment.`,
+				"conflict",
 			),
 		fn,
 	);
@@ -101,6 +103,7 @@ export async function withCloseLock<T>(
 		(holder) =>
 			new OrderError(
 				`Another 'ttt order close ${id}' is running (${lockPath}: ${holder}). Wait for it to finish; if none runs on this machine, remove the file.`,
+				"conflict",
 			),
 		fn,
 		{ waitMs: CLOSE_WAIT_MS },
@@ -158,6 +161,7 @@ export async function loadOrder(id: string): Promise<WorkOrder> {
 	if (!order) {
 		throw new OrderError(
 			`Order ${id} not found in ${ordersDir()}. 'ttt order list --all' shows the orders on this machine; 'ttt order import <file>' brings one in.`,
+			"not_found",
 		);
 	}
 	return order;
@@ -264,7 +268,7 @@ export async function openOrder(
 			);
 		const id = `${options.project}/${code}`;
 		if (existing.some((o) => o.id === id)) {
-			throw new OrderError(`Order ${id} already exists.`);
+			throw new OrderError(`Order ${id} already exists.`, "conflict");
 		}
 		return writeOrderFile(newOrder(id, stamp, options.reviewer));
 	});
@@ -302,6 +306,7 @@ function assertTicketsFree(
 		if (busy.length > 0) {
 			throw new OrderError(
 				`${busy.map((t) => t.id).join(", ")} already in order ${other.id}. Drop it there first ('ttt order drop ${other.id} <ticket> --reason ...').`,
+				"conflict",
 			);
 		}
 	}
@@ -331,6 +336,7 @@ export async function checkClaimTarget(
 	if (target.order !== "auto" && target.project && target.project !== project) {
 		throw new OrderError(
 			`--project ${target.project} does not match order ${target.order}.`,
+			"usage",
 		);
 	}
 	const existing = await listOrders(project);
@@ -413,6 +419,7 @@ export async function resolveTargetId(
 	if (target.order !== "auto" && target.project && target.project !== project) {
 		throw new OrderError(
 			`--project ${target.project} does not match order ${target.order}.`,
+			"usage",
 		);
 	}
 	if (target.order !== "auto") return target.order;

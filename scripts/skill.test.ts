@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { EXIT_CODES } from "./lib/machine/index.js";
 
 const repo = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const { version } = JSON.parse(
@@ -76,10 +77,10 @@ test("ttt skill prints a skill with its pages in the header, one page, or what e
 	assert.match(page.stdout, /\n# Work orders: coordinator\n/);
 
 	const unknown = skill("no-such-skill");
-	assert.equal(unknown.exitCode, 1);
+	assert.equal(unknown.exitCode, EXIT_CODES.not_found);
 	assert.match(unknown.stderr, new RegExp(`Bundled skills: ${SKILL}`));
 	const noPage = skill(SKILL, "../index");
-	assert.equal(noPage.exitCode, 1);
+	assert.equal(noPage.exitCode, EXIT_CODES.not_found);
 	assert.match(
 		noPage.stderr,
 		/Pages: forges, handoff, local, orders-coordinator, orders-integrator/,

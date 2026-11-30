@@ -8,6 +8,7 @@ import {
 	sourceOf,
 } from "../lib/adapters/index.js";
 import { applyLocalStatus } from "../lib/local-status.js";
+import { fail } from "../lib/machine/index.js";
 import { sourceIssueToTask } from "../lib/remote-task.js";
 import {
 	getStatusTransitions,
@@ -179,10 +180,11 @@ export async function resolveTasks(
 	}
 
 	if (missing.length > 0) {
-		console.error(
+		fail(
+			"not_found",
 			`Issue ${missing.join(", ")} not found in local data or at the source (use the full ID, e.g. MP-123). No ticket claimed.`,
+			{ missing },
 		);
-		process.exit(1);
 	}
 	return { tasks, fetched };
 }

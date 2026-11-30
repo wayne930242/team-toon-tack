@@ -1,6 +1,18 @@
+import { result } from "../lib/machine/index.js";
 import type { Config, LocalConfig } from "../utils.js";
 
 export function showConfig(config: Config, localConfig: LocalConfig): void {
+	result({
+		source: config.source?.type ?? "linear",
+		team: localConfig.team,
+		teams: localConfig.teams ?? [localConfig.team],
+		currentUser: localConfig.current_user,
+		labels: localConfig.labels ?? [],
+		excludeLabels: localConfig.exclude_labels ?? [],
+		statusTransitions: config.status_transitions ?? null,
+		statusSource: localConfig.status_source ?? "remote",
+		completionMode: localConfig.completion_mode ?? null,
+	});
 	console.log("📋 Current Configuration:\n");
 
 	// Teams

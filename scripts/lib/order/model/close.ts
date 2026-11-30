@@ -28,7 +28,10 @@ export function recordMerge(
 	}
 	const recorded = order.train.merged_commit;
 	if (!mergedCommit && !recorded) {
-		throw new OrderError("close needs --merged <sha> (the merge commit).");
+		throw new OrderError(
+			"close needs --merged <sha> (the merge commit).",
+			"usage",
+		);
 	}
 	if (mergedCommit) assertSha(mergedCommit, "--merged");
 	if (mergedCommit && recorded && mergedCommit !== recorded) {

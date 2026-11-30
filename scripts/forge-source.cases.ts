@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { decode } from "@toon-format/toon";
 import { forgeLabelCases } from "./forge-label.cases.js";
+import { EXIT_CODES } from "./lib/machine/index.js";
 import type { ForgeIssueSeed, ForgeState } from "./test-support/forge-mock.js";
 import {
 	type ForgeWorkspaceOptions,
@@ -165,7 +166,7 @@ export function forgeSourceCases(fx: ForgeFixture): void {
 			expect(run.stdout).toContain("second");
 		}
 		const missing = await runCli(ws, "show.ts", ["404", "--remote"]);
-		expect(missing.exitCode).toBe(1);
+		expect(missing.exitCode).toBe(EXIT_CODES.not_found);
 		expect(missing.stderr).toContain(`Issue SKALD-404 not found in ${name}.`);
 	});
 
@@ -194,16 +195,20 @@ export function forgeSourceCases(fx: ForgeFixture): void {
 	test(`${name}: a failed single lookup leaves cycle.toon as it was (C4)`, async () => {
 		const ws = fx.workspace(ISSUES, { localIds: ["SKALD-1", "SKALD-3"] });
 		const before = readCycleText(ws);
-		for (const status of ["500", "403", "429"]) {
+		for (const [status, code] of [
+			["500", EXIT_CODES.network],
+			["403", EXIT_CODES.auth],
+			["429", EXIT_CODES.network],
+		] as const) {
 			const run = await runCli(ws, "sync.ts", ["SKALD-3"], {
 				MOCK_FORGE_FAIL_ISSUE: `3:${status}`,
 			});
-			expect(run.exitCode).toBe(1);
+			expect(run.exitCode).toBe(code);
 			expect(run.stderr).toContain(`${name} API error (${status})`);
 			expect(readCycleText(ws)).toBe(before);
 		}
 		const absent = await runCli(ws, "sync.ts", ["SKALD-9"]);
-		expect(absent.exitCode).toBe(1);
+		expect(absent.exitCode).toBe(EXIT_CODES.not_found);
 		expect(absent.stderr).toContain("Issue SKALD-9 not found.");
 		expect(readCycleText(ws)).toBe(before);
 	});
@@ -255,7 +260,7 @@ export function forgeSourceCases(fx: ForgeFixture): void {
 		const run = await runCli(ws, "sync.ts", [], {
 			MOCK_FORGE_FAIL_REPO: "404",
 		});
-		expect(run.exitCode).toBe(1);
+		expect(run.exitCode).toBe(EXIT_CODES.not_found);
 		expect(run.stderr).toContain(
 			`${name} API error (404) reading ${project} on ${fx.host}`,
 		);
@@ -264,7 +269,7 @@ export function forgeSourceCases(fx: ForgeFixture): void {
 	test(`${name}: ttt config teams refuses`, async () => {
 		const ws = fx.workspace(ISSUES);
 		const run = await runCli(ws, "config.ts", ["teams"]);
-		expect(run.exitCode).toBe(1);
+		expect(run.exitCode).toBe(EXIT_CODES.refused);
 		expect(run.stderr).toContain(`${name} has none`);
 	});
 
@@ -324,7 +329,7 @@ export function forgeSourceCases(fx: ForgeFixture): void {
 			undefined,
 			ws.dir,
 		);
-		expect(run.exitCode).toBe(1);
+		expect(run.exitCode).toBe(EXIT_CODES.usage);
 		expect(run.stderr).toContain(
 			'--in-review-label "nope" is not a label of this repo',
 		);
@@ -447,7 +452,7 @@ export function forgeSourceCases(fx: ForgeFixture): void {
 			undefined,
 			ws.dir,
 		);
-		expect(run.exitCode).toBe(1);
+		expect(run.exitCode).toBe(EXIT_CODES.usage);
 		expect(run.stderr).toContain(fx.missingRepoMessage);
 		expect(run.requests).toEqual([]);
 	});

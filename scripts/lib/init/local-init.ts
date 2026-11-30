@@ -5,7 +5,6 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { input } from "@inquirer/prompts";
 import { decode, encode } from "@toon-format/toon";
 import type {
 	Config,
@@ -22,6 +21,8 @@ import {
 	type LocalStatusDef,
 	type LocalStatusType,
 } from "../local/types.js";
+import { classify, type ErrorCode, exitAs } from "../machine/index.js";
+import { input } from "../machine/prompt.js";
 import type { InitOptions, InitPaths } from "./types.js";
 
 /** Linear's default workflow for a new team. */
@@ -38,7 +39,9 @@ const TYPE_PATTERNS: [RegExp, LocalStatusType][] = [
 	[/progress|doing|review|test|qa|start|active|wip|working/i, "started"],
 ];
 
-export class InitError extends Error {}
+export class InitError extends Error {
+	readonly errorCode: ErrorCode = "usage";
+}
 
 /** A key from any name: lower case, runs of other characters become `_`. */
 export function slugKey(name: string): string {
@@ -302,7 +305,8 @@ export async function initLocal(
 	} catch (error) {
 		if (error instanceof Error) {
 			console.error(`Error: ${error.message}`);
-			process.exit(1);
+			const { code, message, details } = classify(error);
+			exitAs(code === "internal" ? "usage" : code, message, details);
 		}
 		throw error;
 	}

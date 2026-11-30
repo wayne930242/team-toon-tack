@@ -15,6 +15,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { EXIT_CODES } from "./lib/machine/index.js";
 import { makeGitHubWorkspace } from "./test-support/github-workspace.js";
 import { makeGitLabWorkspace } from "./test-support/gitlab-workspace.js";
 import {
@@ -85,7 +86,7 @@ for (const resolve of [false, true]) {
 				undefined,
 				ws.dir,
 			);
-			expect(result.exitCode, result.stdout).toBe(1);
+			expect(result.exitCode, result.stdout).toBe(EXIT_CODES.usage);
 			for (const piece of [flag, input, available].filter(Boolean))
 				expect(result.stderr).toContain(piece);
 			for (const file of ["config.toon", "local.toon", ".gitignore"])
@@ -135,7 +136,7 @@ for (const verb of ["init", "resolve"]) {
 	] as const)
 		test(`Trello selection ${verb}: ${flag} rejects ${bad}`, async () => {
 			const { ws, run } = await invoke([...args]);
-			expect(run.exitCode).toBe(1);
+			expect(run.exitCode).toBe(EXIT_CODES.usage);
 			expect(run.stderr).toContain(flag);
 			expect(run.stderr).toContain(bad);
 			expect(existsSync(fixtureConfig(ws.dir))).toBe(false);
@@ -146,7 +147,7 @@ for (const verb of ["init", "resolve"]) {
 	])
 		test(`Trello selection ${verb}: ${name} and ${id} are mutually exclusive`, async () => {
 			const { run } = await invoke([name, id]);
-			expect(run.exitCode).toBe(1);
+			expect(run.exitCode).toBe(EXIT_CODES.usage);
 			expect(run.stderr).toContain(name.split("=")[0]);
 			expect(run.stderr).toContain(id.split("=")[0]);
 			expect(run.requests).toEqual([]);
@@ -244,7 +245,7 @@ test("ttt init --source github without a terminal and without -y fails naming --
 		undefined,
 		ws.dir,
 	);
-	expect(run.exitCode).toBe(1);
+	expect(run.exitCode).toBe(EXIT_CODES.usage);
 	expect(run.stderr).toContain("--source github needs --repo <owner/name>");
 	expect(run.requests).toEqual([]);
 });
@@ -259,7 +260,7 @@ test("ttt init --source gitlab without a terminal fails naming --project", async
 		undefined,
 		ws.dir,
 	);
-	expect(run.exitCode).toBe(1);
+	expect(run.exitCode).toBe(EXIT_CODES.usage);
 	expect(run.stderr).toContain("--source gitlab needs --project <group/name>");
 	expect(run.requests).toEqual([]);
 });
@@ -274,7 +275,7 @@ test("ttt init --source trello without a terminal fails naming its credential fl
 		undefined,
 		ws.dir,
 	);
-	expect(run.exitCode).toBe(1);
+	expect(run.exitCode).toBe(EXIT_CODES.auth);
 	expect(run.stderr).toContain("--trello-key");
 });
 
@@ -343,7 +344,7 @@ test("ttt init --auth token with an empty variable fails naming it, before any r
 		undefined,
 		ws.dir,
 	);
-	expect(run.exitCode).toBe(1);
+	expect(run.exitCode).toBe(EXIT_CODES.auth);
 	expect(run.stderr).toContain("the variable --token-env names is empty");
 	expect(run.stderr).not.toContain("TTT_TEST_TOKEN");
 	expect(run.requests).toEqual([]);
@@ -447,7 +448,7 @@ test("ttt init never echoes a token passed by mistake to --token-env or --auth",
 			ws.dir,
 		);
 		const value = (mistake.at(-1) ?? "").split("=").at(-1) ?? "";
-		expect(run.exitCode, mistake.join(" ")).toBe(1);
+		expect(run.exitCode, mistake.join(" ")).toBe(EXIT_CODES.usage);
 		expect(run.stdout + run.stderr, mistake.join(" ")).not.toContain(value);
 		expect(run.requests).toEqual([]);
 	}
@@ -498,7 +499,7 @@ test("ttt init --app-slug names the GitHub App in source.github.app_slug", async
 		undefined,
 		ws.dir,
 	);
-	expect(bad.exitCode).toBe(1);
+	expect(bad.exitCode).toBe(EXIT_CODES.usage);
 	expect(bad.stderr).toContain("--app-slug takes");
 });
 

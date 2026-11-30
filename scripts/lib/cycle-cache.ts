@@ -16,6 +16,7 @@ import { decode, encode } from "@toon-format/toon";
 import type { CycleData, Task } from "../utils.js";
 import { writeFileAtomic } from "./atomic-file.js";
 import { withFileLock } from "./file-lock.js";
+import type { ErrorCode } from "./machine/index.js";
 import { refuseDuringMigration } from "./migration-marker.js";
 import { getPaths } from "./paths.js";
 
@@ -302,6 +303,7 @@ export async function writeTickets<W extends Writer>(
 
 /** A write would leave two tickets in cycle.toon under one id. */
 export class TicketIdTakenError extends Error {
+	readonly errorCode: ErrorCode = "conflict";
 	constructor(message: string) {
 		super(message);
 		this.name = "TicketIdTakenError";

@@ -17,6 +17,7 @@ export function assertSegment(value: string, what: string): void {
 	if (!SEGMENT.test(value)) {
 		throw new OrderError(
 			`Invalid ${what} "${value}": use letters, digits, ".", "_" or "-", starting with a letter or digit.`,
+			"usage",
 		);
 	}
 }
@@ -25,6 +26,7 @@ export function assertSha(value: string, flag: string): void {
 	if (!SHA.test(value)) {
 		throw new OrderError(
 			`${flag} expects a commit SHA (7-40 hex characters), got "${value}".`,
+			"usage",
 		);
 	}
 }
@@ -34,6 +36,7 @@ export function parseOrderId(id: string): { project: string; code: string } {
 	if (parts.length !== 2) {
 		throw new OrderError(
 			`Invalid order id "${id}": expected <project>/<code>, e.g. app/2026-11-11-a.`,
+			"usage",
 		);
 	}
 	const [project, code] = parts;
@@ -130,6 +133,7 @@ export function requireTicket(order: WorkOrder, ticketId: string): OrderTicket {
 	if (!ticket) {
 		throw new OrderError(
 			`${ticketId} is not in order ${order.id}. Add it with 'ttt claim ${ticketId} --order ${order.id}'.`,
+			"not_found",
 		);
 	}
 	return ticket;

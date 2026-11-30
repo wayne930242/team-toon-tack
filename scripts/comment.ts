@@ -2,6 +2,7 @@
 
 import { readFileSync } from "node:fs";
 import { createAdapter } from "./lib/adapters/index.js";
+import { fail, reportError, result } from "./lib/machine/index.js";
 import { assigneeFields } from "./lib/remote-task.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
@@ -43,17 +44,19 @@ function readBody(file: string): string {
 	try {
 		bytes = readFileSync(file === "-" ? 0 : file);
 	} catch (error) {
-		console.error(
+		fail(
+			"not_found",
 			`Error: cannot read ${file === "-" ? "stdin" : file}: ${(error as Error).message}`,
+			{ file },
 		);
-		process.exit(1);
 	}
 	const body = bytes.toString("utf8");
 	if (!body.trim()) {
-		console.error(
+		fail(
+			"usage",
 			`Error: ${file === "-" ? "stdin" : file} is empty; nothing to post.`,
+			{ file },
 		);
-		process.exit(1);
 	}
 	return body;
 }
@@ -109,13 +112,11 @@ Examples:
 	const { issueId: argIssueId, message: flagMessage, file } = parseArgs(args);
 
 	if (flagMessage !== undefined && file !== undefined) {
-		console.error("Error: give the body with -m or --file, not both.");
-		process.exit(1);
+		fail("usage", "Error: give the body with -m or --file, not both.");
 	}
 	const message = file !== undefined ? readBody(file) : flagMessage;
 	if (!message) {
-		console.error("Message is required. Use -m <message> or --file <path|->");
-		process.exit(1);
+		fail("usage", "Message is required. Use -m <message> or --file <path|->");
 	}
 
 	const config = await loadConfig();
@@ -130,16 +131,15 @@ Examples:
 	let issueId = argTicket;
 
 	if (!issueId) {
-		if (!data) {
-			console.error("No cycle data found. Run ttt sync first.");
-			process.exit(1);
-		}
+		if (!data) fail("not_found", "No cycle data found. Run ttt sync first.");
 		const inProgressTask = data.tasks.find(
 			(t) => t.localStatus === "in-progress",
 		);
 		if (!inProgressTask) {
-			console.error("No in-progress task found. Specify issue ID explicitly.");
-			process.exit(1);
+			fail(
+				"not_found",
+				"No in-progress task found. Specify issue ID explicitly.",
+			);
 		}
 		task = inProgressTask;
 		issueId = task.id;
@@ -151,8 +151,7 @@ Examples:
 			);
 			task = await fetchTaskFromRemote(issueId, config);
 			if (!task) {
-				console.error(`Issue ${issueId} not found.`);
-				process.exit(1);
+				fail("not_found", `Issue ${issueId} not found.`, { id: issueId });
 			}
 			issueId = task.id;
 		}
@@ -160,23 +159,19 @@ Examples:
 
 	const sourceId = task.sourceId ?? task.linearId;
 	if (!sourceId) {
-		console.error(`No source ID found for ${issueId}.`);
-		process.exit(1);
+		fail("not_found", `No source ID found for ${issueId}.`, { id: issueId });
 	}
 
 	const adapter = createAdapter(config);
-	const result = await adapter.addComment(sourceId, message);
+	const added = await adapter.addComment(sourceId, message);
 
-	if (result.success) {
+	if (added.success) {
 		const sourceName = getSourceName(config);
 		console.log(`${sourceName}: Comment added to ${issueId}`);
+		result({ id: issueId, sourceId, commented: true, length: message.length });
 	} else {
-		console.error(`Failed to add comment: ${result.error}`);
-		process.exit(1);
+		fail("refused", `Failed to add comment: ${added.error}`, { id: issueId });
 	}
 }
 
-comment().catch((error) => {
-	console.error(error instanceof Error ? error.message : error);
-	process.exitCode = 1;
-});
+comment().catch(reportError);

@@ -1,6 +1,14 @@
 import { sourceOf } from "./lib/adapters/registry.js";
+import { reportError, result } from "./lib/machine/index.js";
+import { lastPush } from "./lib/sync/push.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
-import { getPaths, loadConfig, loadLocalConfig } from "./utils.js";
+import {
+	getPaths,
+	getSourceType,
+	loadConfig,
+	loadCycleData,
+	loadLocalConfig,
+} from "./utils.js";
 
 async function sync() {
 	const args = process.argv.slice(2);
@@ -18,8 +26,8 @@ Arguments:
               '#42', SKALD-42, owner/repo#42, or the issue URL, and on
               GitLab group/project#42; a pull or merge request is
               refused). A ticket the
-              source does not have, or a failed lookup, exits 1 and
-              changes nothing. With --update, only this ticket is pushed.
+              source does not have (exit 7), or a failed lookup, exits
+              nonzero and changes nothing. With --update, only this ticket is pushed.
 
 Options:
   --all       Sync all issues regardless of status (default: only Todo/In Progress)
@@ -29,7 +37,7 @@ Options:
               ticket is read at the source first and that read decides: a
               ticket closed there (done, canceled) is not reopened. A
               ticket the source refuses keeps its local status; the rest
-              still go and the sync exits 1. Without it, sync never writes
+              still go and the sync exits 3. Without it, sync never writes
               to the source.
 
 What it does:
@@ -81,6 +89,11 @@ Examples:
 		console.log(
 			"Source is the local board (.ttt/local): nothing to sync. Commands update the board directly; 'ttt show --remote' lists the whole board.",
 		);
+		result({
+			source: getSourceType(config),
+			synced: false,
+			reason: "local-board",
+		});
 		return;
 	}
 	const syncer = await source.loadSync();
@@ -90,9 +103,33 @@ Examples:
 		singleIssueId,
 		outputPath,
 	});
+	const data = await loadCycleData();
+	const tickets = (data?.tasks ?? []).filter(
+		(t) => !singleIssueId || t.id === singleIssueId,
+	);
+	result({
+		source: getSourceType(config),
+		synced: true,
+		all: syncAll,
+		single: singleIssueId ?? null,
+		cycle: data
+			? { id: data.cycleId, name: data.cycleName, updatedAt: data.updatedAt }
+			: null,
+		count: tickets.length,
+		tickets: tickets.map((t) => ({
+			id: t.id,
+			title: t.title,
+			status: t.status,
+			localStatus: t.localStatus,
+		})),
+		push: shouldUpdate
+			? {
+					pushed: lastPush?.pushed ?? 0,
+					failed: lastPush?.failed ?? [],
+					reviewed: lastPush?.reviewed ?? [],
+				}
+			: null,
+	});
 }
 
-sync().catch((error) => {
-	console.error(error instanceof Error ? error.message : error);
-	process.exitCode = 1;
-});
+sync().catch(reportError);

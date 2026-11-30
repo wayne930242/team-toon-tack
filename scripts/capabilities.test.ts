@@ -42,7 +42,7 @@ test("ttt capabilities --toon names the version, features, sources, and the work
 	expect(run.requests).toEqual([]);
 	expect(decode(run.stdout)).toEqual({
 		ttt: version,
-		features: ["capabilities", "show-toon", "comment-file", "handoff"],
+		features: ["capabilities", "show-toon", "comment-file", "handoff", "json"],
 		sources: ["linear", "trello", "local", "github", "gitlab"],
 		workspace: {
 			source: "github",

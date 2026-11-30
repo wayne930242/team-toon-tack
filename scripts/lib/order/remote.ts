@@ -56,6 +56,7 @@ export async function connectRemote(
 	if (!teamId) {
 		throw new OrderError(
 			`Team "${localConfig.team}" from local.toon is not in config.toon; run 'ttt init' or fix the team key.`,
+			"not_found",
 		);
 	}
 	const adapter = createAdapter(config);
@@ -101,6 +102,7 @@ export async function moveToStatus(
 	if (!status) {
 		throw new OrderError(
 			`Status "${statusName}" does not exist at the source. Available: ${remote.statuses.map((s) => s.name).join(", ")}.`,
+			"not_found",
 		);
 	}
 

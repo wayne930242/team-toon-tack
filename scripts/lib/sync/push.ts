@@ -8,6 +8,7 @@ import type {
 	StatusTransitions,
 	Task,
 } from "../../utils.js";
+import { markFailed } from "../machine/index.js";
 import { getReviewStatuses } from "../status-helpers.js";
 
 /**
@@ -108,6 +109,9 @@ export interface PushResult {
 	/** When the push ran */
 	at: string;
 }
+
+/** The push this run made (`ttt sync --update`), for its --json result. */
+export let lastPush: PushResult | undefined;
 
 /** The progress line a push starts with; the caller prints it before its queries. */
 export function announcePush(sourceName: string): void {
@@ -226,9 +230,9 @@ export function reportPushFailures(
 	result: PushResult | undefined,
 	sourceName: string,
 ): void {
+	lastPush = result;
 	if (!result || result.failed.length === 0) return;
-	console.error(
-		`Not pushed to ${sourceName}: ${result.failed.join(", ")}. Their local status is kept; rerun 'ttt sync --update' to push them.`,
-	);
-	process.exitCode = 1;
+	const message = `Not pushed to ${sourceName}: ${result.failed.join(", ")}. Their local status is kept; rerun 'ttt sync --update' to push them.`;
+	console.error(message);
+	markFailed("refused", message, { notPushed: result.failed });
 }

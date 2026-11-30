@@ -15,6 +15,7 @@ import {
 	forgeSourceCases,
 } from "./forge-source.cases.js";
 import { forgeWriteCases } from "./forge-writes.cases.js";
+import { EXIT_CODES } from "./lib/machine/index.js";
 import {
 	editForge,
 	readCycleText,
@@ -114,7 +115,10 @@ test("GitLab: merge requests, incidents, work items, and other projects or hosts
 	];
 	for (const [input, message] of cases) {
 		const run = await runCli(ws, "show.ts", [input, "--remote"]);
-		expect({ input, exitCode: run.exitCode }).toEqual({ input, exitCode: 1 });
+		expect({ input, exitCode: run.exitCode }).toEqual({
+			input,
+			exitCode: EXIT_CODES.usage,
+		});
 		expect(run.stderr).toContain(message);
 		expect({ input, requests: run.requests }).toEqual({ input, requests: [] });
 	}
@@ -152,7 +156,7 @@ test("GitLab single assignee: a ticket assigned to someone else is refused befor
 	);
 	const before = readCycleText(ws);
 	const run = await runCli(ws, "claim.ts", ["SKALD-1"]);
-	expect(run.exitCode).toBe(1);
+	expect(run.exitCode).toBe(EXIT_CODES.refused);
 	expect(run.stderr).toContain(
 		"it is assigned to octocat, and this forge keeps one assignee: claiming would replace them",
 	);
@@ -174,7 +178,7 @@ test("GitLab single assignee: a claimer assigned between the label and the assig
 	const run = await runCli(ws, "claim.ts", ["SKALD-1"], {
 		MOCK_FORGE_CONTEST: "1:octocat",
 	});
-	expect(run.exitCode).toBe(1);
+	expect(run.exitCode).toBe(EXIT_CODES.refused);
 	expect(run.stderr).toContain("assigned to octocat");
 	const issue = readForge(ws).issues["1"];
 	expect(issue.assignees).toEqual(["octocat"]);
@@ -197,7 +201,7 @@ test("GitLab configured for several assignees on a single-assignee plan: the cla
 		},
 	);
 	const run = await runCli(ws, "claim.ts", ["SKALD-1"]);
-	expect(run.exitCode).toBe(1);
+	expect(run.exitCode).toBe(EXIT_CODES.refused);
 	expect(run.stderr).toContain(
 		"GitLab kept one assignee: this GitLab keeps one per issue, so set source.gitlab.multi_assignee to false",
 	);
@@ -212,7 +216,7 @@ test("GitLab: cancel without labels.canceled is refused naming the key, before a
 		{ labels: { in_progress: LABEL }, localIds: ["SKALD-1"] },
 	);
 	const run = await runCli(ws, "cancel.ts", ["SKALD-1", "--yes"]);
-	expect(run.exitCode).toBe(1);
+	expect(run.exitCode).toBe(EXIT_CODES.refused);
 	expect(run.stderr).toContain("source.gitlab.labels.canceled");
 	expect(run.stderr).toContain("ttt label bind canceled");
 	expect(run.requests).toEqual([]);
@@ -222,7 +226,7 @@ test("GitLab: cancel without labels.canceled is refused naming the key, before a
 test("GitLab: --parent is refused before any write", async () => {
 	const ws = makeGitLabWorkspace({ "1": {} }, { labels: MAPPED });
 	const run = await runCli(ws, "create.ts", ["-t", "Child", "--parent", "1"]);
-	expect(run.exitCode).toBe(1);
+	expect(run.exitCode).toBe(EXIT_CODES.refused);
 	expect(run.stderr).toContain(
 		"GitLab child items need the work-items API, so ttt refuses --parent on GitLab",
 	);
@@ -235,7 +239,7 @@ test("GitLab: a token without the api scope is named in the error", async () => 
 	const run = await runCli(ws, "comment.ts", ["1", "-m", "x"], {
 		MOCK_GITLAB_SCOPE: "read_api",
 	});
-	expect(run.exitCode).toBe(1);
+	expect(run.exitCode).toBe(EXIT_CODES.refused);
 	expect(run.stderr).toContain("lacks the api scope");
 	expect(readForge(ws).issues["1"].comments ?? []).toEqual([]);
 });

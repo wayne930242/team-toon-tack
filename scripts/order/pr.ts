@@ -9,6 +9,7 @@ import { parsePullInput, pullName } from "../lib/adapters/forge/pull-ref.js";
 import { createAdapter, sourceCapabilities } from "../lib/adapters/index.js";
 import { forgeRepoOf } from "../lib/adapters/registry.js";
 import type { TaskSourceAdapter } from "../lib/adapters/types.js";
+import { classify, result } from "../lib/machine/index.js";
 import { handOff } from "../lib/order/model.js";
 import {
 	assertPrExport,
@@ -39,7 +40,7 @@ async function pullTarget(input: string, flag: string): Promise<PullTarget> {
 		);
 	}
 	const parsed = parsePullInput(input, repo);
-	if (!parsed.ok) throw new OrderError(`${flag}: ${parsed.reason}`);
+	if (!parsed.ok) throw new OrderError(`${flag}: ${parsed.reason}`, "usage");
 	const adapter: TaskSourceAdapter = createAdapter(config);
 	const { readPullBody, writePullBody } = adapter;
 	if (!readPullBody || !writePullBody) {
@@ -56,6 +57,7 @@ async function pullTarget(input: string, flag: string): Promise<PullTarget> {
 			if (body === null) {
 				throw new OrderError(
 					`${flag}: there is no ${name} in ${repo.project}.`,
+					"not_found",
 				);
 			}
 			return body;
@@ -77,6 +79,7 @@ async function confirmWritten(
 	) {
 		throw new OrderError(
 			`${target.name} changed while ttt wrote it: it now holds ${back ? `${back.id} rev ${back.rev}` : "no work order"}, not ${written.id} rev ${written.rev}. Read it and export again.`,
+			"conflict",
 		);
 	}
 }
@@ -107,13 +110,21 @@ export async function exportToPr(
 		await confirmWritten(target, order);
 	} catch (error) {
 		const why = error instanceof Error ? error.message : String(error);
+		const { code } = classify(error);
 		throw new OrderError(
 			handoff
 				? `${why}\nThis copy of ${id} is handed off, but ${target.name} may not hold it: take it back with 'ttt order reclaim ${id}' and export again.`
 				: why,
+			code === "internal" ? "refused" : code,
 		);
 	}
 	console.log(renderOrderBlock(order));
+	result({
+		order,
+		handedOff: handoff,
+		pr: target.number,
+		block: renderOrderBlock(order),
+	});
 	console.error(
 		handoff
 			? `Order ${id} handed off into ${target.name}: this copy is now read-only. The receiver runs 'ttt order import --from-pr ${target.number}'.`
@@ -128,6 +139,7 @@ export async function readFromPr(input: string): Promise<string> {
 	if (text === undefined || !text.includes("ttt-order")) {
 		throw new OrderError(
 			`${target.name} holds no work order: its description has no ttt-order block. The sender runs 'ttt order export <id> --handoff --to-pr ${target.number}'.`,
+			"not_found",
 		);
 	}
 	return text;

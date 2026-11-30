@@ -1,4 +1,5 @@
-import { checkbox } from "@inquirer/prompts";
+import { result } from "../lib/machine/index.js";
+import { checkbox } from "../lib/machine/prompt.js";
 import {
 	type Config,
 	getLinearClient,
@@ -49,6 +50,10 @@ export async function configureFilters(
 		excludeLabels.length > 0 ? excludeLabels : undefined;
 
 	await saveLocalConfig(localConfig);
+	result({
+		labels: localConfig.labels ?? [],
+		excludeLabels: localConfig.exclude_labels ?? [],
+	});
 
 	console.log("\n✅ Filters updated:");
 	console.log(`  Labels: ${localConfig.labels?.join(", ") || "(all)"}`);

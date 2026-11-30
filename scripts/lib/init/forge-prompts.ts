@@ -1,7 +1,7 @@
 /**
  * Prompts for a forge source's init: the repo and its status labels.
  */
-import { input, select } from "@inquirer/prompts";
+
 import {
 	type ForgeLabel,
 	type ForgeLabelApi,
@@ -12,6 +12,8 @@ import {
 	type LabelRole,
 	requireDistinctRoleLabels,
 } from "../adapters/forge/status-map.js";
+import { exitAs } from "../machine/index.js";
+import { input, select } from "../machine/prompt.js";
 import { remoteProject } from "./git-remote.js";
 import type { InitOptions } from "./types.js";
 
@@ -37,11 +39,11 @@ export async function forgeRepoArg(
 		console.error(
 			`Error: --source github needs --repo <owner/name> (the one repository whose issues this workspace takes); the git remote origin is not on ${host}.`,
 		);
-		process.exit(1);
+		exitAs("usage");
 	}
 	if (!REPO.test(repo)) {
 		console.error(`Error: --repo takes owner/name, not "${repo}".`);
-		process.exit(1);
+		exitAs("usage");
 	}
 	return repo;
 }
@@ -69,13 +71,13 @@ export async function forgeProjectArg(
 		console.error(
 			`Error: --source gitlab needs --project <group/name> (the one project whose issues this workspace takes); the git remote origin is not on ${host}.`,
 		);
-		process.exit(1);
+		exitAs("usage");
 	}
 	if (!PROJECT.test(project)) {
 		console.error(
 			`Error: --project takes the project path (group/name), not "${project}".`,
 		);
-		process.exit(1);
+		exitAs("usage");
 	}
 	return project;
 }
@@ -87,7 +89,7 @@ export function forgeKeyArg(key: string): string {
 		console.error(
 			`Error: --key takes letters and digits (tickets are KEY-<number>), not "${key}".`,
 		);
-		process.exit(1);
+		exitAs("usage");
 	}
 	return upper;
 }

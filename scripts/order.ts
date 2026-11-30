@@ -1,9 +1,11 @@
 #!/usr/bin/env bun
+
 /**
  * ttt order - work orders: one file per train batch, from claim to Done.
  * The subcommands live in scripts/order/.
  */
 
+import { reportError, result } from "./lib/machine/index.js";
 import { OrderError } from "./lib/order/types.js";
 import { refuseWithout } from "./lib/source-writes.js";
 import {
@@ -55,10 +57,12 @@ async function order() {
 		command === "help"
 	) {
 		console.log(HELP);
+		result({ help: HELP });
 		return;
 	}
 	if (args.includes("--help") || args.includes("-h")) {
 		console.log(HELP);
+		result({ help: HELP });
 		return;
 	}
 
@@ -66,6 +70,7 @@ async function order() {
 	if (!run) {
 		throw new OrderError(
 			`Unknown order command: ${command}. Run 'ttt order --help' for usage.`,
+			"usage",
 		);
 	}
 	const need = NEEDS[command];
@@ -73,7 +78,4 @@ async function order() {
 	await run(args);
 }
 
-order().catch((error) => {
-	console.error(error instanceof Error ? error.message : error);
-	process.exitCode = 1;
-});
+order().catch(reportError);

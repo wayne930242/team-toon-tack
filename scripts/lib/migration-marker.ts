@@ -26,6 +26,7 @@ import { decode, encode } from "@toon-format/toon";
 import type { Config, LocalConfig } from "../utils.js";
 import { writeFileAtomic } from "./atomic-file.js";
 import { processAlive } from "./file-lock.js";
+import type { ErrorCode } from "./machine/index.js";
 import { getPaths } from "./paths.js";
 
 /** One ticket the migration moves: its local id and its Linear issue. */
@@ -80,6 +81,7 @@ export function markerPath(baseDir = getPaths().baseDir): string {
 
 /** A write refused while a migration's switch is unfinished. */
 export class MigrationInProgressError extends Error {
+	readonly errorCode: ErrorCode = "conflict";
 	constructor(message: string) {
 		super(message);
 		this.name = "MigrationInProgressError";

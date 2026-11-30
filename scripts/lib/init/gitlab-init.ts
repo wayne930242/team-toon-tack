@@ -12,6 +12,7 @@ import {
 	type ForgeRepo,
 } from "../adapters/forge/ticket-ref.js";
 import { GitLabAdapter } from "../adapters/gitlab-adapter.js";
+import { legacyResult } from "../machine/index.js";
 import {
 	authFields,
 	forgeLabelsConfig,
@@ -111,15 +112,14 @@ export async function initGitLab(
 		log,
 	);
 	if (options.json) {
-		console.log(
-			JSON.stringify({
-				source: "gitlab",
-				host,
-				project,
-				user: login,
-				labels: bindings,
-			}),
-		);
+		// pi-team-work reads this object: --json keeps its shape
+		legacyResult({
+			source: "gitlab",
+			host,
+			project,
+			user: login,
+			labels: bindings,
+		});
 		return;
 	}
 

@@ -8,6 +8,7 @@ import {
 	SOURCES,
 	sourceOf,
 } from "./lib/adapters/registry.js";
+import { fail, result } from "./lib/machine/index.js";
 import { getPaths } from "./lib/paths.js";
 /**
  * ttt capabilities - what this ttt and the workspace's source can do.
@@ -22,13 +23,15 @@ import type { Config } from "./utils.js";
  * Interfaces a caller may rely on, by name: `capabilities` (this command),
  * `show-toon` (`ttt show <id> --remote --toon`), `comment-file`
  * (`ttt comment <id> --file <path|->`), `handoff` (`ttt handoff`, and the
- * `handoffs` of `show-toon`).
+ * `handoffs` of `show-toon`), `json` (the global `--json` envelope and the
+ * exit-code table, docs/machine-interface.md).
  */
 export const FEATURES = [
 	"capabilities",
 	"show-toon",
 	"comment-file",
 	"handoff",
+	"json",
 ];
 
 const HELP = `ttt capabilities - what this ttt and the workspace's source can do
@@ -85,8 +88,7 @@ function main(): void {
 	}
 	const unknown = args.find((arg) => arg !== "--toon");
 	if (unknown) {
-		console.error(`Error: unknown argument ${unknown}. ${HELP}`);
-		process.exit(1);
+		fail("usage", `Error: unknown argument ${unknown}. ${HELP}`);
 	}
 	const report = {
 		ttt: packageVersion(),
@@ -94,6 +96,7 @@ function main(): void {
 		sources: Object.keys(SOURCES),
 		workspace: workspaceOf(readConfig()),
 	};
+	result(report);
 	if (args.includes("--toon")) {
 		console.log(encode(report));
 		return;

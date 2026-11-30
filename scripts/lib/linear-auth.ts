@@ -31,6 +31,8 @@ import {
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { LinearClient } from "@linear/sdk";
+import type { ErrorCode } from "./machine/index.js";
+import { registerSecret } from "./machine/redact.js";
 
 export const ENV_CLIENT_ID = "LINEAR_CLIENT_ID";
 export const ENV_OAUTH_SCOPE = "LINEAR_OAUTH_SCOPE";
@@ -47,6 +49,7 @@ type Env = Record<string, string | undefined>;
 type FetchFn = typeof fetch;
 
 export class LinearAuthError extends Error {
+	readonly errorCode: ErrorCode = "auth";
 	constructor(message: string) {
 		super(message);
 		this.name = "LinearAuthError";
@@ -376,6 +379,7 @@ export function resolveLinearCredential(
 			);
 		}
 		activeToken = token;
+		registerSecret(token);
 		issuedTokens.add(`Bearer ${token}`);
 		installAuthFetch(config, env);
 		return { kind: "accessToken", accessToken: token, refreshable: true };

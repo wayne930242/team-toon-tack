@@ -146,9 +146,9 @@ Dropped and returned tickets are never completed and do not keep the order open.
 | Ticket pulled out of a train | Integrator: `ttt order return`; coordinator: `ttt order carry ... --text <notice>` (keeps branch, MR, head, review, tests) |
 | Ticket in review needs a fix | `ttt order rework <order> <id> --reason ...`, then `set`, `review`, and `seal` again |
 | Order takes no more tickets (sealed) | `ttt claim <id> --order auto` opens the next order |
-| `claim` exits 1: "is already <status> at the source" | Someone else holds it. Pick another ticket; `ttt sync <id>` refreshes your copy |
-| `claim` or `status --set` exits 1: "未更新" | The source refused the change; nothing changed here. Fix the cause (status names, auth) and rerun |
-| `sync` exits 1 | Nothing changed in `cycle.toon`; fix the cause in the message and rerun |
+| `claim` exits 8 (3 when it is in review, done, or canceled): "is already <status> at the source" | Someone else holds it, or it moved on. Pick another ticket; `ttt sync <id>` refreshes your copy |
+| `claim` or `status --set` exits 3: "未更新" | The source refused the change; nothing changed here. Fix the cause (status names, auth) and rerun |
+| `sync` exits nonzero | Nothing changed in `cycle.toon`; fix the cause in the message and rerun |
 
 ## Common Rationalizations
 

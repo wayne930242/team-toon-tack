@@ -9,6 +9,7 @@ import {
 	type ForgeRepo,
 } from "../adapters/forge/ticket-ref.js";
 import { GitHubAdapter } from "../adapters/github-adapter.js";
+import { legacyResult } from "../machine/index.js";
 import {
 	authFields,
 	forgeLabelsConfig,
@@ -105,15 +106,14 @@ export async function initGitHub(
 		log,
 	);
 	if (options.json) {
-		console.log(
-			JSON.stringify({
-				source: "github",
-				host,
-				repo: project,
-				user: login,
-				labels: bindings,
-			}),
-		);
+		// pi-team-work reads this object: --json keeps its shape
+		legacyResult({
+			source: "github",
+			host,
+			repo: project,
+			user: login,
+			labels: bindings,
+		});
 		return;
 	}
 

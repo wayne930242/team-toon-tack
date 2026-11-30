@@ -3,6 +3,7 @@
 import { NO_CLAIMER } from "../lib/adapters/types.js";
 import { type TicketWrite, writeTickets } from "../lib/cycle-cache.js";
 import { applyLocalStatus } from "../lib/local-status.js";
+import { classify, fail } from "../lib/machine/index.js";
 import { assigneeFields } from "../lib/remote-task.js";
 import {
 	type Outcome,
@@ -22,6 +23,9 @@ import {
 	type Task,
 } from "../utils.js";
 import { localStatusOfType } from "./resolve.js";
+
+/** Tickets another claimer took between the read and the write: exit 8. */
+export const contested = new Set<string>();
 
 /**
  * Push one ticket to the in-progress status at the source. One refused
@@ -103,6 +107,7 @@ async function claimAtSource(
 	const outcome = await claimIssue({ id: task.id, sourceId }, me);
 	switch (outcome.kind) {
 		case "contested":
+			contested.add(task.id);
 			console.error(
 				`❌ ${sourceName}: ${task.id} contested by ${outcome.by}; not claimed (${me} was taken off it again; the in-progress label stays, since ${outcome.by} added it too).`,
 			);
@@ -164,6 +169,7 @@ export async function stillFree(
 		type === "completed" ||
 		type === "canceled";
 	if (moved) {
+		contested.add(task.id);
 		console.error(
 			`❌ ${sourceName}: ${task.id} is already ${status} at the source; not claimed. 'ttt sync ${task.id}' refreshes this machine's copy. (claim checks the source first: that narrows, but cannot close, the window in which two machines both claim a ticket.)`,
 		);
@@ -188,10 +194,10 @@ export async function connectSource(
 		getStatusTransitions(config).in_progress,
 	);
 	if (!target.ok) {
-		console.error(
+		fail(
+			"network",
 			`❌ ${getSourceName(config)}: cannot claim (${target.reason}). No ticket claimed.`,
 		);
-		process.exit(1);
 	}
 	return target.value;
 }
@@ -215,16 +221,19 @@ export async function readAtSource(
 		issue = await remote.adapter.searchIssue(task.id);
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
-		console.error(
+		const { code } = classify(error);
+		fail(
+			code === "internal" ? "network" : code,
 			`❌ ${sourceName}: cannot read ${task.id} (${message}). No ticket claimed.`,
+			{ id: task.id },
 		);
-		process.exit(1);
 	}
 	if (!issue) {
-		console.error(
+		fail(
+			"not_found",
 			`❌ ${sourceName}: ${task.id} is not at the source. No ticket claimed.`,
+			{ id: task.id },
 		);
-		process.exit(1);
 	}
 	const assigned = assigneeFields(
 		issue,

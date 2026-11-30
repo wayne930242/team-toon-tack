@@ -10,6 +10,7 @@ import {
 	SOURCES,
 	unknownSourceMessage,
 } from "../adapters/registry.js";
+import { canPrompt, exitAs, isJsonMode, TttError } from "../machine/index.js";
 import type { InitOptions, TaskSourceType } from "./types.js";
 
 /** `--source <type>`: an unknown or missing type stops init. */
@@ -20,7 +21,7 @@ function sourceArg(value: string | undefined): TaskSourceType {
 			? `Error: ${unknownSourceMessage(value)}`
 			: `Error: --source needs a type: ${Object.keys(SOURCES).join(", ")}.`,
 	);
-	process.exit(1);
+	exitAs("usage");
 }
 
 /** Options only the local source reads. */
@@ -74,25 +75,25 @@ function setForgeOption(
 	if (!field) return;
 	if (value === undefined || value.startsWith("-")) {
 		console.error(`Error: ${flag} needs a value.`);
-		process.exit(1);
+		exitAs("usage");
 	}
 	// Neither value is ever echoed: a token pasted here by mistake must not
 	// reach the terminal, a log, or a CI transcript
 	if (flag === "--auth" && value !== "cli" && value !== "token") {
 		console.error("Error: --auth takes cli or token.");
-		process.exit(1);
+		exitAs("usage");
 	}
 	if (flag === "--token-env" && !isTokenEnvName(value)) {
 		console.error(
 			"Error: --token-env takes the UPPER_CASE name of the variable holding the token (e.g. GH_TOKEN), never a token.",
 		);
-		process.exit(1);
+		exitAs("usage");
 	}
 	if (flag === "--app-slug" && !/^[a-z0-9][a-z0-9-]*$/i.test(value)) {
 		console.error(
 			"Error: --app-slug takes the GitHub App's slug (letters, digits, dashes), as in https://github.com/apps/<slug>.",
 		);
-		process.exit(1);
+		exitAs("usage");
 	}
 	if (
 		["--in-progress-label", "--in-review-label", "--canceled-label"].includes(
@@ -100,13 +101,14 @@ function setForgeOption(
 		) &&
 		!value.trim()
 	)
-		throw new Error(`${flag} needs a nonempty label name.`);
+		throw new TttError("usage", `${flag} needs a nonempty label name.`);
 	(options as Record<string, unknown>)[field] =
 		flag === "--label-color" ? labelColor(value) : value;
 }
 
 function trelloId(value: string | undefined, flag: string): string {
-	if (!value || value.startsWith("--")) throw new Error(`${flag} needs an ID.`);
+	if (!value || value.startsWith("--"))
+		throw new TttError("usage", `${flag} needs an ID.`);
 	return value;
 }
 
@@ -224,7 +226,8 @@ export function parseArgs(args: string[]): InitOptions {
 					options.shareProject !== undefined &&
 					options.shareProject !== (arg === "--share-project")
 				)
-					throw new Error(
+					throw new TttError(
+						"usage",
 						"Choose only one of --share-project and --no-share-project.",
 					);
 				options.shareProject = arg === "--share-project";
@@ -256,18 +259,23 @@ export function parseArgs(args: string[]): InitOptions {
 	}
 
 	if (options.teamId !== undefined && options.team !== undefined)
-		throw new Error("--team and --team-id are mutually exclusive.");
+		throw new TttError("usage", "--team and --team-id are mutually exclusive.");
 	if (options.userId !== undefined && options.user !== undefined)
-		throw new Error("--user and --user-id are mutually exclusive.");
+		throw new TttError("usage", "--user and --user-id are mutually exclusive.");
 	if (
 		(options.teamId !== undefined || options.userId !== undefined) &&
 		options.source !== "trello"
 	)
-		throw new Error("--team-id and --user-id require --source trello.");
+		throw new TttError(
+			"usage",
+			"--team-id and --user-id require --source trello.",
+		);
 
 	// Without a terminal nothing can answer a prompt: run as with -y, so a
 	// missing flag fails naming it instead of hanging
-	if (!process.stdin.isTTY) options.interactive = false;
+	if (!canPrompt()) options.interactive = false;
+	// The global --json (bin/cli.ts takes it off the line) is init's --json
+	if (isJsonMode()) options.json = true;
 	return options;
 }
 

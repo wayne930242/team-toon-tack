@@ -1,0 +1,321 @@
+# 機器介面
+
+繁體中文 | [English](./machine-interface.md) · [回到 README](../README.zh-TW.md)
+
+適用 `ttt` 3.22.0 以後的版本。`ttt capabilities` 的 features 會列出 `json`。
+
+## 全域 `--json`
+
+每個指令都接受 `--json`，放在命令列任何位置皆可。
+
+- stdout 只有一份 JSON 文件，後面接一個換行。
+- 其餘輸出（進度、表格、警告、說明文字）一律寫到 stderr。
+- 指令不會提問；見[提問](#提問)。
+- 結束碼依照[結束碼表](#結束碼)。
+
+不加 `--json` 時輸出不變，只有結束碼改依此表。
+
+## 外層格式
+
+成功：
+
+```json
+{"v":1,"command":"claim","ok":true,"data":{}}
+```
+
+失敗：
+
+```json
+{"v":1,"command":"claim","ok":false,"error":{"code":"not_found","message":"Issue MP-9 not found in local data.","details":{"id":"MP-9"}}}
+```
+
+| 欄位 | 型別 | 意義 |
+|------|------|------|
+| `v` | `1` | 外層格式版本 |
+| `command` | string | 指令名稱；`order`、`config`、`label` 帶子指令（`order close`、`config show`、`label create`）；`work-on` 記為 `claim` |
+| `ok` | boolean | 結束碼為 0 時是 `true` |
+| `data` | object | `ok` 為 `true` 時，指令的結果（見[各指令](#各指令)） |
+| `error.code` | string | [結束碼表](#結束碼)中的一個代碼 |
+| `error.message` | string | 失敗原因，與文字模式印出的相同 |
+| `error.details` | object | 選填。指出失敗位置的欄位（`id`、`prompt`、`available` 等） |
+| `error.details.result` | object | 指令失敗前已完成部分工作時才有：它原本會回傳的 `data` |
+
+## 結束碼
+
+文字模式與 `--json` 模式相同。
+
+| 結束碼 | `error.code` | 意義 |
+|--------|--------------|------|
+| 0 | 無 | 成功 |
+| 1 | `internal` | 內部錯誤；未預期的例外 |
+| 2 | `usage` | 不認得的指令、選項或值；缺少參數；`config.toon` 無效 |
+| 3 | `refused` | 規則拒絕這次變更：來源沒有這項能力、工單階段不允許、來源沒有接受寫入 |
+| 4 | `needs_confirmation` | 這一步需要提問；問題放在 `details.prompt` |
+| 5 | `auth` | 憑證缺少、被拒或過期（HTTP 401 或 403） |
+| 6 | `network` | 追蹤系統的 API 失敗或連不上（HTTP 5xx、速率限制、連線錯誤、查詢失敗） |
+| 7 | `not_found` | 票、工單、使用者、團隊、狀態、檔案或 cycle 資料不存在 |
+| 8 | `conflict` | 狀態過期或有人爭用：另一個寫入者、鎖、較新的副本、預覽已變 |
+
+`ttt migrate` 被中斷時以 130、143 結束（SIGINT、SIGTERM），不印外層格式。
+
+## 提問
+
+加上 `--json`，或 stdin 不是終端機時，任何指令都不會提問。
+原本要提問的步驟改以結束碼 4 結束：
+
+```json
+{"v":1,"command":"cancel","ok":false,"error":{"code":"needs_confirmation","message":"Needs an answer: Cancel MP-2 (Login page)? ...","details":{"prompt":{"kind":"confirm","message":"Cancel MP-2 (Login page)?","default":false}}}}
+```
+
+| `details.prompt` 欄位 | 意義 |
+|-----------------------|------|
+| `kind` | `confirm`、`input`、`password`、`select` 或 `checkbox` |
+| `message` | 問題 |
+| `choices` | `select` 與 `checkbox` 才有：`[{ "value", "name" }]` |
+| `default` | 有預設答案時才有；`password` 永遠沒有 |
+
+用指令自己的選項回答，再執行一次：
+
+| 指令 | 提問 | 選項 |
+|------|------|------|
+| `cancel` | 確認 | `--yes` |
+| `claim` | 選票 | 票號，或 `next [n]` |
+| `done` | 選票（多張進行中） | 票號 |
+| `done` | 完成說明 | `-m <text>`（選填；沒有終端機時略過） |
+| `estimate` | 選票、工時 | 票號與工時 |
+| `assign` | 選使用者 | `-a <user-key>` |
+| `create` | 標題、描述、負責人、優先度 | `-t <title>`：給了標題就不再提問 |
+| `edit` | 要改的欄位 | `--title`、`--description`、`--priority`、`--label` 等 |
+| `init` | 覆寫既有設定 | `--force`（`details.flag`） |
+| `init` | 任何設定問題 | 對應的選項；`init` 以 `-y` 的方式執行 |
+| `config status`、`config filters`、`config teams` | 只有互動模式 | 改為直接編輯 `config.toon` 與 `local.toon` |
+
+## 機密
+
+JSON 文件不會含有任何憑證。
+寫出前，文件中的每個字串都會清除：
+
+- `LINEAR_API_KEY`、`LINEAR_ACCESS_TOKEN`、`LINEAR_CLIENT_SECRET`、`TRELLO_API_KEY`、`TRELLO_TOKEN`、`GH_TOKEN`、`GITHUB_TOKEN`、`GITLAB_TOKEN`，以及 `gh`、`glab` 讀取的其他 token 變數的值；
+- 名稱含 `TOKEN`、`SECRET`、`API_KEY`、`PASSWORD`、`CREDENTIAL`、`PRIVATE_KEY` 或 `AUTH` 的環境變數的值；
+- `.ttt/.env` 中的每個值，以及傳輸層或 Linear OAuth 流程讀到的每個 token；
+- `Authorization` 標頭、`Bearer` 與 `token` 後面的值，以及 GitHub、GitLab、Linear 的 token 格式。
+
+以上都換成 `[redacted]`。
+
+## 3.22 以前的 JSON 輸出
+
+下列指令在外層格式出現前就會印 JSON。成功時照舊印出原本的文件；失敗時印錯誤外層格式。
+
+| 指令 | 成功時的 stdout |
+|------|-----------------|
+| `ttt config paths --json` | `{"project","config","local","env","cache","cycle"}`：絕對路徑 |
+| `ttt label list --json` | `[{"name","color","description"}]` |
+| `ttt init --source github ... --json` | `{"source":"github","host","repo","user","labels"}` |
+| `ttt init --source gitlab ... --json` | `{"source":"gitlab","host","project","user","labels"}` |
+| `ttt init --source trello ... --resolve --json` | `{"board":{"id","name"},"member":{"id","username","fullName"}}` |
+
+## 型別
+
+**Ticket**
+
+| 欄位 | 型別 |
+|------|------|
+| `id` | string，例如 `MP-123`、`SKALD-42` |
+| `sourceId` | string：來源自己的 id |
+| `title` | string |
+| `status` | string：來源上的狀態名稱 |
+| `localStatus` | `pending`、`in-progress`、`in-review`、`completed` 或 `blocked` |
+| `assignee` | string，選填 |
+| `assignees` | string[]，選填 |
+| `priority` | number，0–4 |
+| `labels` | string[] |
+| `url` | string，選填 |
+| `branch` | string，選填 |
+| `estimate` | `{ "hours", "note"?, "updatedAt" }`，選填 |
+| `parentIssueId` | string，選填 |
+
+**FullTicket**：Ticket 再加上 `sourceType`、`ref`、`description`、`points`、`relations`、`attachments`、`comments` 與 `subIssues`（Ticket 陣列）。
+
+**WorkOrder**：儲存的工單：`id`、`owner`、`reviewer`?、`stage`、`rev`、`handed_off`?、`train`（`branch`、`mr`、`gated_head`、`merged_commit`、`version`）、`tickets`（`id`、`state`、`branch`、`mr`、`head`、`review`、`tests` 等）與 `log`。見[工單](./work-orders.zh-TW.md)。
+
+**TicketResult**：`{ "id", "ok", "detail", "unchanged"?, "status"? }`。
+
+## 各指令
+
+### `help`、`version`
+
+| 指令 | `data` |
+|------|--------|
+| `ttt help --json`、`ttt --json` | `{ "commands": string[] }` |
+| `ttt <command> --help --json` | `{ "help": string }`：說明文字 |
+| `ttt version --json` | `{ "version": string }` |
+
+### `init`
+
+| 欄位 | 型別 |
+|------|------|
+| `initialized` | boolean |
+| `aborted` | boolean，只在拒絕覆寫時出現 |
+| `source` | `linear`、`trello`、`local`、`github` 或 `gitlab` |
+| `team` | string |
+| `user` | string 或 string[] |
+| `shared` | boolean：`project.toon` 共用 |
+| `personal` | boolean：對共用 `project.toon` 做的個人設定 |
+| `paths` | `{ "config", "local", "env", "project" }`；不共用時 `project` 為 null |
+
+GitHub、GitLab 與 Trello `--resolve` 印的是 [3.22 以前的文件](#322-以前的-json-輸出)。
+
+```json
+{"v":1,"command":"init","ok":true,"data":{"initialized":true,"source":"local","team":"mp","user":"alice","shared":false,"personal":false,"paths":{"config":"/home/a/.config/ttt/projects/3de6…/config.toon","local":"/home/a/.config/ttt/projects/3de6…/local.toon","env":"/home/a/.config/ttt/projects/3de6…/.env","project":null}}}
+```
+
+### `sync`
+
+| 欄位 | 型別 |
+|------|------|
+| `source` | string |
+| `synced` | boolean；本機看板為 `false` |
+| `reason` | `local-board`，只在 `synced` 為 false 時出現 |
+| `all` | boolean：`--all` |
+| `single` | string 或 null：只同步的那張票 |
+| `cycle` | `{ "id", "name", "updatedAt" }` 或 null |
+| `count` | number |
+| `tickets` | `[{ "id", "title", "status", "localStatus" }]` |
+| `push` | 加 `--update` 時為 `{ "pushed", "failed", "reviewed" }`，否則為 null |
+
+`--update` 時來源拒絕接受的票以結束碼 3 結束；`error.details.notPushed` 列出這些票。
+
+### `claim`（`work-on`）
+
+| 欄位 | 型別 |
+|------|------|
+| `dryRun` | boolean |
+| `claimed` | Ticket[]：這次領到的票（加 `--dry-run` 時為會領的票） |
+| `alreadyInProgress` | string[] |
+| `skipped` | `[{ "id", "status", "localStatus" }]`：已完成、審查中或被阻擋 |
+| `notClaimed` | string[]：來源拒絕的票 |
+| `order` | 加 `--order` 時為 `{ "id", "created", "added", "tickets", "withdrawn"? }`；加 `--dry-run` 時為 `{ "id", "wouldTake" }` |
+| `pending` | `0`，只在沒有票可領時出現 |
+
+票在來源上已往下一步走、或來源拒絕時，結束碼為 3；票由別人持有（`details.taken`）或在認領途中被別人搶走時為 8。
+
+```json
+{"v":1,"command":"claim","ok":true,"data":{"dryRun":false,"claimed":[{"id":"MP-1","sourceId":"MP-1","title":"First","status":"In Progress","localStatus":"in-progress","priority":0,"labels":[]}],"alreadyInProgress":[],"skipped":[],"notClaimed":[]}}
+```
+
+### `estimate`
+
+`{ "id", "estimate": { "hours", "note"?, "updatedAt" } | null, "cleared": boolean }`
+
+### `done`
+
+| 欄位 | 型別 |
+|------|------|
+| `tickets` | `[{ "id", "outcome", "status"?, "localStatus"?, "code"?, "reason"? }]`；`outcome` 為 `done`、`already-done` 或 `failed` |
+| `commit` | `{ "hash", "shortHash", "message", "url" }` 或 null |
+| `message` | string 或 null |
+| `inProgress` | `0`，只在沒有進行中的票時出現 |
+
+失敗的票以它自己的 `code` 決定結束碼。
+
+### `status`
+
+| 欄位 | 型別 |
+|------|------|
+| `ticket` | Ticket；沒有進行中的票時為 null |
+| `tickets` | Ticket[]，只在沒有進行中的票時出現 |
+| `set` | string：`--set` 的值 |
+| `changed` | 加 `--set` 時為 `{ "localStatus": { "from", "to" } \| null, "status": { "from", "to" } \| null }` |
+
+### `show`
+
+| 模式 | `data` |
+|------|--------|
+| 搜尋，本機或 `--remote` | `{ "remote", "tickets": Ticket[], "count", "scopeLimitedTo"? }` |
+| 單張票 | `{ "remote", "local", "ticket": FullTicket }` |
+| `<id> --remote --toon` | `{ "ticket", "comments", "handoffs" }`：TOON 文件的欄位 |
+
+### `capabilities`
+
+`{ "ttt", "features", "sources", "workspace" }`：與 `--toon` 的欄位相同。
+
+### `comment`
+
+`{ "id", "sourceId", "commented": true, "length" }`
+
+### `handoff`
+
+| 模式 | `data` |
+|------|--------|
+| `--dry-run` | `{ "ticket", "dryRun": true, "posted": false, "digest", "at", "body", "handoff" }` |
+| 張貼 | `{ "ticket", "posted", "alreadyPosted"?, "digest", "at", "released", "handoff" }` |
+
+`handoff` 是簽署的區塊：`ticket`、`by`、`at`、`branch`、`head`、`tests`、`blockers`、`next` 與選填欄位。
+digest 與預覽不符時，結束碼為 8。
+
+### `create`
+
+`{ "ticket": Ticket, "cached": boolean }`
+
+### `assign`
+
+`{ "id", "assignee": { "key", "id", "name", "email" }, "cached" }`
+
+### `edit`
+
+`{ "id", "changed": string[], "fields", "relations", "cached", "ticket"? }`
+
+### `cancel`
+
+`{ "id", "sourceId", "canceled": true, "removedFromCache" }`
+
+### `order`
+
+| 指令 | `data` |
+|------|--------|
+| `order open`、`order show`、`order train`、`order reclaim` | `{ "order": WorkOrder }` |
+| `order list` | `{ "all", "orders": [{ "id", "stage", "rev", "owner", "handedOff", "tickets": [{ "id", "state" }] }] }` |
+| `order set` | `{ "order", "ticket" }` |
+| `order review` | `{ "order", "moved": string[], "results": TicketResult[] }` |
+| `order seal` | `{ "order", "forced": string[] }` |
+| `order drop` | `{ "order", "dropped", "notice", "block"? }` |
+| `order rework` | `{ "order", "ticket", "reworked", "reason"? }` |
+| `order return` | `{ "order", "returned", "alreadyReturned", "notice", "block" }` |
+| `order carry` | `{ "order", "created", "carried", "droppedFrom": [{ "order", "tickets" }] }` |
+| `order export` | `{ "order", "handedOff", "block", "pr"? }` |
+| `order import` | `{ "kind": "order", "order" }` 或 `{ "kind": "returns", "recorded": [{ "order", "returned" }], "missing": [{ "order", "tickets" }] }` |
+| `order close` | `{ "order", "alreadyClosed", "dryRun", "results": TicketResult[] }` |
+| `order`、`order help` | `{ "help" }` |
+
+`block` 是要交給另一方的圍欄文字，`notice` 是其中的退回通知。
+`close` 之後工單仍未結案，或 `review`、`return` 有票移動失敗時，結束碼為 3。
+
+### `migrate`
+
+`{ "to", "team", "dryRun", "migrated", "mapping", "steps": string[] }`；`steps` 是計畫或進度的各行。
+
+### `skills`、`skill`
+
+| 指令 | `data` |
+|------|--------|
+| `skills` | `{ "skills": [{ "name", "description", "pages": [{ "name", "description" }] }] }` |
+| `skill <name> [page]` | `{ "name", "page", "text" }` |
+
+### `config`
+
+| 指令 | `data` |
+|------|--------|
+| `config`、`config show` | `{ "source", "team", "teams", "currentUser", "labels", "excludeLabels", "statusTransitions", "statusSource", "completionMode" }` |
+| `config paths` | [3.22 以前的文件](#322-以前的-json-輸出) |
+| `config status` | `{ "statusTransitions" }` |
+| `config filters` | `{ "labels", "excludeLabels" }` |
+| `config teams` | `{ "team", "devTestingStatus", "completionMode", "qaPmTeams" }` |
+
+### `label`
+
+| 指令 | `data` |
+|------|--------|
+| `label list` | [3.22 以前的文件](#322-以前的-json-輸出) |
+| `label create` | `{ "label": { "name", "color", "description" } }` |
+| `label edit` | `{ "label", "renamedFrom" }` |
+| `label bind` | `{ "role", "label" }` |

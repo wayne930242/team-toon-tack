@@ -11,6 +11,12 @@ import { loadDotEnv, resolveLinearApiKey } from "../scripts/lib/env.js";
 import { assertPersonalTarget } from "../scripts/lib/init/personal-target.js";
 import { checkLegacyPersonal } from "../scripts/lib/legacy-personal.js";
 import { prepareLinearAuth } from "../scripts/lib/linear-auth.js";
+import {
+	fail,
+	reportError,
+	result,
+	startCommand,
+} from "../scripts/lib/machine/index.js";
 import { verifiedPlan } from "../scripts/lib/migrate/personal-plan.js";
 import { readMarkerSync } from "../scripts/lib/migration-marker.js";
 import { readProject } from "../scripts/lib/project-settings.js";
@@ -149,6 +155,38 @@ More info: https://github.com/wayne930242/team-toon-tack
 
 function printVersion() {
 	console.log(`team-toon-tack v${readVersion()}`);
+	result({ version: readVersion() });
+}
+
+/** The name a `--json` envelope gives the run: the command and a known subcommand. */
+const SUBCOMMANDS: Readonly<Record<string, readonly string[]>> = {
+	order: [
+		"open",
+		"list",
+		"show",
+		"set",
+		"review",
+		"train",
+		"seal",
+		"drop",
+		"rework",
+		"return",
+		"carry",
+		"export",
+		"import",
+		"reclaim",
+		"close",
+	],
+	config: ["show", "paths", "status", "filters", "teams"],
+	label: ["list", "create", "edit", "bind"],
+};
+
+function commandName(command: string, args: readonly string[]): string {
+	const name = command === "work-on" ? "claim" : command;
+	const sub = args[0];
+	return sub !== undefined && SUBCOMMANDS[name]?.includes(sub)
+		? `${name} ${sub}`
+		: name;
 }
 
 // Subcommands where `-d` is a subcommand flag (e.g. --description) — never
@@ -207,7 +245,9 @@ function parseGlobalArgs(
 }
 
 async function main() {
-	const args = process.argv.slice(2);
+	// `--json` is global: anywhere on the line, never passed to the command
+	const json = process.argv.includes("--json");
+	const args = process.argv.slice(2).filter((arg) => arg !== "--json");
 
 	if (
 		args.length === 0 ||
@@ -215,11 +255,16 @@ async function main() {
 		args[0] === "-h" ||
 		args[0] === "--help"
 	) {
+		startCommand("help", { json });
 		printHelp();
+		result({
+			commands: COMMANDS.filter((c) => c !== "help" && c !== "version"),
+		});
 		process.exit(0);
 	}
 
 	if (args[0] === "version" || args[0] === "-v" || args[0] === "--version") {
+		startCommand("version", { json });
 		printVersion();
 		process.exit(0);
 	}
@@ -227,6 +272,10 @@ async function main() {
 	const command = args[0] as Command;
 	const restArgs = args.slice(1);
 	const { dir, commandArgs } = parseGlobalArgs(command, restArgs);
+	startCommand(commandName(command, commandArgs), {
+		json,
+		help: commandArgs.includes("--help") || commandArgs.includes("-h"),
+	});
 
 	// Set TOON_DIR for scripts to use. When no explicit override applies and
 	// the upward search found nothing, leave it unset so the invoked script's
@@ -236,9 +285,9 @@ async function main() {
 	}
 
 	if (!COMMANDS.includes(command)) {
-		console.error(`Unknown command: ${command}`);
-		console.error(`Run 'ttt help' for usage.`);
-		process.exit(1);
+		fail("usage", `Unknown command: ${command}\nRun 'ttt help' for usage.`, {
+			commands: [...COMMANDS],
+		});
 	}
 
 	try {
@@ -257,8 +306,8 @@ async function main() {
 		}
 		enterCommand(dir, command, commandArgs);
 	} catch (error) {
-		console.error(`Error: ${(error as Error).message}`);
-		process.exit(1);
+		reportError(error, "Error: ");
+		process.exit();
 	}
 
 	// Load .ttt/.env (if present) and resolve configured Linear API key env
@@ -281,8 +330,8 @@ async function main() {
 			try {
 				checkedProject(paths);
 			} catch (e) {
-				console.error(e instanceof Error ? e.message : e);
-				process.exit(1);
+				reportError(e);
+				process.exit();
 			}
 		}
 		await loadDotEnv(paths.envPath);
@@ -389,11 +438,12 @@ async function main() {
 				break;
 		}
 	} catch (error) {
-		if (error instanceof Error) {
-			console.error(`Error: ${error.message}`);
-		}
-		process.exit(1);
+		reportError(error, "Error: ");
+		process.exit();
 	}
 }
 
-main();
+main().catch((error) => {
+	reportError(error);
+	process.exit();
+});

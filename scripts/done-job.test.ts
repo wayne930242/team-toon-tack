@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { encode } from "@toon-format/toon";
+import { EXIT_CODES } from "./lib/machine/index.js";
 import {
 	makeLinearWorkspace,
 	readLocalStatuses,
@@ -106,7 +107,7 @@ test("ttt done on a pending ticket fails with a hint naming claim and --from-rem
 
 	const { stdout, stderr, exitCode } = await runDone(dir, ["MP-1"]);
 
-	assert.equal(exitCode, 1);
+	assert.equal(exitCode, EXIT_CODES.refused);
 	assert.match(stderr, /MP-1 不在進行中狀態 \(目前: pending\)/);
 	assert.match(stderr, /ttt claim MP-1/);
 	assert.match(stderr, /ttt done MP-1 --from-remote/);
@@ -139,7 +140,7 @@ test("ttt done --commit with an unreadable commit changes nothing and exits non-
 		tmpdir(),
 	);
 
-	assert.equal(exitCode, 1);
+	assert.equal(exitCode, EXIT_CODES.not_found);
 	assert.match(stderr, /Cannot read commit deadbeefnotacommit/);
 });
 
@@ -167,7 +168,11 @@ test("ttt done with several IDs completes each, skips the done one, and fails on
 		{ MOCK_LINEAR_FAIL_UPDATE: "MP-3" },
 	);
 
-	assert.equal(exitCode, 1, "one failed ticket makes the run fail");
+	assert.equal(
+		exitCode,
+		EXIT_CODES.refused,
+		"one failed ticket makes the run fail",
+	);
 	assert.match(stdout, /✅ MP-1 → Done/);
 	assert.match(stdout, /⏭️ MP-2 already Done \(skipped\)/);
 	assert.match(stdout, /❌ MP-3 failed: Failed to move MP-3 to Done/);
@@ -228,7 +233,7 @@ test("ttt done with an ID that does not resolve changes nothing", async () => {
 		["MP-1", "MP-9", "-m", "merged"],
 	);
 
-	assert.equal(exitCode, 1);
+	assert.equal(exitCode, EXIT_CODES.not_found);
 	assert.match(stderr, /MP-9 not found in local data/);
 	assert.match(stderr, /Nothing was changed/);
 	assert.equal(
@@ -272,7 +277,7 @@ test("local-mode ttt done --from-remote without cycle.toon records nothing and e
 		["MP-1", "--from-remote", "-m", "merged"],
 	);
 
-	assert.equal(exitCode, 1, stdout);
+	assert.equal(exitCode, EXIT_CODES.not_found, stdout);
 	assert.doesNotMatch(stdout, /任務完成/);
 	assert.match(stderr, /MP-1/);
 	assert.equal(readRemote(workspace)["MP-1"].status, "In Progress");
@@ -290,7 +295,7 @@ test("ttt done --from-remote -m rerun on a Done ticket posts the missing comment
 	const first = await runCli(workspace, "done-job.ts", args, {
 		MOCK_LINEAR_FAIL_QUERY: "createComment",
 	});
-	assert.equal(first.exitCode, 1, first.stdout);
+	assert.equal(first.exitCode, EXIT_CODES.refused, first.stdout);
 	assert.equal(readRemote(workspace)["MP-1"].status, "Done");
 	assert.deepEqual(readRemote(workspace)["MP-1"].comments, []);
 
@@ -319,6 +324,6 @@ test("ttt done --from-remote -m on a Done ticket whose comment cannot be posted 
 		{ MOCK_LINEAR_FAIL_QUERY: "createComment" },
 	);
 
-	assert.equal(exitCode, 1, stdout);
+	assert.equal(exitCode, EXIT_CODES.refused, stdout);
 	assert.match(stderr, /MP-1 is Done, but the completion comment is missing/);
 });

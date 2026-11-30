@@ -6,10 +6,15 @@
  * never posted as "reported". Git runs in `cwd`, the checkout of the branch.
  */
 import { spawnSync } from "node:child_process";
+import type { ErrorCode } from "../machine/index.js";
 import type { HandoffTest } from "./block.js";
 
 export class HandoffRefusal extends Error {
-	constructor(message: string) {
+	/** What the refusal means in the exit-code table (lib/machine) */
+	constructor(
+		message: string,
+		readonly errorCode: ErrorCode = "refused",
+	) {
 		super(message);
 		this.name = "HandoffRefusal";
 	}
@@ -77,12 +82,13 @@ export function verifyHead(branch: string, head: string, cwd: string): string {
 		cwd,
 	);
 	if (!tip.ok || !tip.out) {
-		throw new HandoffRefusal(`origin has no branch ${branch}.`);
+		throw new HandoffRefusal(`origin has no branch ${branch}.`, "not_found");
 	}
 	const given = commitOf(head, "--head", cwd);
 	if (given !== tip.out) {
 		throw new HandoffRefusal(
 			`--head ${head} is not origin/${branch}, which is ${tip.out.slice(0, 12)}: push your commits, or hand off the head origin holds.`,
+			"conflict",
 		);
 	}
 	return tip.out;
@@ -140,7 +146,10 @@ export function verifyPullRequest(
 	pr: PullRequestRead | null,
 ): number {
 	if (!pr)
-		throw new HandoffRefusal(`--pr ${number} is not a pull request here.`);
+		throw new HandoffRefusal(
+			`--pr ${number} is not a pull request here.`,
+			"not_found",
+		);
 	if (!pr.open) throw new HandoffRefusal(`--pr ${number} is not open.`);
 	if (!pr.sameRepo) {
 		throw new HandoffRefusal(

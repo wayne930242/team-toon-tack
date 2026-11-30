@@ -7,6 +7,7 @@
 import { expect, test } from "bun:test";
 import { type ForgeFixture, forgeSourceCases } from "./forge-source.cases.js";
 import { forgeWriteCases } from "./forge-writes.cases.js";
+import { EXIT_CODES } from "./lib/machine/index.js";
 import {
 	editForge,
 	GITHUB_REPO,
@@ -82,7 +83,7 @@ test("GitHub: ttt create --parent makes a sub-issue, and is refused where sub-is
 		["-t", "Orphan", "--parent", "1"],
 		{ MOCK_FORGE_NO_SUB_ISSUES: "1" },
 	);
-	expect(none.exitCode).toBe(1);
+	expect(none.exitCode).toBe(EXIT_CODES.refused);
 	expect(none.stderr).toContain("GitHub sub-issues are not available");
 	expect(writesOf(none.requests)).toEqual([]);
 	expect(Object.keys(readForge(ws).issues)).toEqual(["1", "2"]);

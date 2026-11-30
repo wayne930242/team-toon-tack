@@ -2,10 +2,10 @@
  * Generic prompt functions shared between Linear and Trello init
  */
 
-import { checkbox, confirm, select } from "@inquirer/prompts";
 import { DEFAULT_SOURCE_TYPE, SOURCES } from "../adapters/registry.js";
 import type { TaskSourceType } from "../adapters/types.js";
 import type { LinearLabel, LinearUser } from "../config-builder.js";
+import { checkbox, confirm, select } from "../machine/prompt.js";
 import type { InitOptions } from "./types.js";
 
 /** The source menu: one line per registry entry, in the registry's order. */

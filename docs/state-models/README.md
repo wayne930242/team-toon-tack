@@ -74,20 +74,20 @@ Each fix is a member of the model's `Fixes` constant, and each landed on `fix/au
 
 | Fix | Model | Change | Restores | Commit |
 | --- | --- | --- | --- | --- |
-| F1 | ticket | A claim or `status --set` the source refuses changes nothing and exits 1. | `ClaimExitMeansShared` | b17c5ae |
+| F1 | ticket | A claim or `status --set` the source refuses changes nothing and exits nonzero (3). | `ClaimExitMeansShared` | b17c5ae |
 | F2 | ticket | `ttt done` fails with "done, comment missing" when the comment fails, and a rerun posts the comment only when the ticket lacks it. | `DoneExitMeansEvidence`, `OneCompletionComment` | 1448d6b |
 | F3 | ticket | Local-mode `ttt done` on Linear records `completed` instead of copying the source status back. | `DoneExitMeansRecorded` | 0208e90 |
 | F4 | ticket | `sync --update` pushes `completed` to the done status and `in-review` to testing on every source. | `UpdateReachesDoneTarget` | 674daef |
 | F5 | ticket | A plain `ttt sync` never writes to the source. | `LocalModeSyncReadOnly` | 098f416 |
 | F6 | ticket | In local mode an unpushed local status wins a pull unless the source moved since the cache saw it. | `LocalModeKeepsUnpushed` | 674daef |
 | F7 | ticket | In remote mode the source status wins a pull. | `SyncShowsSource` | 674daef |
-| F8 | ticket | A sync that throws exits 1. | `SyncFailureExits` | 03a8a3a |
+| F8 | ticket | A sync that throws exits nonzero. | `SyncFailureExits` | 03a8a3a |
 | C1 | cache | Every `cycle.toon` write takes a file lock and re-reads the file, changing only its own tickets. | `NoLostLocalChange` | 3023771 |
 | C2 | cache | Claim reads the ticket at the source and refuses one already In Progress. It narrows the window; it does not close it (`fixed-second-machine` still breaks). | `ExclusiveClaim` (partly) | 6c9cf62 |
 | C3 | cache | A full sync keeps a ticket in progress or in review here while it is open at the source. | `SyncKeepsLocalWork` | 7a461e4 |
 | C4 | cache | A failed single lookup on Trello leaves `cycle.toon` alone, as on Linear. | `LookupFailureKeepsCache` | c3846fa, d490798 |
-| G1 | cache | A GitHub claim reads the issue back after adding the label and its claimer, and is contested (takes back only its own assignment, exits 1) when another assignee appeared that its first read did not see. | `ExclusiveClaim` (on GitHub) | 34975f5 |
-| G2 | ticket | A GitHub claim the forge kept only in part (the label without the claimer) takes back what it added and exits 1. | `ClaimExitMeansShared` (on GitHub) | 4b816e8 |
+| G1 | cache | A GitHub claim reads the issue back after adding the label and its claimer, and is contested (takes back only its own assignment, exits nonzero (8)) when another assignee appeared that its first read did not see. | `ExclusiveClaim` (on GitHub) | 34975f5 |
+| G2 | ticket | A GitHub claim the forge kept only in part (the label without the claimer) takes back what it added and exits nonzero (3). | `ClaimExitMeansShared` (on GitHub) | 4b816e8 |
 | G3 | cache | On a GitLab project whose issues keep one assignee, a claim refuses before it writes over another assignee: at its first read, and again when it reads the assignees for the assignee write (the GitLab single-assignee tests in `scripts/forge-source.gitlab.test.ts`). | `ExclusiveClaim` (on single-assignee GitLab) | 49cccb2 |
 | H1 | cache | `ttt handoff --release` takes off only the releaser's assignment, reads the issue again, and takes the in-progress label off only when nobody else is assigned; a last read checks both (`scripts/lib/handoff/release.test.ts`, `scripts/handoff.test.ts`). | `ExclusiveClaim` (across a release) | 26f6575 |
 | A1 | auth | A 401 for a token older than the active one replays with the active token instead of minting again. | `OneMintPerRevocation` | b668b6d |

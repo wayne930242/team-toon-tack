@@ -18,6 +18,7 @@ import { createAdapter, type SourceIssue } from "../adapters/index.js";
 import { NO_CLAIMER } from "../adapters/types.js";
 import { clearAllOutput, clearIssueImages, ensureOutputDir } from "../files.js";
 import { MAX_FETCHED_ISSUES } from "../linear-paging.js";
+import { exitAs, fail } from "../machine/index.js";
 import { assigneeFields } from "../remote-task.js";
 import { getSyncStatuses, mapRemoteToLocalStatus } from "../status-helpers.js";
 import {
@@ -95,7 +96,7 @@ export async function syncThroughAdapter(
 	if (!isConnected) {
 		console.error(`Error: Failed to connect to ${sourceName}.`);
 		for (const line of hooks.connectionHelp) console.error(line);
-		process.exit(1);
+		exitAs("network", `Failed to connect to ${sourceName}.`);
 	}
 
 	// Ensure output directory exists
@@ -112,8 +113,7 @@ export async function syncThroughAdapter(
 	// Get team (board) ID
 	const teamId = config.teams[localConfig.team]?.id;
 	if (!teamId) {
-		console.error(`Error: Team "${localConfig.team}" not found in config.`);
-		process.exit(1);
+		fail("not_found", `Error: Team "${localConfig.team}" not found in config.`);
 	}
 
 	// Get status transitions
@@ -136,8 +136,9 @@ export async function syncThroughAdapter(
 		// A lookup that fails throws: the sync exits 1 and changes nothing
 		singleIssue = await adapter.searchIssue(singleIssueId);
 		if (!singleIssue) {
-			console.error(`${capitalize(noun.one)} ${singleIssueId} not found.`);
-			process.exit(1);
+			fail("not_found", `${capitalize(noun.one)} ${singleIssueId} not found.`, {
+				id: singleIssueId,
+			});
 		}
 	}
 

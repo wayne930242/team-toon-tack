@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "./lib/init/args.js";
 import { personalOptions } from "./lib/init/share-project.js";
+import { EXIT_CODES } from "./lib/machine/index.js";
 import { configHome, personalDir } from "./lib/personal-paths.js";
 import { readProject } from "./lib/project-settings.js";
 import {
@@ -164,7 +165,7 @@ test("project share: fresh clone inherits settings; host and repo changes stop a
 	]) {
 		writeFileSync(f.file("project.toon"), original.replaceAll(before, after));
 		const r = await f.cli(["label", "list", "--json"], env);
-		expect(r.exitCode).toBe(1);
+		expect(r.exitCode).toBe(EXIT_CODES.refused);
 		expect(r.stderr).toMatch(/target|confirm/i);
 		expect(r.requests).toEqual([]);
 		expect(r.stderr).not.toContain(env.PRIVATE_TEST_TOKEN);
@@ -203,7 +204,7 @@ test("project share: custom host requires explicit matching --host before any re
 	);
 	for (const flags of [[], ["--host", "wrong.example"]]) {
 		const r = await f.cli(["init", "-y", ...auth, ...flags], env);
-		expect(r.exitCode).toBe(1);
+		expect(r.exitCode).toBe(EXIT_CODES.refused);
 		expect(r.stderr).toContain("--host");
 		expect(r.requests).toEqual([]);
 	}
@@ -224,7 +225,7 @@ test("sharing refuses a known credential or user ID inside a workflow name", asy
 			],
 			env,
 		);
-		expect(r.exitCode, r.stderr).toBe(1);
+		expect(r.exitCode, r.stderr).toBe(EXIT_CODES.refused);
 		expect(r.stderr).toContain("personal ID or credential");
 		expect(existsSync(f.file("project.toon"))).toBe(false);
 	}
@@ -248,7 +249,7 @@ test("sharing scans the raw credential and the normalized bearer from shell or q
 				],
 				vars,
 			);
-			expect(r.exitCode, r.stderr).toBe(1);
+			expect(r.exitCode, r.stderr).toBe(EXIT_CODES.refused);
 			expect(r.stderr).toContain("personal ID or credential");
 			expect(existsSync(f.file("project.toon"))).toBe(false);
 		}
@@ -262,7 +263,7 @@ test("sharing refuses an email label before creating a tracked file", async () =
 		"--create-labels",
 		"--share-project",
 	]);
-	expect(r.exitCode).toBe(1);
+	expect(r.exitCode).toBe(EXIT_CODES.refused);
 	expect(existsSync(f.file("project.toon"))).toBe(false);
 });
 
@@ -506,7 +507,7 @@ test("mixed-case Git index spelling of legacy settings is refused before a reque
 	]) {
 		const r = await f.cli(args);
 		expect(r.stderr).toMatch(/tracked.*legacy personal/i);
-		expect(r.exitCode).toBe(1);
+		expect(r.exitCode).toBe(EXIT_CODES.refused);
 		expect(r.requests).toEqual([]);
 	}
 });
@@ -528,7 +529,7 @@ test("CLI checks legacy personal files before network access, regardless of comm
 		]) {
 			const r = await f.cli(args);
 			expect(r.stderr).toMatch(/tracked.*legacy personal/i);
-			expect(r.exitCode).toBe(1);
+			expect(r.exitCode).toBe(EXIT_CODES.refused);
 			expect(r.requests).toEqual([]);
 		}
 		expect(f.git("rm", "--cached", `.ttt/${name}`).status).toBe(0);
@@ -546,7 +547,7 @@ test("project share: migrate an actual legacy workspace without contacting its t
 	writeFileSync(f.file(".env"), "TRELLO_TOKEN=private-test-val\n");
 	writeFileSync(path.join(f.root, ".gitignore"), ".ttt/\n");
 	const unconfirmed = await f.cli(["init", "--share-project", "-y"]);
-	expect(unconfirmed.exitCode).toBe(1);
+	expect(unconfirmed.exitCode).toBe(EXIT_CODES.needs_confirmation);
 	expect(existsSync(f.file("project.toon"))).toBe(false);
 	const args = [
 		"init",
@@ -558,7 +559,7 @@ test("project share: migrate an actual legacy workspace without contacting its t
 	];
 	f.git("add", "-f", ".ttt/local.toon");
 	const tracked = await f.cli(args);
-	expect(tracked.exitCode).toBe(1);
+	expect(tracked.exitCode).toBe(EXIT_CODES.refused);
 	expect(tracked.stderr).toMatch(/tracked/i);
 	f.git("rm", "--cached", ".ttt/local.toon");
 	const r = await f.cli(args);
@@ -627,7 +628,7 @@ for (const [source, flag, id, user, workspace] of [
 				personalOptions(parseArgs(mismatch.slice(1)), p),
 			).rejects.toThrow("project.toon");
 			const denied = await clone.cli(mismatch, vars);
-			expect(denied.exitCode, denied.stderr).toBe(1);
+			expect(denied.exitCode, denied.stderr).toBe(EXIT_CODES.refused);
 			expect(denied.stderr).toContain("project.toon");
 			expect(denied.requests).toEqual([]);
 			expect(readdirSync(clone.home)).toEqual([]);
@@ -642,7 +643,7 @@ for (const [source, flag, id, user, workspace] of [
 			[...args, flag, "another-target", "--force"],
 			vars,
 		);
-		expect(retry.exitCode).toBe(1);
+		expect(retry.exitCode).toBe(EXIT_CODES.refused);
 		expect(retry.requests).toEqual([]);
 		expect(readFileSync(clone.personal("local.toon"))).toEqual(pin);
 	}, 20000);

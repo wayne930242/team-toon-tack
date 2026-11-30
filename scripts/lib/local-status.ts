@@ -17,6 +17,7 @@
  *   rule for a ticket the cache already holds.
  */
 import type { LocalConfig, StatusTransitions, Task } from "../utils.js";
+import type { ErrorCode } from "./machine/index.js";
 import { mapRemoteToLocalStatus } from "./status-helpers.js";
 
 export type LocalStatus = Task["localStatus"];
@@ -89,6 +90,7 @@ export const TRANSITIONS: readonly LocalStatusTransition[] = [
 ];
 
 export class LocalStatusError extends Error {
+	readonly errorCode: ErrorCode = "refused";
 	constructor(message: string) {
 		super(message);
 		this.name = "LocalStatusError";

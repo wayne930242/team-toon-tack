@@ -1,0 +1,369 @@
+/**
+ * The machine interface every command shares: the exit-code table, and the
+ * `--json` envelope written to stdout once, when the process exits.
+ *
+ * A command records its outcome here: `result(data)` on success, `fail` or
+ * `markFailed` on a failure, `reportError` for a thrown error. Text mode
+ * keeps every message it printed and only takes the exit code from the
+ * table; `--json` mode sends all text to stderr and writes
+ * `{"v":1,"command":...,"ok":...}` to stdout.
+ */
+import { writeSync } from "node:fs";
+import { redactValue } from "./redact.js";
+
+export const EXIT_CODES = {
+	ok: 0,
+	internal: 1,
+	usage: 2,
+	refused: 3,
+	needs_confirmation: 4,
+	auth: 5,
+	network: 6,
+	not_found: 7,
+	conflict: 8,
+} as const;
+
+export type ErrorCode = Exclude<keyof typeof EXIT_CODES, "ok">;
+export type Details = Record<string, unknown>;
+
+export interface MachineError {
+	code: ErrorCode;
+	message: string;
+	details?: Details;
+}
+
+export type Envelope =
+	| { v: 1; command: string; ok: true; data: unknown }
+	| { v: 1; command: string; ok: false; error: MachineError };
+
+/** An error that names its code in the table. */
+export class TttError extends Error {
+	constructor(
+		readonly errorCode: ErrorCode,
+		message: string,
+		readonly details?: Details,
+	) {
+		super(message);
+		this.name = "TttError";
+	}
+}
+
+interface State {
+	command: string;
+	json: boolean;
+	help: boolean;
+	data?: unknown;
+	/** A pre-3.22 `--json` document, printed as it was instead of the envelope */
+	legacy?: unknown;
+	error?: MachineError;
+	/** Text the command printed for stdout (JSON mode sends it to stderr) */
+	text: string[];
+	/** The last error lines it printed, for a failure it did not record */
+	lastError: string[];
+}
+
+const state: State = {
+	command: "",
+	json: false,
+	help: false,
+	text: [],
+	lastError: [],
+};
+
+export function isJsonMode(): boolean {
+	return state.json;
+}
+
+/** Whether a step may ask: never in JSON mode, never without a terminal. */
+export function canPrompt(): boolean {
+	return !state.json && process.stdin.isTTY === true;
+}
+
+/** Record the command's result: the envelope's `data`. */
+export function result(data: unknown): void {
+	state.data = data;
+}
+
+/**
+ * The document a command's `--json` printed before the envelope existed
+ * (`config paths`, `label list`, `init`): printed as it was, on success, so
+ * programs that read it keep working. Outside JSON mode (a script run
+ * directly with its own `--json`) it is printed at once.
+ */
+export function legacyResult(doc: unknown): void {
+	if (!state.json) {
+		console.log(JSON.stringify(doc));
+		return;
+	}
+	state.legacy = doc;
+	state.data = doc;
+}
+
+/** Record a failure without printing or exiting: the exit code follows it. */
+export function markFailed(
+	code: ErrorCode,
+	message: string,
+	details?: Details,
+): void {
+	state.error = { code, message, ...(details ? { details } : {}) };
+	process.exitCode = EXIT_CODES[code];
+}
+
+/** Print `message` to stderr, record the failure, and exit with its code. */
+export function fail(
+	code: ErrorCode,
+	message: string,
+	details?: Details,
+): never {
+	if (message) console.error(message);
+	return exitAs(code, message, details);
+}
+
+/**
+ * Record the failure (its message already printed) and exit with its code.
+ * Without `message`, the envelope takes the last error lines printed.
+ */
+export function exitAs(
+	code: ErrorCode,
+	message?: string,
+	details?: Details,
+): never {
+	markFailed(
+		code,
+		message ??
+			(state.lastError.join("\n").trim() || `exit ${EXIT_CODES[code]}`),
+		details,
+	);
+	process.exit(EXIT_CODES[code]);
+}
+
+/** What an HTTP status from a tracker's API means in the table. */
+export function httpErrorCode(status: number, absent = false): ErrorCode {
+	if (status === 401 || status === 403) return "auth";
+	if (status === 404 || absent) return "not_found";
+	if (status === 409 || status === 412) return "conflict";
+	if (status === 400 || status === 422) return "refused";
+	return "network";
+}
+
+function errorCodeOf(error: unknown): ErrorCode | undefined {
+	const code = (error as { errorCode?: unknown } | null)?.errorCode;
+	return typeof code === "string" && code in EXIT_CODES && code !== "ok"
+		? (code as ErrorCode)
+		: undefined;
+}
+
+const NETWORK_CODES = new Set([
+	"ECONNREFUSED",
+	"ECONNRESET",
+	"ENOTFOUND",
+	"EAI_AGAIN",
+	"ETIMEDOUT",
+	"EPIPE",
+	"ENETUNREACH",
+	"EHOSTUNREACH",
+	"UND_ERR_CONNECT_TIMEOUT",
+	"ConnectionRefused",
+	"FailedToOpenSocket",
+]);
+
+/** The Linear SDK's error types, by what they mean here. */
+const LINEAR_TYPES: Record<string, ErrorCode> = {
+	AuthenticationError: "auth",
+	Forbidden: "auth",
+	FeatureNotAccessible: "auth",
+	UsageLimitExceeded: "network",
+	Ratelimited: "network",
+	NetworkError: "network",
+	InternalError: "network",
+	LockTimeout: "conflict",
+	InvalidInput: "refused",
+	GraphqlError: "refused",
+	UserError: "refused",
+};
+
+/** What a thrown error means in the table; a plain Error is internal. */
+export function classify(error: unknown): MachineError {
+	const message =
+		error instanceof Error ? error.message : String(error ?? "error");
+	const own = errorCodeOf(error);
+	if (own) {
+		const details = (error as { details?: Details }).details;
+		return { code: own, message, ...(details ? { details } : {}) };
+	}
+	const e = error as {
+		code?: unknown;
+		type?: unknown;
+		status?: unknown;
+		cause?: unknown;
+	} | null;
+	if (typeof e?.type === "string" && LINEAR_TYPES[e.type]) {
+		return { code: LINEAR_TYPES[e.type], message };
+	}
+	const sysCode =
+		typeof e?.code === "string"
+			? e.code
+			: typeof (e?.cause as { code?: unknown })?.code === "string"
+				? ((e?.cause as { code: string }).code as string)
+				: undefined;
+	if (sysCode && NETWORK_CODES.has(sysCode))
+		return { code: "network", message };
+	if (sysCode === "ENOENT") return { code: "not_found", message };
+	if (error instanceof TypeError && /fetch failed/i.test(message)) {
+		return { code: "network", message };
+	}
+	return { code: "internal", message };
+}
+
+/**
+ * A command's catch-all: print the error's message as before, record what
+ * it means, and set the exit code. The process then exits on its own.
+ */
+export function reportError(error: unknown, prefix = ""): void {
+	const classified = classify(error);
+	if (prefix) console.error(`${prefix}${classified.message}`);
+	else console.error(error instanceof Error ? error.message : error);
+	markFailed(classified.code, classified.message, classified.details);
+}
+
+/** The code an exit status stands for. */
+export function codeOfExit(status: number): ErrorCode {
+	const entry = Object.entries(EXIT_CODES).find(([, n]) => n === status);
+	return entry && entry[0] !== "ok" ? (entry[0] as ErrorCode) : "internal";
+}
+
+/** The one document `--json` writes, for a process exiting with `status`. */
+export function envelopeFor(status: number): Envelope {
+	const command = state.command;
+	if (state.error) {
+		// What the command did before it failed stays readable
+		const error =
+			state.data === undefined
+				? state.error
+				: {
+						...state.error,
+						details: { ...state.error.details, result: state.data },
+					};
+		return { v: 1, command, ok: false, error };
+	}
+	if (status !== 0) {
+		const message = state.lastError.join("\n").trim() || `exit ${status}`;
+		return {
+			v: 1,
+			command,
+			ok: false,
+			error: {
+				code: codeOfExit(status),
+				message,
+				...(state.data !== undefined
+					? { details: { result: state.data } }
+					: {}),
+			},
+		};
+	}
+	if (state.data !== undefined) {
+		return { v: 1, command, ok: true, data: state.data };
+	}
+	if (state.help) {
+		return {
+			v: 1,
+			command,
+			ok: true,
+			data: { help: state.text.join("\n").trim() },
+		};
+	}
+	return {
+		v: 1,
+		command,
+		ok: false,
+		error: {
+			code: "internal",
+			message: `ttt ${command} finished without a result.`,
+		},
+	};
+}
+
+function format(args: unknown[]): string {
+	return args
+		.map((a) =>
+			typeof a === "string"
+				? a
+				: a instanceof Error
+					? a.message
+					: (() => {
+							try {
+								return JSON.stringify(a);
+							} catch {
+								return String(a);
+							}
+						})(),
+		)
+		.join(" ");
+}
+
+/** Write all of `text` to `fd`, waiting out a full non-blocking pipe. */
+function writeAllSync(fd: number, text: string): void {
+	let buffer = Buffer.from(text, "utf8");
+	const pause = new Int32Array(new SharedArrayBuffer(4));
+	while (buffer.length > 0) {
+		try {
+			const written = writeSync(fd, buffer);
+			buffer = buffer.subarray(written);
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "EAGAIN") throw error;
+			Atomics.wait(pause, 0, 0, 5);
+		}
+	}
+}
+
+let started = false;
+
+/**
+ * Start the run of `command`. With `json`, everything a command prints goes
+ * to stderr and the envelope goes to stdout when the process exits; either
+ * way the exit code follows the failure the command recorded.
+ */
+export function startCommand(
+	command: string,
+	options: { json: boolean; help?: boolean },
+): void {
+	state.command = command;
+	state.json = options.json;
+	state.help = options.help ?? false;
+	if (started) return;
+	started = true;
+
+	if (options.json) {
+		const toStderr = (...args: unknown[]) => {
+			const line = format(args);
+			if (state.text.length < 2000) state.text.push(line);
+			process.stderr.write(`${line}\n`);
+		};
+		console.log = toStderr;
+		console.info = toStderr;
+		console.debug = toStderr;
+		console.table = toStderr;
+		console.dir = toStderr;
+		const errorOut = console.error.bind(console);
+		console.error = (...args: unknown[]) => {
+			state.lastError = format(args).split("\n").slice(-5);
+			errorOut(...args);
+		};
+		const stderrWrite = process.stderr.write.bind(process.stderr);
+		process.stdout.write = ((chunk: unknown, ...rest: unknown[]) =>
+			(stderrWrite as (c: unknown, ...r: unknown[]) => boolean)(
+				chunk,
+				...rest,
+			)) as typeof process.stdout.write;
+	}
+
+	process.on("exit", (status) => {
+		if (state.error) process.exitCode = EXIT_CODES[state.error.code];
+		if (!state.json) return;
+		const envelope = envelopeFor(status);
+		if (!envelope.ok) process.exitCode = EXIT_CODES[envelope.error.code];
+		const doc =
+			envelope.ok && state.legacy !== undefined ? state.legacy : envelope;
+		writeAllSync(1, `${JSON.stringify(redactValue(doc))}\n`);
+	});
+}

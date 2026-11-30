@@ -2,6 +2,8 @@
  * `ttt order` commands that move an order between machines: export, import,
  * reclaim.
  */
+
+import { markFailed, result } from "../lib/machine/index.js";
 import {
 	adoptImported,
 	applyReturnNotice,
@@ -36,14 +38,17 @@ import { countByState } from "./print.js";
 /** Record return notices on this machine's copies of their orders. */
 async function importReturnNotices(notices: ReturnNotice[]): Promise<void> {
 	const stamp = stampFor(await loadLocalConfig());
+	const recorded: { order: string; returned: string[] }[] = [];
+	const missing: { order: string; tickets: string[] }[] = [];
+	const done = () => result({ kind: "returns", recorded, missing });
 	for (const notice of [...notices].sort((a, b) => a.rev - b.rev)) {
 		const ids = notice.tickets.map((t) => t.id);
 		const { project } = parseOrderId(notice.order);
 		if (!(await findOrder(notice.order))) {
-			console.error(
-				`⚠️ Order ${notice.order} is not on this machine, so there is no copy to record the return of ${ids.join(", ")} on. Take them into your next order with their history: ttt order carry ${ids.join(" ")} --to auto --project ${project} --text <file|->`,
-			);
-			process.exitCode = 1;
+			const message = `⚠️ Order ${notice.order} is not on this machine, so there is no copy to record the return of ${ids.join(", ")} on. Take them into your next order with their history: ttt order carry ${ids.join(" ")} --to auto --project ${project} --text <file|->`;
+			console.error(message);
+			missing.push({ order: notice.order, tickets: ids });
+			markFailed("not_found", message, { order: notice.order });
 			continue;
 		}
 		let changed: string[] = [];
@@ -51,6 +56,7 @@ async function importReturnNotices(notices: ReturnNotice[]): Promise<void> {
 			changed = applyReturnNotice(o, notice, stamp);
 			return changed.length > 0;
 		});
+		recorded.push({ order: order.id, returned: changed });
 		console.log(
 			changed.length > 0
 				? `Order ${order.id}: ${notice.by} returned ${changed.join(", ")}${order.handed_off ? " (this copy stays read-only)" : ""}`
@@ -63,6 +69,7 @@ async function importReturnNotices(notices: ReturnNotice[]): Promise<void> {
 			`Take them into your next order with their history: ttt order carry ${ids.join(" ")} --to auto --project ${project} --from ${order.id}`,
 		);
 	}
+	done();
 }
 
 export async function cmdExport(args: string[]): Promise<void> {
@@ -88,6 +95,11 @@ export async function cmdExport(args: string[]): Promise<void> {
 		order = await loadOrder(id);
 	}
 	console.log(renderOrderBlock(order));
+	result({
+		order,
+		handedOff: parsed.switches.has("--handoff"),
+		block: renderOrderBlock(order),
+	});
 }
 
 export async function cmdImport(args: string[]): Promise<void> {
@@ -103,6 +115,7 @@ export async function cmdImport(args: string[]): Promise<void> {
 	if (!source === (pr === undefined)) {
 		throw new OrderError(
 			"Usage: ttt order import <file|-> | --from-pr <n> [--id <id>] [--force] [--returns | --order]",
+			"usage",
 		);
 	}
 	// A description's block is the order; return notices travel apart
@@ -113,6 +126,7 @@ export async function cmdImport(args: string[]): Promise<void> {
 			pr === undefined
 				? "Pass --returns or --order, not both."
 				: "--from-pr imports the order; a return notice imports from a file.",
+			"usage",
 		);
 	}
 	const text = pr === undefined ? await readText(source) : await readFromPr(pr);
@@ -123,12 +137,14 @@ export async function cmdImport(args: string[]): Promise<void> {
 	if (returns.length > 0 && hasOrder && !wantReturns && !wantOrder) {
 		throw new OrderError(
 			"The text holds a work order block and a return notice. Pass --returns to record the return on your copy, or --order to import the order and become its writer.",
+			"usage",
 		);
 	}
 	if (wantReturns || (returns.length > 0 && !hasOrder)) {
 		if (returns.length === 0) {
 			throw new OrderError(
 				`No return notice found${id ? ` for order ${id}` : ""}. Expected a fenced block starting with \`\`\`${RETURN_BLOCK_TAG}, as printed by 'ttt order return'.`,
+				"not_found",
 			);
 		}
 		await importReturnNotices(returns);
@@ -150,6 +166,7 @@ export async function cmdImport(args: string[]): Promise<void> {
 	console.log(
 		`Tickets: ${order.tickets.map((t) => `${t.id} (${t.state})`).join(", ") || "none"}`,
 	);
+	result({ kind: "order", order });
 }
 
 export async function cmdReclaim(args: string[]): Promise<void> {
@@ -160,4 +177,5 @@ export async function cmdReclaim(args: string[]): Promise<void> {
 	console.log(
 		`Order ${id} reclaimed [${order.stage}]: this copy is writable again. Changes made on the other side are not in it; import their export to get them.`,
 	);
+	result({ order });
 }

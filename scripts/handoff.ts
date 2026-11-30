@@ -30,6 +30,7 @@ import {
 	verifyPullRequest,
 	verifyTests,
 } from "./lib/handoff/verify.js";
+import { reportError, result } from "./lib/machine/index.js";
 import { holdingOrder } from "./lib/order/holding.js";
 import { findOrder } from "./lib/order/store.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
@@ -107,7 +108,8 @@ export function parseHandoffArgs(args: string[]): HandoffArgs {
 		const key = VALUE_FLAGS[arg];
 		const value = () => {
 			const v = args[++i];
-			if (v === undefined) throw new HandoffRefusal(`${arg} needs a value.`);
+			if (v === undefined)
+				throw new HandoffRefusal(`${arg} needs a value.`, "usage");
 			return v;
 		};
 		if (key) (out as unknown as Record<string, string>)[key] = value();
@@ -117,9 +119,13 @@ export function parseHandoffArgs(args: string[]): HandoffArgs {
 		else if (arg === "--dry-run") out.dryRun = true;
 		else if (arg === "--toon") out.toon = true;
 		else if (arg.startsWith("-"))
-			throw new HandoffRefusal(`Unknown option ${arg}.`);
+			throw new HandoffRefusal(`Unknown option ${arg}.`, "usage");
 		else if (out.ticket === undefined) out.ticket = arg;
-		else throw new HandoffRefusal(`One ticket per handoff; ${arg} is extra.`);
+		else
+			throw new HandoffRefusal(
+				`One ticket per handoff; ${arg} is extra.`,
+				"usage",
+			);
 	}
 	const missing = [
 		["<ticket>", out.ticket],
@@ -130,7 +136,7 @@ export function parseHandoffArgs(args: string[]): HandoffArgs {
 		.filter(([, v]) => !v?.trim())
 		.map(([name]) => name);
 	if (missing.length > 0) {
-		throw new HandoffRefusal(`Missing ${missing.join(", ")}.`);
+		throw new HandoffRefusal(`Missing ${missing.join(", ")}.`, "usage");
 	}
 	for (const [flag, values] of [
 		["--next", [out.next as string]],
@@ -140,27 +146,33 @@ export function parseHandoffArgs(args: string[]): HandoffArgs {
 		if (values.some((v) => /[\r\n]/.test(v))) {
 			throw new HandoffRefusal(
 				`${flag} must be one line; give each blocker its own --blocker.`,
+				"usage",
 			);
 		}
 	}
 	if (!!out.reviewedHead !== !!out.review) {
-		throw new HandoffRefusal("--reviewed-head and --review go together.");
+		throw new HandoffRefusal(
+			"--reviewed-head and --review go together.",
+			"usage",
+		);
 	}
 	if (out.toon && !out.dryRun) {
-		throw new HandoffRefusal("--toon is for the --dry-run preview.");
+		throw new HandoffRefusal("--toon is for the --dry-run preview.", "usage");
 	}
 	if (out.dryRun && (out.digest || out.at)) {
 		throw new HandoffRefusal(
 			"--digest and --at are for the post, not the preview.",
+			"usage",
 		);
 	}
 	if (!out.dryRun && (!out.digest || !out.at)) {
 		throw new HandoffRefusal(
 			"A handoff posts only what was previewed: run it with --dry-run first, then again with its --digest and --at.",
+			"usage",
 		);
 	}
 	if (out.pr !== undefined && !/^\d+$/.test(out.pr.replace(/^[#!]/, ""))) {
-		throw new HandoffRefusal(`--pr ${out.pr} is not a number.`);
+		throw new HandoffRefusal(`--pr ${out.pr} is not a number.`, "usage");
 	}
 	return out;
 }
@@ -181,6 +193,7 @@ async function buildHandoff(
 			if (!parsed) {
 				throw new HandoffRefusal(
 					`--tests "${raw}" is not "<cmd> @ <sha> = <pass|fail>".`,
+					"usage",
 				);
 			}
 			return parsed;
@@ -272,6 +285,7 @@ async function handoff(): Promise<void> {
 	if (!me) {
 		throw new HandoffRefusal(
 			"no current user to sign the handoff: set current_user in local.toon.",
+			"not_found",
 		);
 	}
 	if (args.release) {
@@ -305,17 +319,29 @@ async function handoff(): Promise<void> {
 				`\nNothing posted. To post this: ttt handoff ... --digest ${digest} --at ${block.at}`,
 			);
 		}
+		result({
+			ticket,
+			dryRun: true,
+			posted: false,
+			digest,
+			at: block.at,
+			body,
+			handoff: block,
+		});
 		return;
 	}
 	if (args.digest !== digest) {
 		throw new HandoffRefusal(
 			`the comment is not the one previewed (digest ${digest}, preview ${args.digest}): preview again with --dry-run.`,
+			"conflict",
 		);
 	}
 
 	const adapter = createAdapter(config);
 	const issue = await adapter.searchIssue(ticket);
-	if (!issue) throw new HandoffRefusal(`${ticket} not found at the source.`);
+	if (!issue) {
+		throw new HandoffRefusal(`${ticket} not found at the source.`, "not_found");
+	}
 	const already = handoffsOf(issue, config).some((h) => sameMarker(h, block));
 	const mine = issue.assignees.some(
 		(a) => a.toLowerCase() === me.toLowerCase(),
@@ -332,6 +358,15 @@ async function handoff(): Promise<void> {
 		console.error(
 			`${ticket}: this handoff (head ${block.head.slice(0, 12)}, same next step) is posted already; nothing posted.`,
 		);
+		result({
+			ticket,
+			posted: false,
+			alreadyPosted: true,
+			digest,
+			at: block.at,
+			released: args.release && mine,
+			handoff: block,
+		});
 		return;
 	}
 	const posted = await adapter.addComment(issue.sourceId, body);
@@ -340,14 +375,20 @@ async function handoff(): Promise<void> {
 			args.release
 				? `released; handoff not posted: preview again without --release (${posted.error})`
 				: `posting the handoff failed: ${posted.error}`,
+			"refused",
 		);
 	}
 	console.error(`${ticket}: handoff posted.`);
+	result({
+		ticket,
+		posted: true,
+		digest,
+		at: block.at,
+		released: args.release && mine,
+		handoff: block,
+	});
 }
 
 if (import.meta.main || process.argv[1]?.endsWith("handoff.js")) {
-	handoff().catch((error) => {
-		console.error(`Error: ${error instanceof Error ? error.message : error}`);
-		process.exitCode = 1;
-	});
+	handoff().catch((error) => reportError(error, "Error: "));
 }

@@ -174,8 +174,8 @@ It exits 0 only when that second read shows the label, you, and no one assigned 
 A re-claim of a ticket already in progress and assigned to you writes nothing.
 It refuses in two ways after writing, and takes back its own part each time:
 
-- **Contested:** someone else was assigned between your write and your read, so another machine claimed the ticket at the same time. The claim removes only your assignment and exits 1 with `contested by <login>`; the label stays, since the other claimer added it too.
-- **Partial:** the label landed but you are not an assignee (GitHub drops a login without access to the repo silently, or the write failed), or someone took the label off. The claim removes the label it added, unless another claimer was assigned meanwhile, and your assignment, and exits 1.
+- **Contested:** someone else was assigned between your write and your read, so another machine claimed the ticket at the same time. The claim removes only your assignment and exits 8 with `contested by <login>`; the label stays, since the other claimer added it too.
+- **Partial:** the label landed but you are not an assignee (GitHub drops a login without access to the repo silently, or the write failed), or someone took the label off. The claim removes the label it added, unless another claimer was assigned meanwhile, and your assignment, and exits 3.
 
 The proof has limits, since GitHub has no compare-and-set. It tells two claimers apart only when they are different logins and neither was assigned before the claim. When one of them was already assigned, or the same login claims from two machines, that claim adds no assignee for the other to see, and both can exit 0. In those cases a GitHub claim is no safer than a Linear one, which reads the ticket first and can still race.
 A short window also remains in which a partial claim's undo can remove the label of a claimer who was assigned after the undo's last read.
@@ -290,6 +290,8 @@ ttt done MP-123 --message 'Fixed the login redirect'
 
 ## Commands
 
+Every command takes `--json` (one JSON document on stdout) and exits with a fixed code: see [Machine interface](./docs/machine-interface.md).
+
 | Command | Purpose |
 | --- | --- |
 | [`init`](#ttt-init) | Set up a task source. |
@@ -354,9 +356,9 @@ A ticket another command added or changed in any field while the sync ran, such 
 [docs/specs/2026-11-29-sync-merge.md](docs/specs/2026-11-29-sync-merge.md) gives the merge rule.
 Only `--update` writes to the source: in-progress goes to the in-progress status, in-review to the testing status, and completed to the done status, where remote-mode `ttt done` leaves it.
 It reads each ticket at the source before it pushes, and what it reads decides: a change the source already shows is not pushed again, and a ticket closed there (done or canceled) is not reopened; its local change ends.
-A ticket the source refuses keeps its local status and the other tickets still go; the sync then exits 1.
+A ticket the source refuses keeps its local status and the other tickets still go; the sync then exits 3.
 `ttt sync <id> --update` looks the ticket up first and pushes only that ticket.
-A sync that fails, or a ticket the source does not have, exits 1 and leaves `cycle.toon` unchanged.
+A sync that fails, or a ticket the source does not have (exit 7), exits nonzero and leaves `cycle.toon` unchanged.
 A local board writes directly to disk and has nothing to sync.
 
 ### `ttt claim`
@@ -374,9 +376,9 @@ Completed, canceled, in-review, and blocked tickets are reported and skipped.
 In remote mode, claim reads each ticket at the source first, and the source decides, whatever the cache says.
 A ticket in progress there and assigned to the current user is a re-claim: it is stored as in progress, the source is not written, and claim exits 0.
 A ticket in progress there and not assigned to the current user, including an unassigned one, is refused, and nothing is claimed.
-A ticket in review, done, or canceled there is reported and not claimed, and claim exits 1 after claiming the others.
+A ticket in review, done, or canceled there is reported and not claimed, and claim exits 3 after claiming the others.
 This narrows the window in which two machines both claim a ticket, but cannot close it, because the source offers no compare-and-set on status.
-A ticket the source refuses to move is left as it was, and claim exits 1.
+A ticket the source refuses to move is left as it was, and claim exits 3.
 An ID missing from the cache is fetched from the source and stored unless previewing; if an ID cannot be found at all, nothing is claimed.
 In local mode a cached ticket is decided from the cache, and one fetched from the source follows the remote-mode rule above.
 A later full sync removes cached tickets outside the cycle; `ttt done --from-remote` can still complete them.
@@ -417,7 +419,7 @@ Options apply to every ID, and IDs repeated with different capitalization count 
 Every ID must resolve before any ticket moves; an unknown or ineligible ID aborts the batch before completion starts.
 Tickets already done, or already at the testing status under `strict_review`, are reported and skipped.
 Each ticket gets a result line; after validation, a failing ticket does not stop the rest, and any failure gives a nonzero exit code.
-With `--message`, exit 0 means the completion comment exists at the source; if the status moved but the comment failed, `done` reports `the completion comment is missing` and exits 1, and a rerun posts the comment once.
+With `--message`, exit 0 means the completion comment exists at the source; if the status moved but the comment failed, `done` reports `the completion comment is missing` and exits 3, and a rerun posts the comment once.
 Use [`ttt order`](#ttt-order) to close an entire train batch after merge.
 A ticket that a work order on this machine still holds (in progress or in review, the order not closed, a handed-off copy included) is refused before anything moves: the order's writer closes it after the merge with `ttt order close`. `--force` completes it anyway, with a warning.
 
@@ -434,7 +436,7 @@ ttt status MP-123 --set blocked    # Mark it as blocked
 
 `--set` accepts `+1`, `-1`, `+2`, or `-2` to move through `pending` → `in-progress` → `completed`, or those names to set the status directly.
 Use `todo` or `done` to target the corresponding source status; `blocked` syncs to Linear if a blocked status is configured.
-In remote mode a change the source refuses leaves the ticket as it was and exits 1.
+In remote mode a change the source refuses leaves the ticket as it was and exits 3.
 
 ### `ttt show`
 
@@ -495,7 +497,7 @@ A post needs `--digest` and `--at` from the preview and refuses when the comment
 The ticket, head, and next step mark a handoff: a rerun with the same three posts nothing.
 `--blocker <text>` and `--tests` repeat; `--next` and each blocker are one line. A value the TOON decoder would read back differently (text like `[2]:`) is refused: reword it.
 
-`--release` gives your claim back before the post: it takes off your assignment, reads the issue again, and takes off the in-progress label only when nobody else is assigned, then reads it once more. A refused release posts nothing; if the release worked and the post then fails, the command exits 1: preview again without `--release`.
+`--release` gives your claim back before the post: it takes off your assignment, reads the issue again, and takes off the in-progress label only when nobody else is assigned, then reads it once more. A refused release posts nothing; if the release worked and the post then fails, the command exits 3: preview again without `--release`.
 It is refused on a ticket you are not assigned to (before anything posts), on a source without a mapped in-progress label, and on a ticket a work order on this machine carries: hand the order off with `ttt order export <id> --handoff` instead.
 
 `ttt show <id> --remote --toon` lists the issue's handoff blocks under `handoffs`, newest first.
@@ -654,7 +656,7 @@ ttt capabilities --toon   # The same as one TOON document
 ```
 
 It reads the installed version and workspace settings without contacting the source or writing files.
-`--toon` prints `ttt` (the version), `features` (`capabilities`, `show-toon`, `comment-file`, `handoff`), `sources`, and `workspace`: the source, its project, key, and `auth` on a forge, and its capabilities (`claims`, `reviews`, `cancels`, and the rest). Outside a workspace, `workspace` is `null`.
+`--toon` prints `ttt` (the version), `features` (`capabilities`, `show-toon`, `comment-file`, `handoff`, `json`), `sources`, and `workspace`: the source, its project, key, and `auth` on a forge, and its capabilities (`claims`, `reviews`, `cancels`, and the rest). Outside a workspace, `workspace` is `null`.
 
 ## Configuration
 

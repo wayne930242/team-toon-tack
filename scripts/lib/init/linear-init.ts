@@ -3,7 +3,6 @@
  */
 
 import fs from "node:fs/promises";
-import { confirm } from "@inquirer/prompts";
 import { decode } from "@toon-format/toon";
 import {
 	type Config,
@@ -26,6 +25,8 @@ import {
 } from "../config-builder.js";
 import { writeDotEnv } from "../env.js";
 import { authMode, ENV_TTT_USER, prepareLinearAuth } from "../linear-auth.js";
+import { exitAs } from "../machine/index.js";
+import { confirm } from "../machine/prompt.js";
 import { formatTodoStatus } from "../status-helpers.js";
 import { showPluginInstallInstructions } from "./file-ops.js";
 import {
@@ -63,7 +64,7 @@ export async function initLinear(
 			await prepareLinearAuth();
 		} catch (error) {
 			console.error(`Error: ${(error as Error).message}`);
-			process.exit(1);
+			exitAs("auth");
 		}
 		console.log("\n🔑 Using the Linear OAuth app from the environment.");
 		console.log(
@@ -78,7 +79,7 @@ export async function initLinear(
 			console.error(
 				"Or set LINEAR_CLIENT_ID and LINEAR_CLIENT_SECRET for a Linear OAuth app.",
 			);
-			process.exit(1);
+			exitAs("auth");
 		}
 		({ apiKey, envName, fromSystemEnv } = resolved);
 
@@ -116,7 +117,7 @@ export async function initLinear(
 
 	if (teams.length === 0) {
 		console.error("Error: No teams found in your Linear workspace.");
-		process.exit(1);
+		exitAs("not_found");
 	}
 
 	// Select dev team (single selection)

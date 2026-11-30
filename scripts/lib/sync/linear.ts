@@ -28,6 +28,7 @@ import {
 	isLinearImageUrl,
 } from "../files.js";
 import { fetchIssuesPaged, MAX_FETCHED_ISSUES } from "../linear.js";
+import { fail } from "../machine/index.js";
 import { getSyncStatuses, mapRemoteToLocalStatus } from "../status-helpers.js";
 import { downloadEmbeddedImages } from "./images.js";
 import {
@@ -148,8 +149,9 @@ async function findSingleIssue(
 	);
 
 	if (!matchingIssue) {
-		console.error(`Issue ${singleIssueId} not found.`);
-		process.exit(1);
+		fail("not_found", `Issue ${singleIssueId} not found.`, {
+			id: singleIssueId,
+		});
 	}
 	return matchingIssue;
 }

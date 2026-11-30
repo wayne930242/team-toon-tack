@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { decode, encode } from "@toon-format/toon";
+import { EXIT_CODES } from "./lib/machine/index.js";
 import { makeGitHubWorkspace } from "./test-support/github-workspace.js";
 import {
 	holdAt,
@@ -297,7 +298,7 @@ test("ttt claim refuses a remote-only ticket someone else already has in progres
 			assignee,
 		);
 
-		assert.equal(exitCode, 1, `assignee ${assignee}`);
+		assert.equal(exitCode, EXIT_CODES.conflict, `assignee ${assignee}`);
 		assert.match(stderr, /MP-7 is already In Progress at the source/);
 		assert.equal(readStatuses(dir)["MP-7"], undefined);
 		assert.equal(
@@ -334,7 +335,7 @@ test("ttt claim refuses a cached in-progress ticket the source has In Progress f
 
 	const r = await runCli(ws, "claim.ts", ["MP-1"]);
 
-	assert.equal(r.exitCode, 1, r.stdout);
+	assert.equal(r.exitCode, EXIT_CODES.conflict, r.stdout);
 	assert.match(r.stderr, /MP-1 is already In Progress at the source/);
 	assert.match(r.stderr, /alice@example\.com/);
 	assert.equal(
@@ -379,7 +380,7 @@ test("ttt claim as an OAuth app with no current_user fails and names LINEAR_TTT_
 		LINEAR_ACCESS_TOKEN: "oauth-token-value",
 	});
 
-	assert.equal(exitCode, 1);
+	assert.equal(exitCode, EXIT_CODES.auth);
 	assert.match(stderr, /LINEAR_TTT_USER/);
 	assert.doesNotMatch(stderr, /oauth-token-value/);
 	assert.deepEqual(readStatuses(dir), {
@@ -450,7 +451,7 @@ test("ttt claim on Linear exits 1 when the re-read does not show In Progress, th
 	const r = await runCli(ws, "claim.ts", ["MP-1"], {
 		MOCK_LINEAR_LOSE_UPDATE: "MP-1",
 	});
-	assert.equal(r.exitCode, 1, r.stdout);
+	assert.equal(r.exitCode, EXIT_CODES.refused, r.stdout);
 	assert.match(r.stderr, /MP-1 .*the source shows Todo after the write/);
 	assert.equal(readLocalStatuses(ws)["MP-1"], "pending");
 });
@@ -460,7 +461,7 @@ test("ttt claim on Trello exits 1 when the re-read does not show In Progress, th
 	const r = await runCli(ws, "claim.ts", ["abcdEFGH"], {
 		MOCK_TRELLO_LOSE_UPDATE: "abcdEFGH",
 	});
-	assert.equal(r.exitCode, 1, r.stdout);
+	assert.equal(r.exitCode, EXIT_CODES.refused, r.stdout);
 	assert.match(r.stderr, /the source shows Todo after the write/);
 	assert.equal(readLocalStatuses(ws).abcdEFGH, "pending");
 });
@@ -472,7 +473,7 @@ test("ttt claim without cycle.toon names ttt sync, not a Linear-only command", a
 	);
 	rmSync(path.join(ws.dir, "cycle.toon"));
 	const run = await runCli(ws, "claim.ts", ["SKALD-3"]);
-	assert.equal(run.exitCode, 1);
+	assert.equal(run.exitCode, EXIT_CODES.not_found);
 	assert.match(run.stderr, /No cycle data found\. Run ttt sync first\./);
 	assert.doesNotMatch(run.stderr, /sync-linear/);
 });

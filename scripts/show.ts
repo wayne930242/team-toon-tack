@@ -1,3 +1,4 @@
+import { encode } from "@toon-format/toon";
 import {
 	type CreatorFilter,
 	createAdapter,
@@ -8,6 +9,8 @@ import {
 import { displayTaskFull } from "./lib/display.js";
 import { commentAuthor } from "./lib/handoff/author.js";
 import { carryLocalStatus } from "./lib/local-status.js";
+import { fullTicketData, ticketData } from "./lib/machine/data.js";
+import { exitAs, fail, reportError, result } from "./lib/machine/index.js";
 import { assigneeFields, sourceIssueToTask } from "./lib/remote-task.js";
 import { getStatusTransitions, getSyncStatuses } from "./lib/status-helpers.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
@@ -16,7 +19,7 @@ import {
 	tasksToMarkdownList,
 	taskToMarkdown,
 } from "./show/format.js";
-import { ticketToon } from "./show/toon.js";
+import { ticketDocument } from "./show/toon.js";
 import {
 	assigneesOf,
 	findTaskByIssueId,
@@ -344,8 +347,7 @@ Examples:
 		} else if (arg === "--creator") {
 			const value = args[i + 1];
 			if (!value || value.startsWith("-")) {
-				console.error("--creator needs a value: me, an email, or a name.");
-				process.exit(1);
+				fail("usage", "--creator needs a value: me, an email, or a name.");
 			}
 			filters.creator = args[++i];
 		} else if (arg === "--any-cycle") {
@@ -382,12 +384,12 @@ Examples:
 		// Team-keyed sources take <KEY>-n; Trello takes a card's id
 		const keyed = sourceOf(showConfig).singleIssueId.test(`A-${issueId}`);
 		const flags = `--remote${asToon ? " --toon" : ""}`;
-		console.error(
+		fail(
+			"usage",
 			keyed
 				? `${issueId} is a bare number, and ${getSourceName(showConfig)} reads a ticket by its full id: ttt show <KEY>-${issueId} ${flags}`
 				: `${issueId} is a bare number, and ${getSourceName(showConfig)} reads a card by its card id (the shortLink ttt sync shows): ttt show <card id> ${flags}`,
 		);
-		process.exit(1);
 	}
 
 	const remoteOnlyFlag = filters.creator
@@ -396,20 +398,20 @@ Examples:
 			? "--any-cycle"
 			: undefined;
 	if (remoteOnlyFlag && (!useRemote || issueId)) {
-		console.error(
+		fail(
+			"usage",
 			issueId
 				? `${remoteOnlyFlag} only applies to searches, not to a single issue.`
 				: `${remoteOnlyFlag} needs --remote: the local cache holds neither creators nor issues outside the cycle.`,
 		);
-		process.exit(1);
 	}
 
 	if (asToon) {
 		if (!useRemote || !issueId) {
-			console.error(
+			fail(
+				"usage",
 				"--toon needs --remote and one ticket: ttt show <id> --remote --toon",
 			);
-			process.exit(1);
 		}
 		await showToon(issueId);
 		return;
@@ -436,26 +438,20 @@ Examples:
 			let creator: CreatorFilter | undefined;
 			if (filters.creator) {
 				if (!sourceCapabilities(config).creatorFilter) {
-					console.error(
+					fail(
+						"refused",
 						`--creator is not supported for ${sourceName}: cards do not expose a creator.`,
 					);
-					process.exit(1);
 				}
 				const resolved = resolveCreatorFilter(filters.creator, userEmails);
-				if ("error" in resolved) {
-					console.error(resolved.error);
-					process.exit(1);
-				}
+				if ("error" in resolved) fail("usage", resolved.error);
 				creator = resolved;
 			}
 			console.error(`Searching issues from ${sourceName}...`);
 			tasks = await searchIssuesFromRemote(filters, scope, creator);
 		} else {
 			const data = await loadCycleData();
-			if (!data) {
-				console.error("No cycle data found. Run ttt sync first.");
-				process.exit(1);
-			}
+			if (!data) fail("not_found", "No cycle data found. Run ttt sync first.");
 			tasks = applyFilters(data.tasks, filters, scope);
 
 			// The cache only holds what `ttt sync` scoped to current_user, so an
@@ -467,6 +463,12 @@ Examples:
 				console.error(
 					`Add --remote to search others: ttt show --user ${filters.assignee} --remote`,
 				);
+				result({
+					remote: false,
+					tickets: [],
+					count: 0,
+					scopeLimitedTo: userEmails,
+				});
 				return;
 			}
 		}
@@ -476,14 +478,18 @@ Examples:
 		} else {
 			displayTaskList(tasks);
 		}
+		result({
+			remote: useRemote,
+			tickets: tasks.map(ticketData),
+			count: tasks.length,
+		});
 		return;
 	}
 
 	// Single issue mode
 	if (!issueId) {
 		console.error("Issue ID is required for single issue lookup.");
-		console.error("Usage: ttt show <issue-id> or ttt show --label <label>");
-		process.exit(1);
+		fail("usage", "Usage: ttt show <issue-id> or ttt show --label <label>");
 	}
 
 	// Fetch from remote
@@ -494,8 +500,9 @@ Examples:
 		const task = await fetchIssueFromRemote(issueId);
 
 		if (!task) {
-			console.error(`Issue ${issueId} not found in ${sourceName}.`);
-			process.exit(1);
+			fail("not_found", `Issue ${issueId} not found in ${sourceName}.`, {
+				id: issueId,
+			});
 		}
 
 		// Check local data for local status
@@ -514,21 +521,21 @@ Examples:
 		} else {
 			displayTaskFull(task, "📋", { status: { local: hasLocal } });
 		}
+		result({ remote: true, local: hasLocal, ticket: fullTicketData(task) });
 		return;
 	}
 
 	// Default: get from local cycle data
 	const data = await loadCycleData();
-	if (!data) {
-		console.error("No cycle data found. Run ttt sync first.");
-		process.exit(1);
-	}
+	if (!data) fail("not_found", "No cycle data found. Run ttt sync first.");
 
 	const task = findTaskByIssueId(data.tasks, issueId);
 	if (!task) {
 		console.error(`Issue ${issueId} not found in local data.`);
 		console.error("Use --remote to fetch from Linear.");
-		process.exit(1);
+		exitAs("not_found", `Issue ${issueId} not found in local data.`, {
+			id: issueId,
+		});
 	}
 
 	if (exportMarkdown) {
@@ -536,6 +543,7 @@ Examples:
 	} else {
 		displayTaskFull(task, "📋", { status: { local: true } });
 	}
+	result({ remote: false, local: true, ticket: fullTicketData(task) });
 }
 
 /** One ticket read at its source, printed as TOON (ticket, comments). */
@@ -547,18 +555,21 @@ async function showToon(issueId: string): Promise<void> {
 	console.error(`Fetching ${issueId} from ${sourceName}...`);
 	const issue = await adapter.searchIssue(issueId);
 	if (!issue) {
-		console.error(`Issue ${issueId} not found in ${sourceName}.`);
-		process.exit(1);
+		fail("not_found", `Issue ${issueId} not found in ${sourceName}.`, {
+			id: issueId,
+		});
 	}
 	const teamId = config.teams[localConfig.team]?.id ?? "";
 	const statuses = teamId ? await adapter.getStatuses(teamId) : [];
 	const local = (await loadCycleData())?.tasks.find((t) => t.id === issue.id);
-	console.log(
-		ticketToon(issue, statuses, local?.localStatus, commentAuthor(config)),
+	const doc = ticketDocument(
+		issue,
+		statuses,
+		local?.localStatus,
+		commentAuthor(config),
 	);
+	console.log(encode(doc));
+	result(doc);
 }
 
-show().catch((error) => {
-	console.error(error instanceof Error ? error.message : error);
-	process.exitCode = 1;
-});
+show().catch(reportError);

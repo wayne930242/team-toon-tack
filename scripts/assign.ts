@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
 
-import { select } from "@inquirer/prompts";
 import { createAdapter } from "./lib/adapters/index.js";
 import { writeTickets } from "./lib/cycle-cache.js";
+import { exitAs, fail, reportError, result } from "./lib/machine/index.js";
+import { select } from "./lib/machine/prompt.js";
 import { assigneeFields } from "./lib/remote-task.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
@@ -38,16 +39,13 @@ async function findTask(
 	const cycleData = await loadCycleData();
 
 	if (!issueId) {
-		if (!cycleData) {
-			console.error("No cycle data found. Run ttt sync first.");
-			process.exit(1);
-		}
+		if (!cycleData)
+			fail("not_found", "No cycle data found. Run ttt sync first.");
 		const inProgress = cycleData.tasks.find(
 			(t) => t.localStatus === "in-progress",
 		);
 		if (!inProgress) {
-			console.error("No in-progress task found. Specify issue ID.");
-			process.exit(1);
+			fail("not_found", "No in-progress task found. Specify issue ID.");
 		}
 		return inProgress;
 	}
@@ -60,8 +58,7 @@ async function findTask(
 	const adapter = createAdapter(config);
 	const issue = await adapter.searchIssue(issueId);
 	if (!issue) {
-		console.error(`Issue ${issueId} not found.`);
-		process.exit(1);
+		fail("not_found", `Issue ${issueId} not found.`, { id: issueId });
 	}
 	const sourceType = getSourceType(config);
 	return {
@@ -125,22 +122,23 @@ Examples:
 	if (!user) {
 		console.error(`User "${assigneeKey}" not found.`);
 		console.error(`Available: ${Object.keys(config.users).join(", ")}`);
-		process.exit(1);
+		exitAs("not_found", `User "${assigneeKey}" not found.`, {
+			user: assigneeKey,
+			available: Object.keys(config.users),
+		});
 	}
 
 	const sourceId = getTaskSourceId(task);
 	if (!sourceId) {
-		console.error(`No source ID for ${task.id}.`);
-		process.exit(1);
+		fail("not_found", `No source ID for ${task.id}.`, { id: task.id });
 	}
 
 	console.log(`Assigning ${task.id} to ${user.displayName}...`);
 
 	const adapter = createAdapter(config);
-	const result = await adapter.updateIssue(sourceId, { assigneeId: user.id });
-	if (!result.success) {
-		console.error(`Failed: ${result.error}`);
-		process.exit(1);
+	const updated = await adapter.updateIssue(sourceId, { assigneeId: user.id });
+	if (!updated.success) {
+		fail("refused", `Failed: ${updated.error}`, { id: task.id });
 	}
 
 	console.log(`\n✅ ${task.id} assigned to ${user.displayName}`);
@@ -156,9 +154,16 @@ Examples:
 		};
 	});
 	if (cached) console.log(`   Local cache updated.`);
+	result({
+		id: task.id,
+		assignee: {
+			key: assigneeKey,
+			id: user.id,
+			name: user.displayName,
+			email: user.email ?? null,
+		},
+		cached,
+	});
 }
 
-assign().catch((error) => {
-	console.error(error instanceof Error ? error.message : error);
-	process.exitCode = 1;
-});
+assign().catch(reportError);

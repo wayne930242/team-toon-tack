@@ -90,6 +90,7 @@ export function adoptImported(
 			throw new OrderError(
 				`Order ${incoming.id} already exists here as a writable copy (owner ${local.owner}, rev ${local.rev}). ` +
 					`Importing would overwrite it; pass --force to replace it.`,
+				"conflict",
 			);
 		}
 		if (
@@ -101,6 +102,7 @@ export function adoptImported(
 				`The imported copy of ${incoming.id} (rev ${incoming.rev}) was not written after this machine handed off its copy (rev ${local.rev}): ` +
 					`its log lacks that handoff, so it forked from an earlier copy, and importing it would drop writes. ` +
 					`Import the receiver's handoff export, take the local copy back with 'ttt order reclaim ${incoming.id}', or pass --force.`,
+				"conflict",
 			);
 		}
 		if (local && incoming.rev <= local.rev) {
@@ -108,6 +110,7 @@ export function adoptImported(
 				`The imported copy of ${incoming.id} (rev ${incoming.rev}) is not newer than the one this machine handed off (rev ${local.rev}): ` +
 					`it is that copy itself, or older than the handoff, and importing it would drop writes. ` +
 					`Import the receiver's handoff export, take the local copy back with 'ttt order reclaim ${incoming.id}', or pass --force.`,
+				"conflict",
 			);
 		}
 	}
@@ -120,6 +123,7 @@ export function adoptImported(
 		throw new OrderError(
 			`This copy of ${incoming.id} records the return of ${ids}, but the imported copy (rev ${incoming.rev}) has ${ids} done and does not know the return. ` +
 				`Importing would drop it; ask the order's writer for a newer handoff export, or pass --force to import it anyway.`,
+			"conflict",
 		);
 	}
 	const previousOwner = incoming.owner;

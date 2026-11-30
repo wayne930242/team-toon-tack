@@ -9,11 +9,24 @@ import { decode, encode } from "@toon-format/toon";
 import { withRetry } from "../../utils.js";
 import { writeFileAtomic } from "../atomic-file.js";
 import { localBoardDir } from "../local/store.js";
+import type { ErrorCode } from "../machine/index.js";
 
-export class MigrateError extends Error {}
+export class MigrateError extends Error {
+	/** What the refusal means in the exit-code table (lib/machine) */
+	constructor(
+		message: string,
+		readonly errorCode: ErrorCode = "refused",
+	) {
+		super(message);
+	}
+}
 
 /** Another migrate run holds the lock; this one changed nothing. */
-export class MigrateBusyError extends MigrateError {}
+export class MigrateBusyError extends MigrateError {
+	constructor(message: string) {
+		super(message, "conflict");
+	}
+}
 
 export interface Progress {
 	/** Our UUID for the object in Linear */
@@ -134,7 +147,10 @@ export async function createOnce(
 		if (!payload.success) throw new Error("Linear answered success=false");
 	} catch (error) {
 		if (!(await exists(lookup))) {
-			throw new MigrateError(`Creating ${what} failed: ${message(error)}`);
+			throw new MigrateError(
+				`Creating ${what} failed: ${message(error)}`,
+				"network",
+			);
 		}
 	}
 	entry.created = true;

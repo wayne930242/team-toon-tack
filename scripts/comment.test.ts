@@ -6,6 +6,7 @@
 import { expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
+import { EXIT_CODES } from "./lib/machine/index.js";
 import {
 	makeGitHubWorkspace,
 	readForge,
@@ -53,17 +54,17 @@ test("ttt comment refuses -m with --file, an empty body, and a missing file, pos
 		"--file",
 		file,
 	]);
-	expect(both.exitCode).toBe(1);
+	expect(both.exitCode).toBe(EXIT_CODES.usage);
 	expect(both.stderr).toContain("-m or --file, not both");
 	const empty = await runCli(ws, "comment.ts", ["SKALD-3", "--file", file]);
-	expect(empty.exitCode).toBe(1);
+	expect(empty.exitCode).toBe(EXIT_CODES.usage);
 	expect(empty.stderr).toContain("is empty");
 	const missing = await runCli(ws, "comment.ts", [
 		"SKALD-3",
 		"--file",
 		path.join(ws.dir, "nope.md"),
 	]);
-	expect(missing.exitCode).toBe(1);
+	expect(missing.exitCode).toBe(EXIT_CODES.not_found);
 	expect(missing.stderr).toContain("cannot read");
 	expect(
 		[...both.requests, ...empty.requests, ...missing.requests].filter(

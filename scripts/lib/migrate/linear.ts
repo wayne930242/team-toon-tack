@@ -218,6 +218,7 @@ async function resumeSwitch(
 	if (!mapping) {
 		throw new MigrateError(
 			`${markerPath()} records a switch to Linear, but ${mappingPath()} is gone. Restore it from a backup to finish the migration.`,
+			"not_found",
 		);
 	}
 	request.log(
@@ -317,6 +318,7 @@ async function runMigration(options: MigrateOptions): Promise<void> {
 	if (late.length > 0) {
 		throw new MigrateError(
 			`${late.map((i) => i.identifier).join(", ")} appeared or changed on the board during the run; rerun to carry them over.`,
+			"conflict",
 		);
 	}
 
@@ -332,14 +334,20 @@ async function runMigration(options: MigrateOptions): Promise<void> {
 	);
 	const marker = await readMarker();
 	if (!marker) {
-		throw new MigrateError(`${markerPath()} is gone; rerun to migrate.`);
+		throw new MigrateError(
+			`${markerPath()} is gone; rerun to migrate.`,
+			"conflict",
+		);
 	}
 	checkDestination(plan, mapping);
 	const plan_id = await savePersonalPlan(plan, config, options.localConfig);
 	await writeMarker({ ...marker, plan_id });
 	const stored = verifiedPlan(await readMarker());
 	if (!stored) {
-		throw new MigrateError(`${markerPath()} lost its plan; rerun to migrate.`);
+		throw new MigrateError(
+			`${markerPath()} lost its plan; rerun to migrate.`,
+			"conflict",
+		);
 	}
 	await applySwitch(stored, options, true);
 	await finishSwitch(mapping);

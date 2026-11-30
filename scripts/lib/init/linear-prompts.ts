@@ -2,7 +2,6 @@
  * Linear-specific prompt functions for init
  */
 
-import { checkbox, confirm, input, password, select } from "@inquirer/prompts";
 import { LinearClient } from "@linear/sdk";
 import type {
 	CompletionMode,
@@ -14,6 +13,13 @@ import {
 	type LinearState,
 	type LinearTeam,
 } from "../config-builder.js";
+import {
+	checkbox,
+	confirm,
+	input,
+	password,
+	select,
+} from "../machine/prompt.js";
 import { getFirstTodoStatus } from "../status-helpers.js";
 import type { InitOptions } from "./types.js";
 

@@ -25,6 +25,7 @@ import {
 	LinearAuthError,
 	resolveAppActorUser,
 } from "./lib/linear-auth.js";
+import { classify, exitAs, fail } from "./lib/machine/index.js";
 import { refuseDuringMigration } from "./lib/migration-marker.js";
 import { type AncestorSearch, getPaths } from "./lib/paths.js";
 import {
@@ -313,14 +314,20 @@ export async function loadConfig(): Promise<Config> {
 		console.error(`Error loading config from ${configPath}:`, error);
 		reportSearchRange(search);
 		console.error("Run `bun run init` to create configuration files.");
-		process.exit(1);
+		const { code } = classify(error);
+		exitAs(
+			code === "internal" ? "usage" : code,
+			`Error loading config from ${configPath}: ${error instanceof Error ? error.message : error}`,
+			{ path: configPath },
+		);
 	}
 	// Every command loads the config: an unknown source fails here, before
 	// anything reaches a source
 	const type: unknown = config.source?.type;
 	if (type !== undefined && !isSourceType(type)) {
-		console.error(`Error in ${configPath}: ${unknownSourceMessage(type)}`);
-		process.exit(1);
+		fail("usage", `Error in ${configPath}: ${unknownSourceMessage(type)}`, {
+			path: configPath,
+		});
 	}
 	return config;
 }
@@ -335,11 +342,16 @@ export async function loadLocalConfig(): Promise<LocalConfig> {
 			decode(fileContent, { strict: false }) as unknown as LocalConfig,
 			paths,
 		);
-	} catch {
+	} catch (error) {
 		console.error(`Error: ${localPath} not found.`);
 		reportSearchRange(search);
 		console.error("Run `bun run init` to create local configuration.");
-		process.exit(1);
+		const { code } = classify(error);
+		exitAs(
+			code === "internal" ? "not_found" : code,
+			`${localPath} not found.`,
+			{ path: localPath },
+		);
 	}
 }
 
@@ -375,7 +387,10 @@ export function getUserIdentities(
 		if (!user) {
 			console.error(`Error: User "${key}" not found in config.toon`);
 			console.error(`Available users: ${Object.keys(config.users).join(", ")}`);
-			process.exit(1);
+			exitAs("not_found", `User "${key}" not found in config.toon`, {
+				user: key,
+				available: Object.keys(config.users),
+			});
 		}
 		const identity = ownerIdentity(user);
 		if (identity) {
@@ -413,7 +428,7 @@ export async function getUserEmail(): Promise<string> {
 	if (emails.length === 0) {
 		console.error("Error: No current user configured.");
 		console.error("Run `ttt init` to configure users.");
-		process.exit(1);
+		exitAs("not_found", "No current user configured.");
 	}
 	return emails[0];
 }
@@ -430,8 +445,7 @@ export function appActorUserEmails(config: Config): string[] {
 	try {
 		return resolveAppActorUser(config.users, process.env[ENV_TTT_USER]);
 	} catch (error) {
-		console.error(`Error: ${(error as Error).message}`);
-		process.exit(1);
+		fail("auth", `Error: ${(error as Error).message}`);
 	}
 }
 
@@ -445,7 +459,7 @@ export function getLinearClient(): LinearClient {
 				'Set it in your shell: export LINEAR_API_KEY="lin_api_xxxxx"',
 			);
 		}
-		process.exit(1);
+		exitAs("auth", (error as Error).message);
 	}
 }
 
@@ -465,8 +479,7 @@ export async function saveLocalConfig(config: LocalConfig): Promise<void> {
 export function getDefaultTeamKey(config: Config): string {
 	const keys = Object.keys(config.teams);
 	if (keys.length === 0) {
-		console.error("Error: No teams defined in config.toon");
-		process.exit(1);
+		fail("not_found", "Error: No teams defined in config.toon");
 	}
 	return keys[0];
 }
@@ -478,7 +491,10 @@ export function getTeamId(config: Config, teamKey?: string): string {
 	if (!team) {
 		console.error(`Error: Team "${key}" not found in config.toon`);
 		console.error(`Available teams: ${Object.keys(config.teams).join(", ")}`);
-		process.exit(1);
+		exitAs("not_found", `Team "${key}" not found in config.toon`, {
+			team: key,
+			available: Object.keys(config.teams),
+		});
 	}
 	return team.id;
 }
@@ -563,8 +579,7 @@ export async function upsertTaskInCycleData(
 	cycleData: CycleData | null,
 ): Promise<CycleData> {
 	if (!cycleData) {
-		console.error("No cycle data found. Run ttt sync first.");
-		process.exit(1);
+		fail("not_found", "No cycle data found. Run ttt sync first.");
 	}
 	const written = await writeTickets("api", (current) => {
 		if (!current) {
@@ -600,8 +615,7 @@ export async function removeTaskFromCycleData(
 	cycleData: CycleData | null,
 ): Promise<CycleData> {
 	if (!cycleData) {
-		console.error("No cycle data found. Run ttt sync first.");
-		process.exit(1);
+		fail("not_found", "No cycle data found. Run ttt sync first.");
 	}
 	const written = await writeTickets("cancel", (current) => {
 		if (!current) {

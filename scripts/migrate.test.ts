@@ -11,6 +11,7 @@ import {
 import { hostname } from "node:os";
 import path from "node:path";
 import { encode } from "@toon-format/toon";
+import { EXIT_CODES } from "./lib/machine/index.js";
 import {
 	type LocalWorkspace,
 	makeLocalWorkspace,
@@ -282,7 +283,7 @@ describe("ttt migrate --to linear", () => {
 		const refused = await migrate(ws, [], {
 			MOCK_LINEAR_FAIL_CREATE: "Dropped",
 		});
-		expect(refused.exitCode).toBe(1);
+		expect(refused.exitCode).toBe(EXIT_CODES.network);
 		expect(refused.stderr).toContain("rerun");
 		expect(sourceType()).toBe("local");
 		expect(titles()).toEqual(["Blocked", "Child", "Parent"]);
@@ -317,7 +318,7 @@ describe("ttt migrate --to linear", () => {
 		const failed = await migrate(ws, [], {
 			MOCK_LINEAR_FAIL_CREATE: "Dropped",
 		});
-		expect(failed.exitCode).toBe(1);
+		expect(failed.exitCode).toBe(EXIT_CODES.network);
 
 		// Between the runs: edits through ttt, and a parent set by hand
 		for (const [script, args] of [
@@ -375,7 +376,7 @@ describe("ttt migrate --to linear", () => {
 		const failed = await migrate(ws, [], {
 			MOCK_LINEAR_FAIL_CREATE: "Blocked",
 		});
-		expect(failed.exitCode).toBe(1);
+		expect(failed.exitCode).toBe(EXIT_CODES.network);
 		rmSync(path.join(ws.dir, "local", "issues", "MP-3.toon"));
 
 		const result = await migrate(ws, []);
@@ -395,7 +396,7 @@ describe("ttt migrate --to linear", () => {
 		const failed = await migrate(ws, [], {
 			MOCK_LINEAR_FAIL_CREATE: "Feature",
 		});
-		expect(failed.exitCode).toBe(1);
+		expect(failed.exitCode).toBe(EXIT_CODES.network);
 		const state = readRemoteState(ws);
 		state.labels = [
 			...(state.labels ?? []),
@@ -657,7 +658,7 @@ describe("ttt migrate --to linear", () => {
 		const before = files();
 
 		const refused = await migrate(ws, []);
-		expect(refused.exitCode).toBe(1);
+		expect(refused.exitCode).toBe(EXIT_CODES.refused);
 		expect(refused.stderr).toContain(
 			"ENG-2 would take the id ENG-3, which another ticket in cycle.toon holds",
 		);
@@ -845,7 +846,7 @@ describe("ttt migrate --to linear", () => {
 		const before = filesUnder(b.ws.dir);
 
 		const refused = await migrate(b.ws, []);
-		expect(refused.exitCode, refused.stdout).toBe(1);
+		expect(refused.exitCode, refused.stdout).toBe(EXIT_CODES.conflict);
 		expect(refused.stdout + refused.stderr).toContain("ttt order close");
 		expect(refused.requests).toEqual([]);
 		expect(filesUnder(b.ws.dir)).toEqual(before);
@@ -888,7 +889,7 @@ describe("ttt migrate --to linear", () => {
 		const live = lease(process.pid);
 		const before = filesUnder(ws.dir);
 		const refused = await migrate(ws, []);
-		expect(refused.exitCode, refused.stdout).toBe(1);
+		expect(refused.exitCode, refused.stdout).toBe(EXIT_CODES.conflict);
 		expect(refused.stdout + refused.stderr).toContain("ttt claim MP-1");
 		expect(refused.requests).toEqual([]);
 		expect(filesUnder(ws.dir)).toEqual(before);
@@ -1043,7 +1044,7 @@ describe("ttt migrate --to linear", () => {
 
 		for (const args of [["--dry-run"], []]) {
 			const result = await migrate(ws, args);
-			expect(result.exitCode).toBe(1);
+			expect(result.exitCode).toBe(EXIT_CODES.refused);
 			expect(result.stderr).toContain(`MP-2 (${order})`);
 			expect(result.requests.filter((r) => MUTATIONS.test(r.name))).toEqual([]);
 		}
@@ -1059,8 +1060,11 @@ describe("ttt migrate --to linear", () => {
 			migrate(ws, [], slow),
 		]);
 
-		expect(runs.map((r) => r.exitCode).sort()).toEqual([0, 1]);
-		const refused = runs.find((r) => r.exitCode === 1);
+		expect(runs.map((r) => r.exitCode).sort()).toEqual([
+			0,
+			EXIT_CODES.conflict,
+		]);
+		const refused = runs.find((r) => r.exitCode === EXIT_CODES.conflict);
 		expect(refused?.stderr).toContain("migration.lock");
 		expect(refused?.stderr).not.toContain("Nothing is lost");
 		expect(refused?.requests.filter((r) => MUTATIONS.test(r.name))).toEqual([]);
@@ -1080,7 +1084,7 @@ describe("ttt migrate --to linear", () => {
 		// This test process is alive
 		writeFileSync(lock, holder(process.pid));
 		const busy = await migrate(ws, []);
-		expect(busy.exitCode).toBe(1);
+		expect(busy.exitCode).toBe(EXIT_CODES.conflict);
 		expect(busy.stderr).toContain(`${process.pid}@`);
 		expect(busy.requests.filter((r) => MUTATIONS.test(r.name))).toEqual([]);
 		expect(

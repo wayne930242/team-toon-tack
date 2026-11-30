@@ -100,18 +100,21 @@ export function pickOrderBlock(text: string, id?: string): WorkOrder {
 	if (blocks.length === 0) {
 		throw new OrderError(
 			`No work order block found. Expected a fenced block starting with \`\`\`${ORDER_BLOCK_TAG}, as printed by 'ttt order export <id>'.`,
+			"not_found",
 		);
 	}
 	const wanted = id ? blocks.filter((o) => o.id === id) : blocks;
 	if (wanted.length === 0) {
 		throw new OrderError(
 			`No block for order ${id}; the text holds ${blocks.map((o) => o.id).join(", ")}.`,
+			"not_found",
 		);
 	}
 	const ids = [...new Set(wanted.map((o) => o.id))];
 	if (ids.length > 1) {
 		throw new OrderError(
 			`The text holds several work orders (${ids.join(", ")}); pick one with --id <id>.`,
+			"usage",
 		);
 	}
 	// The same order pasted twice: the highest revision is the current one

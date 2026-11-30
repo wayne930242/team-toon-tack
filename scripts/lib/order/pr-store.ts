@@ -87,6 +87,7 @@ export function assertPrExport(
 		throw new OrderError(
 			`${where} holds a newer copy of ${local.id} (rev ${existing.rev}) than this one (rev ${local.rev}): replacing it would drop its writes. ` +
 				`Import it with 'ttt order import --from-pr' if it was handed off to you, or ask its writer.`,
+			"conflict",
 		);
 	}
 }

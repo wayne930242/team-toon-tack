@@ -72,6 +72,7 @@ export async function loadTarget(
 			teamArg
 				? `No single Linear team matches "${teamArg}". Teams: ${list}`
 				: `Pick the Linear team with --team <key>. Teams: ${list}`,
+			teamArg ? "not_found" : "usage",
 		);
 	}
 	const team = matches[0];

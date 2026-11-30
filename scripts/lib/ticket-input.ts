@@ -5,6 +5,7 @@
 import type { Config } from "../utils.js";
 import { sourceOf } from "./adapters/registry.js";
 import type { TicketInput } from "./adapters/types.js";
+import { fail } from "./machine/index.js";
 
 /** What `input` names in this workspace, or why it names no ticket here. */
 export function parseTicketId(config: Config, input: string): TicketInput {
@@ -18,8 +19,7 @@ export function parseTicketId(config: Config, input: string): TicketInput {
 export function resolveTicketInput(config: Config, input: string): string {
 	const parsed = parseTicketId(config, input);
 	if (!parsed.ok) {
-		console.error(`Error: ${parsed.reason}`);
-		process.exit(1);
+		fail("usage", `Error: ${parsed.reason}`, { input });
 	}
 	return parsed.id;
 }

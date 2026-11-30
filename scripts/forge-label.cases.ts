@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { decode } from "@toon-format/toon";
 import type { ForgeFixture, ForgeRequest } from "./forge-source.cases.js";
+import { EXIT_CODES } from "./lib/machine/index.js";
 import { runCli } from "./test-support/linear-workspace.js";
 import type { Config } from "./utils.js";
 
@@ -59,7 +60,7 @@ export function forgeLabelCases(fx: ForgeFixture) {
 		const file = path.join(ws.dir, "config.toon");
 		const before = readFileSync(file, "utf8");
 		const refused = await run(["bind", "in-review", "absent"], ws);
-		expect(refused.exitCode).toBe(1);
+		expect(refused.exitCode).toBe(EXIT_CODES.not_found);
 		expect(refused.stderr).toContain("absent");
 		expect(readFileSync(file, "utf8")).toBe(before);
 		const ok = await run(["bind", "in-review", "BUG"], ws);
@@ -72,7 +73,7 @@ export function forgeLabelCases(fx: ForgeFixture) {
 		expect(after.status_transitions?.testing).toBe("bug");
 		const canceled = await run(["bind", "canceled", fx.mapped.in_progress], ws);
 		expect(canceled.exitCode, canceled.stderr).toBe(
-			fx.provider === "github" ? 1 : 0,
+			fx.provider === "github" ? EXIT_CODES.refused : 0,
 		);
 		if (fx.provider === "gitlab")
 			expect(
@@ -112,7 +113,7 @@ export function forgeLabelCases(fx: ForgeFixture) {
 				undefined,
 				ws.dir,
 			);
-			expect(result.exitCode).toBe(1);
+			expect(result.exitCode).toBe(EXIT_CODES.usage);
 			for (const role of [left, right]) expect(result.stderr).toContain(role);
 			expect(
 				(result.requests as ForgeRequest[]).every((r) => r.method === "GET"),
@@ -171,7 +172,7 @@ export function forgeLabelCases(fx: ForgeFixture) {
 					`source:\n  type: ${type}\n`,
 				);
 				const result = await run(["list"], ws);
-				expect(result.exitCode).toBe(1);
+				expect(result.exitCode).toBe(EXIT_CODES.refused);
 				expect(result.stderr).toContain("GitHub and GitLab");
 				expect(result.requests).toEqual([]);
 			});

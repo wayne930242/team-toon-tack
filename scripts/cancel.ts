@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
-import { confirm } from "@inquirer/prompts";
 import { createAdapter } from "./lib/adapters/index.js";
+import { classify, exitAs, fail, result } from "./lib/machine/index.js";
+import { confirm } from "./lib/machine/prompt.js";
 import { refuseWithout } from "./lib/source-writes.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
@@ -36,8 +37,7 @@ Examples:
 	const skipConfirm = args.includes("-y") || args.includes("--yes");
 
 	if (!issueArg) {
-		console.error("Issue ID is required. Usage: ttt cancel <issue-id>");
-		process.exit(1);
+		fail("usage", "Issue ID is required. Usage: ttt cancel <issue-id>");
 	}
 
 	const config = await loadConfig();
@@ -59,6 +59,7 @@ Examples:
 		});
 		if (!ok) {
 			console.log("Aborted.");
+			result({ id: displayId, canceled: false, aborted: true });
 			process.exit(0);
 		}
 	}
@@ -71,22 +72,19 @@ Examples:
 	} else {
 		const issue = await adapter.searchIssue(issueId);
 		if (!issue) {
-			console.error(`Issue ${issueId} not found.`);
-			process.exit(1);
+			fail("not_found", `Issue ${issueId} not found.`, { id: issueId });
 		}
 		sourceId = issue.sourceId;
 	}
 
 	if (!sourceId) {
-		console.error(`No source ID for ${displayId}.`);
-		process.exit(1);
+		fail("not_found", `No source ID for ${displayId}.`, { id: displayId });
 	}
 
 	console.log(`Cancelling ${displayId}...`);
-	const result = await adapter.cancelIssue(sourceId);
-	if (!result.success) {
-		console.error(`Failed: ${result.error}`);
-		process.exit(1);
+	const canceled = await adapter.cancelIssue(sourceId);
+	if (!canceled.success) {
+		fail("refused", `Failed: ${canceled.error}`, { id: displayId });
 	}
 
 	console.log(`\n✅ ${displayId} cancelled.`);
@@ -95,9 +93,16 @@ Examples:
 		await removeTaskFromCycleData(task.id, cycleData);
 		console.log(`   Removed from local cycle data.`);
 	}
+	result({
+		id: displayId,
+		sourceId,
+		canceled: true,
+		removedFromCache: Boolean(cycleData && task),
+	});
 }
 
 cancel().catch((error) => {
 	console.error(error);
-	process.exit(1);
+	const { code, message, details } = classify(error);
+	exitAs(code, message, details);
 });

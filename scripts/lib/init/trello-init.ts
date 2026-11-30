@@ -3,7 +3,6 @@
  */
 
 import fs from "node:fs/promises";
-import { checkbox, confirm, select } from "@inquirer/prompts";
 import type {
 	CompletionMode,
 	Config,
@@ -13,6 +12,8 @@ import type {
 } from "../../utils.js";
 import type { LinearLabel } from "../config-builder.js";
 import { writeDotEnv } from "../env.js";
+import { exitAs } from "../machine/index.js";
+import { checkbox, confirm, select } from "../machine/prompt.js";
 import { formatTodoStatus } from "../status-helpers.js";
 import { type TrelloBoard, TrelloClient } from "../trello.js";
 import { selectLabelFilter, selectStatusSource } from "./prompts.js";
@@ -36,7 +37,7 @@ export async function initTrello(
 			`Error: Trello API key and token are required. Missing: ${missing.join(", ") || "a key and token Trello accepts"}.`,
 		);
 		console.error("Get your API key from: https://trello.com/power-ups/admin");
-		process.exit(1);
+		exitAs("auth");
 	}
 
 	// Mirror into process.env so downstream code sees a consistent view
@@ -69,7 +70,7 @@ export async function initTrello(
 		options.teamId === undefined
 	) {
 		console.error("Error: No boards found in your Trello account.");
-		process.exit(1);
+		exitAs("not_found");
 	}
 
 	// Select board (dev team)

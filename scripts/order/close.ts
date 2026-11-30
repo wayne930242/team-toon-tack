@@ -1,6 +1,8 @@
 /**
  * `ttt order close`: record the merge and complete the batch.
  */
+
+import { markFailed, result } from "../lib/machine/index.js";
 import { type CloseResult, closeTicket } from "../lib/order/close.js";
 import {
 	assertWritable,
@@ -53,6 +55,7 @@ async function closeOrder(
 	if (order.stage === "closed") {
 		console.log(`Order ${id} is already closed; nothing to do.`);
 		printCloseSummary(order);
+		result({ order, alreadyClosed: true, dryRun, results: [] });
 		return;
 	}
 
@@ -130,16 +133,19 @@ async function closeOrder(
 
 	if (dryRun) {
 		console.log("(dry-run: no changes made)");
+		result({ order, alreadyClosed: false, dryRun, results });
 		return;
 	}
 
 	await recordLocalStatuses(updates, "completed", config, localConfig);
 	order = await updateOrder(id, (o) => closeIfComplete(o, stamp));
 	printCloseSummary(order);
+	result({ order, alreadyClosed: false, dryRun, results });
 	if (order.stage !== "closed") {
-		console.error(
-			`Order ${id} is not closed yet. Fix the failed tickets and rerun 'ttt order close ${id}'.`,
-		);
-		process.exitCode = 1;
+		const message = `Order ${id} is not closed yet. Fix the failed tickets and rerun 'ttt order close ${id}'.`;
+		console.error(message);
+		markFailed("refused", message, {
+			failed: results.filter((r) => !r.ok).map((r) => r.id),
+		});
 	}
 }

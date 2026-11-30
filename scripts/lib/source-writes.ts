@@ -9,6 +9,7 @@ import {
 	sourceCapabilities,
 	sourceOf,
 } from "./adapters/registry.js";
+import { fail } from "./machine/index.js";
 
 const CAPABILITY_WORDS: Record<CapabilityNeed, string> = {
 	claims: "has no In Progress status",
@@ -32,6 +33,8 @@ export function refuseWithout(
 	const why =
 		source.missingCapability?.(capability, config) ??
 		`${source.name} ${CAPABILITY_WORDS[capability]}`;
-	console.error(`Error: '${command}' is refused: ${why}.`);
-	process.exit(1);
+	fail("refused", `Error: '${command}' is refused: ${why}.`, {
+		capability,
+		source: source.name,
+	});
 }

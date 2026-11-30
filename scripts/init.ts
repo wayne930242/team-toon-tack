@@ -1,7 +1,6 @@
 #!/usr/bin/env bun
 import fs from "node:fs/promises";
 import path from "node:path";
-import { confirm } from "@inquirer/prompts";
 import { decode } from "@toon-format/toon";
 import { SOURCES } from "./lib/adapters/registry.js";
 import { isResolveInit } from "./lib/command-entry.js";
@@ -18,6 +17,16 @@ import {
 	projectIgnore,
 } from "./lib/init/share-project.js";
 import { checkLegacyPersonal } from "./lib/legacy-personal.js";
+import {
+	classify,
+	isJsonMode,
+	legacyResult,
+	markFailed,
+	reportError,
+	result,
+	TttError,
+} from "./lib/machine/index.js";
+import { confirm } from "./lib/machine/prompt.js";
 import { refuseDuringMigration } from "./lib/migration-marker.js";
 import { ensurePersonalDir } from "./lib/personal-paths.js";
 import {
@@ -51,7 +60,7 @@ async function init() {
 	if (isResolveInit("init", args)) {
 		checkedProject(paths);
 		const { resolveTrello } = await import("./lib/init/trello-selection.js");
-		console.log(JSON.stringify(await resolveTrello(options)));
+		legacyResult(await resolveTrello(options));
 		return;
 	}
 	await refuseDuringMigration(paths.baseDir);
@@ -59,7 +68,8 @@ async function init() {
 	const original = readProject(paths.projectPath);
 	const prior = storedLocal(paths.localPath);
 	if (!original && prior?.project_target)
-		throw new Error(
+		throw new TttError(
+			"not_found",
 			"Confirmed project.toon is missing; restore it before personal init.",
 		);
 	const existing = await fileExists(paths.configPath);
@@ -68,20 +78,32 @@ async function init() {
 		existing && !original && options.shareProject === true && !options.force;
 	if ((existing || prior) && !options.force && !migration && !original) {
 		if (!options.interactive)
-			throw new Error(
+			throw new TttError(
+				"needs_confirmation",
 				"Existing configuration found. Use --force to overwrite existing files.",
+				{
+					prompt: {
+						kind: "confirm",
+						message: "Update existing configuration?",
+						default: true,
+					},
+					flag: "--force",
+				},
 			);
 		if (
 			!(await confirm({
 				message: "Update existing configuration?",
 				default: true,
 			}))
-		)
+		) {
+			result({ initialized: false, aborted: true });
 			return;
+		}
 	}
 	if (original) {
 		if (options.shareProject === false)
-			throw new Error(
+			throw new TttError(
+				"refused",
 				"A shared project already exists. Remove it from version control deliberately; --no-share-project does not untrack files.",
 			);
 		options = await personalOptions(options, original, prior);
@@ -121,7 +143,8 @@ async function init() {
 		await refuseDuringMigration(paths.baseDir);
 		const now = readProject(paths.projectPath);
 		if (JSON.stringify(now) !== JSON.stringify(original))
-			throw new Error(
+			throw new TttError(
+				"conflict",
 				"project.toon changed during init. Retry and confirm the new target.",
 			);
 		const share =
@@ -141,7 +164,8 @@ async function init() {
 				original &&
 				targetPin(projectSettings(config, local)) !== targetPin(original)
 			)
-				throw new Error(
+				throw new TttError(
+					"refused",
 					"Authenticated source did not confirm the expected project target. No personal configuration saved.",
 				);
 		}
@@ -150,6 +174,20 @@ async function init() {
 		ensurePersonalDir(personal);
 		if (migration) await mergeLegacyEnv();
 		await writeSettings(out, config, local, project);
+		result({
+			initialized: true,
+			source: config.source?.type ?? "linear",
+			team: local.team,
+			user: local.current_user,
+			shared: share,
+			personal: share && original !== undefined,
+			paths: {
+				config: out.configPath,
+				local: out.localPath,
+				env: out.envPath,
+				project: share ? paths.projectPath : null,
+			},
+		});
 		log(
 			share
 				? `Project settings: ${paths.projectPath} (not staged).`
@@ -157,7 +195,9 @@ async function init() {
 		);
 	};
 	if (migration) {
-		if (!prior) throw new Error("No personal configuration to migrate.");
+		if (!prior) {
+			throw new TttError("not_found", "No personal configuration to migrate.");
+		}
 		const c = decode(await fs.readFile(paths.configPath, "utf8"), {
 			strict: false,
 		}) as unknown as Config;
@@ -182,8 +222,18 @@ async function init() {
 						(!options.host &&
 							f.host === (p.source.github ? "github.com" : "gitlab.com")));
 			if (!ok)
-				throw new Error(
+				throw new TttError(
+					options.interactive ? "refused" : "needs_confirmation",
 					"Confirm the legacy target with --repo, --project, --team or --source trello --team-id and, for a custom forge, a matching --host.",
+					options.interactive
+						? undefined
+						: {
+								prompt: {
+									kind: "confirm",
+									message: `Use personal credentials for ${targetDescription(p)}?`,
+									default: false,
+								},
+							},
 				);
 		}
 		await persist(config, prior);
@@ -191,14 +241,15 @@ async function init() {
 	}
 	const source = await selectTaskSource(options);
 	if (
-		(options.json ||
+		((options.json && !isJsonMode()) ||
 			options.createLabels ||
 			options.labelColor !== undefined ||
 			options.labelDescription !== undefined) &&
 		source !== "github" &&
 		source !== "gitlab"
 	)
-		throw new Error(
+		throw new TttError(
+			"usage",
 			"--json and label creation options require --source github or --source gitlab.",
 		);
 	ensurePersonalDir(personal);
@@ -211,7 +262,10 @@ async function init() {
 	const flow = await SOURCES[source].loadInit();
 	await flow(options, initPaths);
 }
+// A plain error init throws refuses an option or a setting: usage
 init().catch((error) => {
+	const { code } = classify(error);
+	if (code !== "internal") return reportError(error);
 	console.error(error instanceof Error ? error.message : error);
-	process.exitCode = 1;
+	markFailed("usage", error instanceof Error ? error.message : String(error));
 });

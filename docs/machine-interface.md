@@ -1,0 +1,321 @@
+# Machine interface
+
+[繁體中文](./machine-interface.zh-TW.md) | English · [Back to the README](../README.md)
+
+`ttt` 3.22.0 and later. `ttt capabilities` lists the feature `json`.
+
+## Global `--json`
+
+`--json` is accepted by every command, anywhere on the command line.
+
+- stdout holds exactly one JSON document, followed by a newline.
+- Everything else (progress, tables, warnings, help text) goes to stderr.
+- The command never prompts; see [Prompts](#prompts).
+- The exit code follows the [exit-code table](#exit-codes).
+
+Without `--json`, the output is unchanged; only the exit code follows the table.
+
+## Envelope
+
+Success:
+
+```json
+{"v":1,"command":"claim","ok":true,"data":{}}
+```
+
+Failure:
+
+```json
+{"v":1,"command":"claim","ok":false,"error":{"code":"not_found","message":"Issue MP-9 not found in local data.","details":{"id":"MP-9"}}}
+```
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `v` | `1` | Envelope version |
+| `command` | string | The command, with its subcommand for `order`, `config`, and `label` (`order close`, `config show`, `label create`); `work-on` is `claim` |
+| `ok` | boolean | `true` when the exit code is 0 |
+| `data` | object | The command's result, when `ok` is `true` (see [Commands](#commands)) |
+| `error.code` | string | One of the codes in the [exit-code table](#exit-codes) |
+| `error.message` | string | What failed, as the text mode prints it |
+| `error.details` | object | Optional. Fields that locate the failure (`id`, `prompt`, `available`, ...) |
+| `error.details.result` | object | Present when the command did part of its work before it failed: the `data` it would have returned |
+
+## Exit codes
+
+The same in text mode and in `--json` mode.
+
+| Exit | `error.code` | Meaning |
+|------|--------------|---------|
+| 0 | none | Success |
+| 1 | `internal` | Internal error; an unexpected exception |
+| 2 | `usage` | Unknown command, option, or value; a missing argument; an invalid `config.toon` |
+| 3 | `refused` | A rule refused the change: the source lacks the capability, the order's stage forbids it, the source answered no to the write |
+| 4 | `needs_confirmation` | The step would ask a question; `details.prompt` holds it |
+| 5 | `auth` | Missing, rejected, or expired credentials (HTTP 401 or 403) |
+| 6 | `network` | The tracker's API failed or could not be reached (HTTP 5xx, rate limit, connection error, a lookup that failed) |
+| 7 | `not_found` | A ticket, order, user, team, status, file, or cycle data does not exist |
+| 8 | `conflict` | Stale or contested state: another writer, a lock, a newer copy, a changed preview |
+
+Exit 130 and 143 (SIGINT, SIGTERM) end an interrupted `ttt migrate`; they print no envelope.
+
+## Prompts
+
+With `--json`, or when stdin is not a terminal, no command prompts.
+A step that would ask exits 4 instead:
+
+```json
+{"v":1,"command":"cancel","ok":false,"error":{"code":"needs_confirmation","message":"Needs an answer: Cancel MP-2 (Login page)? ...","details":{"prompt":{"kind":"confirm","message":"Cancel MP-2 (Login page)?","default":false}}}}
+```
+
+| `details.prompt` field | Meaning |
+|------------------------|---------|
+| `kind` | `confirm`, `input`, `password`, `select`, or `checkbox` |
+| `message` | The question |
+| `choices` | For `select` and `checkbox`: `[{ "value", "name" }]` |
+| `default` | The default answer, when there is one; never for `password` |
+
+Answer with the command's own option and run it again:
+
+| Command | Prompt | Option |
+|---------|--------|--------|
+| `cancel` | Confirm | `--yes` |
+| `claim` | Pick tickets | Ticket ids, or `next [n]` |
+| `done` | Pick the ticket (several in progress) | The ticket id |
+| `done` | Completion message | `-m <text>` (optional; skipped without a terminal) |
+| `estimate` | Pick the ticket, hours | The ticket id and the hours |
+| `assign` | Pick the user | `-a <user-key>` |
+| `create` | Title, description, assignee, priority | `-t <title>`: with it, nothing is asked |
+| `edit` | Fields to change | `--title`, `--description`, `--priority`, `--label`, ... |
+| `init` | Overwrite existing configuration | `--force` (`details.flag`) |
+| `init` | Any setup question | The matching flag; `init` runs as with `-y` |
+| `config status`, `config filters`, `config teams` | Interactive only | Edit `config.toon` and `local.toon` instead |
+
+## Secrets
+
+No JSON document holds a credential.
+Before it is written, every string in it is scrubbed:
+
+- the values of `LINEAR_API_KEY`, `LINEAR_ACCESS_TOKEN`, `LINEAR_CLIENT_SECRET`, `TRELLO_API_KEY`, `TRELLO_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN`, `GITLAB_TOKEN`, and the other token variables `gh` and `glab` read;
+- the value of every environment variable whose name contains `TOKEN`, `SECRET`, `API_KEY`, `PASSWORD`, `CREDENTIAL`, `PRIVATE_KEY`, or `AUTH`;
+- every value in `.ttt/.env`, and every token a transport or the Linear OAuth flow read;
+- `Authorization` headers, `Bearer` and `token` values, and GitHub, GitLab, and Linear token shapes.
+
+Each becomes `[redacted]`.
+
+## Pre-3.22 JSON output
+
+These commands printed JSON before the envelope existed. On success they print the same document as before; a failure prints the error envelope.
+
+| Command | stdout on success |
+|---------|-------------------|
+| `ttt config paths --json` | `{"project","config","local","env","cache","cycle"}`: absolute paths |
+| `ttt label list --json` | `[{"name","color","description"}]` |
+| `ttt init --source github ... --json` | `{"source":"github","host","repo","user","labels"}` |
+| `ttt init --source gitlab ... --json` | `{"source":"gitlab","host","project","user","labels"}` |
+| `ttt init --source trello ... --resolve --json` | `{"board":{"id","name"},"member":{"id","username","fullName"}}` |
+
+## Types
+
+**Ticket**
+
+| Field | Type |
+|-------|------|
+| `id` | string, e.g. `MP-123`, `SKALD-42` |
+| `sourceId` | string: the source's own id |
+| `title` | string |
+| `status` | string: the status name at the source |
+| `localStatus` | `pending`, `in-progress`, `in-review`, `completed`, or `blocked` |
+| `assignee` | string, optional |
+| `assignees` | string[], optional |
+| `priority` | number, 0–4 |
+| `labels` | string[] |
+| `url` | string, optional |
+| `branch` | string, optional |
+| `estimate` | `{ "hours", "note"?, "updatedAt" }`, optional |
+| `parentIssueId` | string, optional |
+
+**FullTicket**: a Ticket with `sourceType`, `ref`, `description`, `points`, `relations`, `attachments`, `comments`, and `subIssues` (Tickets).
+
+**WorkOrder**: the stored order: `id`, `owner`, `reviewer`?, `stage`, `rev`, `handed_off`?, `train` (`branch`, `mr`, `gated_head`, `merged_commit`, `version`), `tickets` (`id`, `state`, `branch`, `mr`, `head`, `review`, `tests`, ...), and `log`. See [work orders](./work-orders.md).
+
+**TicketResult**: `{ "id", "ok", "detail", "unchanged"?, "status"? }`.
+
+## Commands
+
+### `help`, `version`
+
+| Command | `data` |
+|---------|--------|
+| `ttt help --json`, `ttt --json` | `{ "commands": string[] }` |
+| `ttt <command> --help --json` | `{ "help": string }`: the help text |
+| `ttt version --json` | `{ "version": string }` |
+
+### `init`
+
+| Field | Type |
+|-------|------|
+| `initialized` | boolean |
+| `aborted` | boolean, only when the overwrite was declined |
+| `source` | `linear`, `trello`, `local`, `github`, or `gitlab` |
+| `team` | string |
+| `user` | string or string[] |
+| `shared` | boolean: `project.toon` is shared |
+| `personal` | boolean: a personal init against a shared `project.toon` |
+| `paths` | `{ "config", "local", "env", "project" }`; `project` is null when private |
+
+GitHub, GitLab, and Trello `--resolve` print the [pre-3.22 documents](#pre-322-json-output).
+
+```json
+{"v":1,"command":"init","ok":true,"data":{"initialized":true,"source":"local","team":"mp","user":"alice","shared":false,"personal":false,"paths":{"config":"/home/a/.config/ttt/projects/3de6…/config.toon","local":"/home/a/.config/ttt/projects/3de6…/local.toon","env":"/home/a/.config/ttt/projects/3de6…/.env","project":null}}}
+```
+
+### `sync`
+
+| Field | Type |
+|-------|------|
+| `source` | string |
+| `synced` | boolean; `false` on the local board |
+| `reason` | `local-board`, only when `synced` is false |
+| `all` | boolean: `--all` |
+| `single` | string or null: the one ticket synced |
+| `cycle` | `{ "id", "name", "updatedAt" }` or null |
+| `count` | number |
+| `tickets` | `[{ "id", "title", "status", "localStatus" }]` |
+| `push` | `{ "pushed", "failed", "reviewed" }` with `--update`, else null |
+
+A ticket the source refused to take from `--update` exits 3; `error.details.notPushed` lists them.
+
+### `claim` (`work-on`)
+
+| Field | Type |
+|-------|------|
+| `dryRun` | boolean |
+| `claimed` | Ticket[]: claimed by this run (with `--dry-run`, the ones it would claim) |
+| `alreadyInProgress` | string[] |
+| `skipped` | `[{ "id", "status", "localStatus" }]`: done, in review, or blocked |
+| `notClaimed` | string[]: the source refused them |
+| `order` | `{ "id", "created", "added", "tickets", "withdrawn"? }` with `--order`; `{ "id", "wouldTake" }` with `--dry-run` |
+| `pending` | `0`, only when there was nothing to claim |
+
+Exit 3 when a ticket moved on at the source or the source refused it; exit 8 when someone else holds it (`details.taken`) or took it during the claim.
+
+```json
+{"v":1,"command":"claim","ok":true,"data":{"dryRun":false,"claimed":[{"id":"MP-1","sourceId":"MP-1","title":"First","status":"In Progress","localStatus":"in-progress","priority":0,"labels":[]}],"alreadyInProgress":[],"skipped":[],"notClaimed":[]}}
+```
+
+### `estimate`
+
+`{ "id", "estimate": { "hours", "note"?, "updatedAt" } | null, "cleared": boolean }`
+
+### `done`
+
+| Field | Type |
+|-------|------|
+| `tickets` | `[{ "id", "outcome", "status"?, "localStatus"?, "code"?, "reason"? }]`; `outcome` is `done`, `already-done`, or `failed` |
+| `commit` | `{ "hash", "shortHash", "message", "url" }` or null |
+| `message` | string or null |
+| `inProgress` | `0`, only when no ticket was in progress |
+
+A failed ticket sets the exit code from its own `code`.
+
+### `status`
+
+| Field | Type |
+|-------|------|
+| `ticket` | Ticket, or null when nothing is in progress |
+| `tickets` | Ticket[], only when nothing is in progress |
+| `set` | string: the `--set` value |
+| `changed` | `{ "localStatus": { "from", "to" } \| null, "status": { "from", "to" } \| null }` with `--set` |
+
+### `show`
+
+| Mode | `data` |
+|------|--------|
+| Search, local or `--remote` | `{ "remote", "tickets": Ticket[], "count", "scopeLimitedTo"? }` |
+| One ticket | `{ "remote", "local", "ticket": FullTicket }` |
+| `<id> --remote --toon` | `{ "ticket", "comments", "handoffs" }`: the fields of the TOON document |
+
+### `capabilities`
+
+`{ "ttt", "features", "sources", "workspace" }`: the fields of `--toon`.
+
+### `comment`
+
+`{ "id", "sourceId", "commented": true, "length" }`
+
+### `handoff`
+
+| Mode | `data` |
+|------|--------|
+| `--dry-run` | `{ "ticket", "dryRun": true, "posted": false, "digest", "at", "body", "handoff" }` |
+| Post | `{ "ticket", "posted", "alreadyPosted"?, "digest", "at", "released", "handoff" }` |
+
+`handoff` is the signed block: `ticket`, `by`, `at`, `branch`, `head`, `tests`, `blockers`, `next`, and the optional fields.
+A digest that does not match the preview exits 8.
+
+### `create`
+
+`{ "ticket": Ticket, "cached": boolean }`
+
+### `assign`
+
+`{ "id", "assignee": { "key", "id", "name", "email" }, "cached" }`
+
+### `edit`
+
+`{ "id", "changed": string[], "fields", "relations", "cached", "ticket"? }`
+
+### `cancel`
+
+`{ "id", "sourceId", "canceled": true, "removedFromCache" }`
+
+### `order`
+
+| Command | `data` |
+|---------|--------|
+| `order open`, `order show`, `order train`, `order reclaim` | `{ "order": WorkOrder }` |
+| `order list` | `{ "all", "orders": [{ "id", "stage", "rev", "owner", "handedOff", "tickets": [{ "id", "state" }] }] }` |
+| `order set` | `{ "order", "ticket" }` |
+| `order review` | `{ "order", "moved": string[], "results": TicketResult[] }` |
+| `order seal` | `{ "order", "forced": string[] }` |
+| `order drop` | `{ "order", "dropped", "notice", "block"? }` |
+| `order rework` | `{ "order", "ticket", "reworked", "reason"? }` |
+| `order return` | `{ "order", "returned", "alreadyReturned", "notice", "block" }` |
+| `order carry` | `{ "order", "created", "carried", "droppedFrom": [{ "order", "tickets" }] }` |
+| `order export` | `{ "order", "handedOff", "block", "pr"? }` |
+| `order import` | `{ "kind": "order", "order" }` or `{ "kind": "returns", "recorded": [{ "order", "returned" }], "missing": [{ "order", "tickets" }] }` |
+| `order close` | `{ "order", "alreadyClosed", "dryRun", "results": TicketResult[] }` |
+| `order`, `order help` | `{ "help" }` |
+
+`block` is the fenced text to send to the other side. `notice` is the return notice it holds.
+An order that stays open after `close`, or a ticket `review` or `return` could not move, exits 3.
+
+### `migrate`
+
+`{ "to", "team", "dryRun", "migrated", "mapping", "steps": string[] }`; `steps` are the plan or progress lines.
+
+### `skills`, `skill`
+
+| Command | `data` |
+|---------|--------|
+| `skills` | `{ "skills": [{ "name", "description", "pages": [{ "name", "description" }] }] }` |
+| `skill <name> [page]` | `{ "name", "page", "text" }` |
+
+### `config`
+
+| Command | `data` |
+|---------|--------|
+| `config`, `config show` | `{ "source", "team", "teams", "currentUser", "labels", "excludeLabels", "statusTransitions", "statusSource", "completionMode" }` |
+| `config paths` | The [pre-3.22 document](#pre-322-json-output) |
+| `config status` | `{ "statusTransitions" }` |
+| `config filters` | `{ "labels", "excludeLabels" }` |
+| `config teams` | `{ "team", "devTestingStatus", "completionMode", "qaPmTeams" }` |
+
+### `label`
+
+| Command | `data` |
+|---------|--------|
+| `label list` | The [pre-3.22 document](#pre-322-json-output) |
+| `label create` | `{ "label": { "name", "color", "description" } }` |
+| `label edit` | `{ "label", "renamedFrom" }` |
+| `label bind` | `{ "role", "label" }` |

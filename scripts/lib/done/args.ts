@@ -2,6 +2,7 @@
  * Done module argument parsing
  */
 
+import { TttError } from "../machine/index.js";
 import type { DoneArgs } from "./types.js";
 
 export function parseArgs(args: string[]): DoneArgs {
@@ -23,7 +24,7 @@ export function parseArgs(args: string[]): DoneArgs {
 		} else if (arg === "--commit" || arg === "--repo") {
 			const value = args[++i];
 			if (!value || value.startsWith("-")) {
-				throw new Error(`${arg} requires a value.`);
+				throw new TttError("usage", `${arg} requires a value.`);
 			}
 			if (arg === "--commit") commit = value;
 			else repo = value;

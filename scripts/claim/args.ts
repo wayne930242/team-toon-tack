@@ -1,6 +1,8 @@
 /** `ttt claim`'s help, its arguments, and how it picks the tickets to claim. */
-import { checkbox } from "@inquirer/prompts";
+
 import { PRIORITY_LABELS } from "../lib/display.js";
+import { fail, result, TttError } from "../lib/machine/index.js";
+import { checkbox } from "../lib/machine/prompt.js";
 import type { ClaimTarget } from "../lib/order/store.js";
 import type { Task } from "../utils.js";
 
@@ -13,11 +15,11 @@ Claim ticket(s): move them to in-progress locally and on the remote source.
 In remote mode claim reads each ticket at the source first, and the source
 decides, not this machine's cycle.toon: one In Progress there and assigned
 to you is a re-claim (stored, exit 0, nothing written to the source); one In
-Progress there and not assigned to you is refused, and claim exits 1 before
+Progress there and not assigned to you is refused, and claim exits 8 before
 any ticket changes; one in review, done, or canceled there is not claimed,
-and claim exits 1 after claiming the others. This narrows, but cannot
+and claim exits 3 after claiming the others. This narrows, but cannot
 close, the window in which two machines both claim a ticket. Then the
-source moves first: a ticket it refuses stays as it was, and claim exits 1.
+source moves first: a ticket it refuses stays as it was, and claim exits 3.
 Alias: ttt work-on
 
 Arguments:
@@ -51,13 +53,17 @@ Examples:
   ttt claim --dry-run           # Preview without changes
   ttt claim MP-624 --order auto --project app   # Claim into the open work order`;
 
+/** No pending ticket to pick: a success that claims nothing. */
+function nothingPending(): never {
+	console.log(NO_PENDING_MESSAGE);
+	result({ claimed: [], pending: 0 });
+	process.exit(0);
+}
+
 export async function selectInteractively(
 	pendingTasks: Task[],
 ): Promise<string[]> {
-	if (pendingTasks.length === 0) {
-		console.log(NO_PENDING_MESSAGE);
-		process.exit(0);
-	}
+	if (pendingTasks.length === 0) nothingPending();
 
 	const selected = await checkbox({
 		message: "選擇要領的票 (空白鍵多選, Enter 確認):",
@@ -70,6 +76,7 @@ export async function selectInteractively(
 
 	if (selected.length === 0) {
 		console.log("已取消");
+		result({ claimed: [], canceled: true });
 		process.exit(0);
 	}
 	return selected;
@@ -81,13 +88,9 @@ export function selectNext(
 ): string[] {
 	const count = countArg ? Number.parseInt(countArg, 10) : 1;
 	if (!Number.isInteger(count) || count < 1) {
-		console.error(`Invalid count: ${countArg}`);
-		process.exit(1);
+		fail("usage", `Invalid count: ${countArg}`);
 	}
-	if (pendingTasks.length === 0) {
-		console.log(NO_PENDING_MESSAGE);
-		process.exit(0);
-	}
+	if (pendingTasks.length === 0) nothingPending();
 	const ids = pendingTasks.slice(0, count).map((t) => t.id);
 	console.log(`Auto-selected: ${ids.join(", ")}`);
 	return ids;
@@ -124,7 +127,7 @@ export function parseClaimArgs(args: string[]): ClaimArgs {
 		} else if (arg === "--order" || arg === "--project") {
 			const value = args[++i];
 			if (!value || value.startsWith("-")) {
-				throw new Error(`${arg} requires a value.`);
+				throw new TttError("usage", `${arg} requires a value.`);
 			}
 			if (arg === "--order") order = value;
 			else project = value;
@@ -134,7 +137,7 @@ export function parseClaimArgs(args: string[]): ClaimArgs {
 	}
 
 	if (project && !order) {
-		throw new Error("--project is only used with --order.");
+		throw new TttError("usage", "--project is only used with --order.");
 	}
 	return {
 		positional,

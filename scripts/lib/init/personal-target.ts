@@ -1,3 +1,4 @@
+import { TttError } from "../machine/index.js";
 import type { ProjectSettings } from "../project-settings.js";
 import type { InitOptions } from "./types.js";
 
@@ -5,7 +6,10 @@ import type { InitOptions } from "./types.js";
 export function assertPersonalTarget(o: InitOptions, p: ProjectSettings): void {
 	const { source } = p;
 	if (o.source !== undefined && o.source !== source.type)
-		throw new Error("Requested source differs from project.toon.");
+		throw new TttError(
+			"refused",
+			"Requested source differs from project.toon.",
+		);
 	const forge = source.github ?? source.gitlab;
 	if (
 		(o.host !== undefined && o.host !== forge?.host) ||
@@ -14,14 +18,16 @@ export function assertPersonalTarget(o: InitOptions, p: ProjectSettings): void {
 			forge.host !== (source.type === "github" ? "github.com" : "gitlab.com") &&
 			o.host === undefined)
 	)
-		throw new Error(
+		throw new TttError(
+			"refused",
 			"Confirm the forge in project.toon with a matching --host before authentication.",
 		);
 	if (
 		(o.repo !== undefined && o.repo !== source.github?.repo) ||
 		(o.project !== undefined && o.project !== source.gitlab?.project)
 	)
-		throw new Error(
+		throw new TttError(
+			"refused",
 			"Requested repository or project differs from project.toon.",
 		);
 	// Compare stable IDs (or the local board key), not editable display names.
@@ -30,7 +36,8 @@ export function assertPersonalTarget(o: InitOptions, p: ProjectSettings): void {
 		(o.team !== undefined && o.team !== team) ||
 		(o.teamId !== undefined && (source.type !== "trello" || o.teamId !== team))
 	)
-		throw new Error(
+		throw new TttError(
+			"refused",
 			"Requested team or board differs from project.toon. Use the exact team ID, Trello board ID, or local board key.",
 		);
 }

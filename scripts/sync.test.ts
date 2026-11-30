@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { decode, encode } from "@toon-format/toon";
+import { EXIT_CODES } from "./lib/machine/index.js";
 import {
 	holdAt,
 	type LinearWorkspace,
@@ -142,7 +143,7 @@ test("sync (Linear): an unknown single ticket exits 1 and leaves cycle.toon", as
 	const ws = makeLinearWorkspace(FOUR, { localIds: ["MP-1"] });
 	const before = readFileSync(path.join(ws.dir, "cycle.toon"), "utf8");
 	const run = await runCli(ws, "sync.ts", ["MP-99"]);
-	assert.equal(run.exitCode, 1);
+	assert.equal(run.exitCode, EXIT_CODES.not_found);
 	assert.match(run.stderr, /Issue MP-99 not found\./);
 	assert.equal(readFileSync(path.join(ws.dir, "cycle.toon"), "utf8"), before);
 });
@@ -255,11 +256,11 @@ test("show --remote (Trello): a failed card lookup is reported as a failure, not
 	const failed = await runCli(ws, "show.ts", ["WorkCard", "--remote"], {
 		MOCK_TRELLO_FAIL_GET: "WorkCard",
 	});
-	assert.equal(failed.exitCode, 1);
+	assert.equal(failed.exitCode, EXIT_CODES.network);
 	assert.match(failed.stderr, /Trello API error \(500\)/);
 	assert.doesNotMatch(failed.stderr, /not found/);
 	const absent = await runCli(ws, "show.ts", ["NoSuchCa", "--remote"]);
-	assert.equal(absent.exitCode, 1);
+	assert.equal(absent.exitCode, EXIT_CODES.not_found);
 	assert.match(absent.stderr, /not found/);
 });
 
@@ -282,11 +283,11 @@ test("sync (Trello): a single-card sync whose lookup fails or misses changes not
 	const failed = await runCli(ws, "sync.ts", ["WorkCard"], {
 		MOCK_TRELLO_FAIL_GET: "WorkCard",
 	});
-	assert.equal(failed.exitCode, 1);
+	assert.equal(failed.exitCode, EXIT_CODES.network);
 	assert.match(failed.stderr, /Trello API error \(500\)/);
 	assert.equal(readFileSync(cyclePath, "utf8"), before);
 	const missing = await runCli(ws, "sync.ts", ["NoSuchCa"]);
-	assert.equal(missing.exitCode, 1);
+	assert.equal(missing.exitCode, EXIT_CODES.not_found);
 	assert.match(missing.stderr, /Card NoSuchCa not found/);
 	assert.equal(readFileSync(cyclePath, "utf8"), before);
 });
@@ -386,7 +387,7 @@ test("sync (Linear): --update exits 1 when the source refuses a push, and still 
 	const run = await runCli(ws, "sync.ts", ["--update"], {
 		MOCK_LINEAR_FAIL_UPDATE: "MP-1",
 	});
-	assert.equal(run.exitCode, 1, run.stdout);
+	assert.equal(run.exitCode, EXIT_CODES.refused, run.stdout);
 	assert.match(run.stderr, /Failed to update MP-1/);
 	assert.deepEqual(
 		[readRemote(ws)["MP-1"].status, readRemote(ws)["MP-2"].status],
@@ -410,7 +411,7 @@ test("sync (Linear): a local completion whose push fails stays cached for the re
 	const failed = await runCli(ws, "sync.ts", ["--update"], {
 		MOCK_LINEAR_FAIL_UPDATE: "MP-1",
 	});
-	assert.equal(failed.exitCode, 1, failed.stdout);
+	assert.equal(failed.exitCode, EXIT_CODES.refused, failed.stdout);
 	assert.equal(readRemote(ws)["MP-1"].status, "In Review");
 	assert.deepEqual(readLocalStatuses(ws), {
 		"MP-1": "completed",
@@ -441,7 +442,7 @@ test("sync (Trello): a local completion whose push fails stays cached for the re
 	const failed = await runCli(ws, "sync.ts", ["--update"], {
 		MOCK_TRELLO_FAIL_UPDATE: "ReviewCa",
 	});
-	assert.equal(failed.exitCode, 1, failed.stdout);
+	assert.equal(failed.exitCode, EXIT_CODES.refused, failed.stdout);
 	assert.equal(readBoard(ws).ReviewCa.status, "Review");
 	assert.equal(readLocalStatuses(ws).ReviewCa, "completed");
 
@@ -466,7 +467,7 @@ test("sync (Linear): a local completion keeps its intent when the source moved t
 	const failed = await runCli(ws, "sync.ts", ["--update"], {
 		MOCK_LINEAR_FAIL_UPDATE: "MP-1",
 	});
-	assert.equal(failed.exitCode, 1, failed.stdout);
+	assert.equal(failed.exitCode, EXIT_CODES.refused, failed.stdout);
 	assert.equal(readRemote(ws)["MP-1"].status, "In Review");
 	const cached = readCycle(ws).tasks.find((t) => t.id === "MP-1");
 	assert.equal(cached?.localStatus, "completed");
@@ -499,7 +500,7 @@ test("sync (Trello): a local completion keeps its intent when the card moved to 
 	const failed = await runCli(ws, "sync.ts", ["--update"], {
 		MOCK_TRELLO_FAIL_UPDATE: "WorkCard",
 	});
-	assert.equal(failed.exitCode, 1, failed.stdout);
+	assert.equal(failed.exitCode, EXIT_CODES.refused, failed.stdout);
 	assert.equal(readBoard(ws).WorkCard.status, "Review");
 	assert.equal(readLocalStatuses(ws).WorkCard, "completed");
 
@@ -518,7 +519,7 @@ test("sync (Trello): sync <shortLink> --update checks the card first and pushes 
 		for (const t of d.tasks) t.localStatus = "in-progress";
 	});
 	const missing = await runCli(ws, "sync.ts", ["NoSuchCa", "--update"]);
-	assert.equal(missing.exitCode, 1);
+	assert.equal(missing.exitCode, EXIT_CODES.not_found);
 	assert.match(missing.stderr, /Card NoSuchCa not found/);
 	assert.deepEqual(
 		[readBoard(ws).TodoCard.status, readBoard(ws).WorkCard.status],
@@ -543,7 +544,7 @@ test("sync (Linear): sync <id> --update checks the ticket first and pushes only 
 		for (const t of d.tasks) t.localStatus = "in-progress";
 	});
 	const missing = await runCli(ws, "sync.ts", ["MP-9", "--update"]);
-	assert.equal(missing.exitCode, 1);
+	assert.equal(missing.exitCode, EXIT_CODES.not_found);
 	assert.match(missing.stderr, /Issue MP-9 not found/);
 	assert.equal(
 		missing.requests.some((r) => r.name === "updateIssue"),
@@ -578,7 +579,7 @@ test("sync (Trello): an error that echoes the request URL does not print the key
 		TRELLO_TOKEN: "token-sekrit-5678",
 		MOCK_TRELLO_GATEWAY_ECHO: "1",
 	});
-	assert.equal(run.exitCode, 1);
+	assert.equal(run.exitCode, EXIT_CODES.network);
 	assert.match(run.stderr, /Trello API error \(502\)/);
 	const output = run.stdout + run.stderr;
 	assert.doesNotMatch(output, /key-sekrit-1234/);
@@ -620,7 +621,7 @@ test("sync (Trello): --update says it is pushing before it reads the board's lis
 	const run = await runCli(ws, "sync.ts", ["--update"], {
 		MOCK_TRELLO_FAIL_LISTS: "1",
 	});
-	assert.equal(run.exitCode, 1);
+	assert.equal(run.exitCode, EXIT_CODES.network);
 	assert.match(run.stdout, /Pushing local status changes to Trello\.\.\./);
 	assert.match(run.stderr, /Trello API error \(500\)/);
 });
@@ -716,7 +717,7 @@ test("sync (Linear): an excluded label does not drop a local completion whose Do
 	const failed = await runCli(ws, "sync.ts", ["--update"], {
 		MOCK_LINEAR_FAIL_UPDATE: "MP-1",
 	});
-	assert.equal(failed.exitCode, 1, failed.stdout);
+	assert.equal(failed.exitCode, EXIT_CODES.refused, failed.stdout);
 	assert.match(failed.stderr, /Not pushed to Linear: MP-1/);
 	const cached = readCycle(ws).tasks.find((t) => t.id === "MP-1");
 	assert.equal(cached?.localStatus, "completed", "kept, as the CLI says");
@@ -745,7 +746,7 @@ test("sync (Trello): an excluded label does not drop a local completion whose Do
 	const failed = await runCli(ws, "sync.ts", ["--update"], {
 		MOCK_TRELLO_FAIL_UPDATE: "WorkCard",
 	});
-	assert.equal(failed.exitCode, 1, failed.stdout);
+	assert.equal(failed.exitCode, EXIT_CODES.refused, failed.stdout);
 	assert.match(failed.stderr, /Not pushed to Trello: WorkCard/);
 	const cached = readCycle(ws).tasks.find((t) => t.id === "WorkCard");
 	assert.equal(cached?.localStatus, "completed", "kept, as the CLI says");
@@ -769,7 +770,7 @@ test("sync (Linear): a sync that fails after its push still records the reviews 
 	const run = await runCli(ws, "sync.ts", ["--update"], {
 		MOCK_LINEAR_FAIL_QUERY: "issues",
 	});
-	assert.equal(run.exitCode, 1, run.stdout);
+	assert.equal(run.exitCode, EXIT_CODES.refused, run.stdout);
 	assert.equal(readRemote(ws)["MP-1"].status, "In Review");
 	const cached = readCycle(ws).tasks.find((t) => t.id === "MP-1");
 	assert.equal(cached?.localStatus, "in-review");

@@ -10,6 +10,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { decode } from "@toon-format/toon";
 import type { ForgeFixture, ForgeRequest } from "./forge-source.cases.js";
+import { EXIT_CODES } from "./lib/machine/index.js";
 import type { ForgeIssueSeed } from "./test-support/forge-mock.js";
 import { readCycleText } from "./test-support/forge-workspace.js";
 import {
@@ -80,14 +81,26 @@ export function forgeWriteCases(fx: ForgeFixture): void {
 	test(`${name}: ttt create refuses an unknown user, --priority, and --estimate before creating`, async () => {
 		const ws = workspace({ "1": {} }, { localIds: ["SKALD-1"] });
 		const labelsBefore = fx.readForge(ws).labels;
-		const cases: [string[], string][] = [
-			[["-t", "x", "-a", "octocat"], 'User "octocat" not found in config.'],
-			[["-t", "x", "-p", "2"], `${name} issues have no priority field`],
-			[["-t", "x", "--estimate", "3"], `${name} has no estimate field`],
+		const cases: [string[], string, number][] = [
+			[
+				["-t", "x", "-a", "octocat"],
+				'User "octocat" not found in config.',
+				EXIT_CODES.not_found,
+			],
+			[
+				["-t", "x", "-p", "2"],
+				`${name} issues have no priority field`,
+				EXIT_CODES.refused,
+			],
+			[
+				["-t", "x", "--estimate", "3"],
+				`${name} has no estimate field`,
+				EXIT_CODES.refused,
+			],
 		];
-		for (const [args, message] of cases) {
+		for (const [args, message, exitCode] of cases) {
 			const run = await runCli(ws, "create.ts", args);
-			expect({ args, exitCode: run.exitCode }).toEqual({ args, exitCode: 1 });
+			expect({ args, exitCode: run.exitCode }).toEqual({ args, exitCode });
 			expect(run.stderr).toContain(message);
 			expect(writesOf(run.requests)).toEqual([]);
 		}
@@ -102,7 +115,7 @@ export function forgeWriteCases(fx: ForgeFixture): void {
 	test(`${name}: ttt create -a refuses a configured login the forge would drop`, async () => {
 		const ws = workspace({ "1": {} }, { state: { assignable: ["octocat"] } });
 		const run = await runCli(ws, "create.ts", ["-t", "x", "-a", "wayne930242"]);
-		expect(run.exitCode).toBe(1);
+		expect(run.exitCode).toBe(EXIT_CODES.refused);
 		expect(run.stderr).toContain(
 			`wayne930242 cannot be assigned in ${project}`,
 		);
@@ -157,7 +170,7 @@ export function forgeWriteCases(fx: ForgeFixture): void {
 			expect({ script, args, exitCode: run.exitCode }).toEqual({
 				script,
 				args,
-				exitCode: 1,
+				exitCode: EXIT_CODES.refused,
 			});
 			expect(run.stderr).toContain(configKey);
 			expect(run.stderr).toContain(`"${LABEL}"`);
@@ -180,7 +193,7 @@ export function forgeWriteCases(fx: ForgeFixture): void {
 			"--set",
 			"in-progress",
 		]);
-		expect(run.exitCode).toBe(1);
+		expect(run.exitCode).toBe(EXIT_CODES.refused);
 		expect(run.stderr).toContain(
 			`${fx.configKey}.labels.in_progress "status: wip" is not a label of ${project}, and ticket commands do not create labels. Its labels: ${fx.labelList}.`,
 		);
@@ -231,7 +244,7 @@ export function forgeWriteCases(fx: ForgeFixture): void {
 			},
 		);
 		const run = await runCli(ws, "done-job.ts", ["SKALD-1", "-m", "x"]);
-		expect(run.exitCode).toBe(1);
+		expect(run.exitCode).toBe(EXIT_CODES.refused);
 		expect(run.stderr).toContain(fx.notReopened);
 		expect(writesOf(run.requests)).toEqual([]);
 		expect(fx.closedAs(fx.readForge(ws).issues["1"])).toBe("canceled");
@@ -286,7 +299,7 @@ export function forgeWriteCases(fx: ForgeFixture): void {
 		});
 
 		const priority = await runCli(ws, "edit.ts", ["SKALD-1", "-p", "2"]);
-		expect(priority.exitCode).toBe(1);
+		expect(priority.exitCode).toBe(EXIT_CODES.refused);
 		expect(priority.stderr).toContain(`${name} issues have no priority field`);
 		expect(priority.requests).toEqual([]);
 
@@ -297,7 +310,7 @@ export function forgeWriteCases(fx: ForgeFixture): void {
 			"--blocks",
 			"2",
 		]);
-		expect(relation.exitCode).toBe(1);
+		expect(relation.exitCode).toBe(EXIT_CODES.refused);
 		expect(relation.stderr).toContain("Relations are not supported");
 		expect(writesOf(relation.requests)).toEqual([]);
 	});
@@ -343,7 +356,7 @@ export function forgeWriteCases(fx: ForgeFixture): void {
 		);
 		const before = readCycleText(ws);
 		const run = await runCli(ws, "claim.ts", ["SKALD-1"]);
-		expect(run.exitCode).toBe(1);
+		expect(run.exitCode).toBe(EXIT_CODES.conflict);
 		expect(run.stderr).toContain("assigned to octocat");
 		expect(writesOf(run.requests)).toEqual([]);
 		expect(readCycleText(ws)).toBe(before);

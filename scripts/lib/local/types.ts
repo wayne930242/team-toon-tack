@@ -6,6 +6,7 @@
  *   .ttt/local/issues/<ID>.toon    one issue per file
  *   .ttt/local/.lock               held while any of the above is written
  */
+import type { ErrorCode } from "../machine/index.js";
 
 /** Workflow state types, as Linear names them. */
 export const LOCAL_STATUS_TYPES = [
@@ -115,6 +116,7 @@ export interface LocalIssue {
 }
 
 export class LocalBoardError extends Error {
+	readonly errorCode: ErrorCode = "refused";
 	constructor(message: string) {
 		super(message);
 		this.name = "LocalBoardError";

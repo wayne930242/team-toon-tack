@@ -5,6 +5,7 @@
  * answer or a network error that echoes it has it replaced first.
  */
 import { bearerValue } from "../../credential-names.js";
+import { registerSecret } from "../../machine/redact.js";
 import type { ForgeResponse, ForgeTransport } from "./transport.js";
 
 export type ForgeProvider = "github" | "gitlab";
@@ -47,6 +48,7 @@ export class TokenTransport implements ForgeTransport {
 		body?: unknown,
 	): Promise<ForgeResponse> {
 		const token = bearerValue(this.readToken());
+		registerSecret(token);
 		if (!token) {
 			throw new Error(
 				`${this.tokenEnv} is empty: auth token reads the ${this.forge} token from it. Set it in the environment or .ttt/.env (ttt takes no token flag), or rerun init with --auth cli.`,

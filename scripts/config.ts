@@ -6,6 +6,12 @@ import { configureStatus } from "./config/status.js";
 import { configureTeams } from "./config/teams.js";
 import { sourceCapabilities } from "./lib/adapters/registry.js";
 import {
+	fail,
+	isJsonMode,
+	legacyResult,
+	reportError,
+} from "./lib/machine/index.js";
+import {
 	getPaths,
 	getSourceName,
 	loadConfig,
@@ -48,7 +54,8 @@ Examples:
 			cache: path.join(p.baseDir, "cache.toon"),
 			cycle: p.cyclePath,
 		};
-		if (args.includes("--json")) console.log(JSON.stringify(files));
+		// pi-team-work reads this flat object: --json keeps its shape
+		if (args.includes("--json") || isJsonMode()) legacyResult(files);
 		else
 			for (const [name, file] of Object.entries(files))
 				console.log(`${name}: ${file}`);
@@ -61,10 +68,10 @@ Examples:
 		LINEAR_SUBCOMMANDS.includes(subcommand) &&
 		!sourceCapabilities(configData).linearConfig
 	) {
-		console.error(
+		fail(
+			"refused",
 			`'ttt config ${subcommand}' configures Linear teams and workflow states; ${getSourceName(configData)} has none. Edit config.toon and local.toon, or rerun 'ttt init'.`,
 		);
-		process.exit(1);
 	}
 
 	switch (subcommand) {
@@ -81,12 +88,8 @@ Examples:
 			await configureTeams(configData, localConfig);
 			break;
 		default:
-			console.error(`Unknown subcommand: ${subcommand}`);
-			process.exit(1);
+			fail("usage", `Unknown subcommand: ${subcommand}`);
 	}
 }
 
-config().catch((error) => {
-	console.error(error instanceof Error ? error.message : error);
-	process.exitCode = 1;
-});
+config().catch(reportError);
