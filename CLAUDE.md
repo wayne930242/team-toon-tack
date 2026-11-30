@@ -14,7 +14,7 @@
 | `scripts/*.ts` | Command implementations |
 | `scripts/lib/adapters/` | The source seam (Linear, Trello, local board, GitHub, GitLab); a provider rule goes here, not in a command |
 | `scripts/lib/adapters/forge/` | What the forges share: the `gh api` transport, ticket id parsing and refusals, statuses from labels, the claim protocol (`claim.ts`) |
-| `live/` | Live checks against real GitHub (`bun live/github.live.ts --slice <n>`) and GitLab (`bun live/gitlab.live.ts --slice 3`, needs a token with the api scope); not shipped, checked by `bunx tsc -p live` |
+| `live/` | Live checks against real GitHub (`bun live/github.live.ts --slice <n>`) and GitLab (`bun live/gitlab.live.ts --slice 3`, needs a token with the api scope), and the pi-team-work acceptance scenario (`bun live/acceptance.live.ts`, needs tmux and `~/projects/pi-team-work`); not shipped, checked by `bunx tsc -p live` |
 | `scripts/lib/order/` | Work orders: model, store, transfer, close |
 | `scripts/lib/handoff/` | `ttt handoff`: the `toon ttt-handoff` block, its checks against git and the forge, the claim release (H1) |
 | `bundled-skills/` | Skill text printed by `ttt skill <name>`; `skills/` holds only stubs |
