@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.22.0
+
+- Every command takes `--json`: stdout holds one envelope, `{"v":1,"command","ok","data"}` or `{"v":1,"command","ok":false,"error":{"code","message","details"}}`, with the command's result as data; all other output goes to stderr. `config paths`, `label list`, and the GitHub, GitLab, and Trello `init --json` documents keep their shape. See [docs/machine-interface.md](./docs/machine-interface.md).
+- Exit codes follow one table in text and JSON mode: 1 internal, 2 usage, 3 refused, 4 needs confirmation, 5 auth, 6 network or tracker API, 7 not found, 8 conflict or stale state. Failures that exited 1 now exit with their own code.
+- With `--json`, or when stdin is not a terminal, no command prompts: a step that would ask exits 4 and names the question in `details.prompt`. `--yes` and explicit flags still answer it.
+- JSON documents never hold a credential: token variables, `.ttt/.env` values, Authorization headers, and token-shaped strings become `[redacted]`.
+- `ttt capabilities` lists the feature `json`.
+
 ## 3.21.1
 
 - In a clone with `project.toon`, `ttt init` checks any explicit target before writing files or contacting the source, even on first setup. Use the exact team ID for Linear, board ID for Trello, or board key for a local source. A mismatch leaves the workspace and personal settings unchanged.
