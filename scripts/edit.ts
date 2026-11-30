@@ -15,7 +15,7 @@ import {
 } from "./lib/machine/index.js";
 import { checkbox, input, select } from "./lib/machine/prompt.js";
 import { refuseWithout } from "./lib/source-writes.js";
-import { checkArgs } from "./lib/strict-args.js";
+import { parseCommandArgs } from "./lib/strict-args.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
 	findTaskByIssueId,
@@ -54,17 +54,13 @@ function parseEstimate(value: string | undefined): number {
 }
 
 function parseArgs(args: string[]): EditArgs {
-	checkArgs("edit", args, {
+	const parsed = parseCommandArgs("edit", args, {
 		switches: ["--no-interactive"],
 		values: [
-			"-t",
-			"--title",
-			"-d",
-			"--description",
-			"-p",
-			"--priority",
-			"-l",
-			"--label",
+			["--title", "-t"],
+			["--description", "-d"],
+			["--priority", "-p"],
+			["--label", "-l"],
 			"--estimate",
 			"--blocks",
 			"--blocked-by",
@@ -72,63 +68,51 @@ function parseArgs(args: string[]): EditArgs {
 		],
 		maxPositionals: 1,
 	});
-	const result: EditArgs = { interactive: true, relations: [] };
+	const result: EditArgs = {
+		interactive: true,
+		relations: [],
+		issueId: parsed.positionals[0],
+	};
 
-	for (let i = 0; i < args.length; i++) {
-		const arg = args[i];
-		switch (arg) {
-			case "-t":
+	// Any field given, or --no-interactive, means no questions
+	for (const { name, value } of parsed.options) {
+		result.interactive = false;
+		switch (name) {
 			case "--title":
-				result.title = args[++i];
-				result.interactive = false;
+				result.title = value;
 				break;
-			case "-d":
 			case "--description":
-				result.description = args[++i];
-				result.interactive = false;
+				result.description = value;
 				break;
-			case "-p":
 			case "--priority": {
-				const p = Number.parseInt(args[++i], 10);
+				const p = Number.parseInt(value ?? "", 10);
 				if (Number.isNaN(p) || p < 0 || p > 4) {
 					fail("usage", "Priority must be 0-4.");
 				}
 				result.priority = p;
-				result.interactive = false;
 				break;
 			}
-			case "-l":
 			case "--label":
-				result.label = args[++i];
-				result.interactive = false;
+				result.label = value;
 				break;
 			case "--estimate":
-				result.estimate = parseEstimate(args[++i]);
-				result.interactive = false;
+				result.estimate = parseEstimate(value);
 				break;
 			case "--blocks":
 			case "--blocked-by":
 			case "--related": {
-				const ids = (args[++i] ?? "")
+				const ids = (value ?? "")
 					.split(",")
 					.map((id) => id.trim())
 					.filter(Boolean);
 				if (ids.length === 0) {
-					fail("usage", `${arg} needs one or more issue IDs.`);
+					fail("usage", `${name} needs one or more issue IDs.`);
 				}
 				for (const issueId of ids) {
-					result.relations.push({ type: RELATION_FLAGS[arg], issueId });
+					result.relations.push({ type: RELATION_FLAGS[name], issueId });
 				}
-				result.interactive = false;
 				break;
 			}
-			case "--no-interactive":
-				result.interactive = false;
-				break;
-			default:
-				if (!arg.startsWith("-") && !result.issueId) {
-					result.issueId = arg;
-				}
 		}
 	}
 

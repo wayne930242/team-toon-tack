@@ -11,7 +11,7 @@ import {
 } from "./lib/machine/index.js";
 import { select } from "./lib/machine/prompt.js";
 import { assigneeFields } from "./lib/remote-task.js";
-import { checkArgs } from "./lib/strict-args.js";
+import { parseCommandArgs } from "./lib/strict-args.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
 	type Config,
@@ -24,23 +24,14 @@ import {
 } from "./utils.js";
 
 function parseArgs(args: string[]): { issueId?: string; assignee?: string } {
-	checkArgs("assign", args, {
-		values: ["-a", "--assignee"],
+	const parsed = parseCommandArgs("assign", args, {
+		values: [["--assignee", "-a"]],
 		maxPositionals: 1,
 	});
-	let issueId: string | undefined;
-	let assignee: string | undefined;
-
-	for (let i = 0; i < args.length; i++) {
-		const arg = args[i];
-		if (arg === "-a" || arg === "--assignee") {
-			assignee = args[++i];
-		} else if (!arg.startsWith("-") && !issueId) {
-			issueId = arg;
-		}
-	}
-
-	return { issueId, assignee };
+	return {
+		issueId: parsed.positionals[0],
+		assignee: parsed.value("--assignee"),
+	};
 }
 
 async function findTask(

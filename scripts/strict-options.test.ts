@@ -90,3 +90,50 @@ test("R2-F006: every write command that takes ticket ids refuses an unknown opti
 		});
 	}
 }, 120_000);
+
+test("R3-P2: create --lable exits 2 and creates nothing", async () => {
+	const ws = await makeLocalWorkspace();
+	const before = snapshot(ws);
+	for (const args of [
+		["create", "-t", "x", "--lable", "bug"],
+		["create", "-t", "x", "stray"],
+		["create", "--title=x", "--no-interactive=yes"],
+	]) {
+		const run = await runLocal(ws, CLI, args);
+		expect({ args, exitCode: run.exitCode }).toEqual({
+			args,
+			exitCode: EXIT_CODES.usage,
+		});
+		expect({ args, unchanged: snapshot(ws) === before }).toEqual({
+			args,
+			unchanged: true,
+		});
+	}
+}, 60_000);
+
+test("R3-P2: an option given as --name=value is read as it was validated", async () => {
+	const ws = await makeLocalWorkspace();
+	const created = await runLocal(ws, CLI, [
+		"create",
+		"--title=Spelled with equals",
+		"--no-interactive",
+		"--json",
+	]);
+	expect(created.exitCode, created.stderr).toBe(0);
+	const ticket = (
+		JSON.parse(created.stdout) as {
+			data: { ticket: { id: string; title: string } };
+		}
+	).data.ticket;
+	expect(ticket.title).toBe("Spelled with equals");
+	const moved = await runLocal(ws, CLI, [
+		"status",
+		ticket.id,
+		"--set=in-progress",
+	]);
+	expect(moved.exitCode, moved.stderr).toBe(0);
+	const shown = await runLocal(ws, CLI, ["show", ticket.id, "--json"]);
+	expect(JSON.parse(shown.stdout).data).toMatchObject({
+		ticket: { localStatus: "in-progress" },
+	});
+}, 60_000);

@@ -9,7 +9,7 @@ import {
 	writeErrorCode,
 } from "./lib/machine/index.js";
 import { assigneeFields } from "./lib/remote-task.js";
-import { checkArgs } from "./lib/strict-args.js";
+import { parseCommandArgs } from "./lib/strict-args.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
 	type Config,
@@ -26,26 +26,15 @@ function parseArgs(args: string[]): {
 	message?: string;
 	file?: string;
 } {
-	checkArgs("comment", args, {
-		values: ["-m", "--message", "--file"],
+	const parsed = parseCommandArgs("comment", args, {
+		values: [["--message", "-m"], "--file"],
 		maxPositionals: 1,
 	});
-	let issueId: string | undefined;
-	let message: string | undefined;
-	let file: string | undefined;
-
-	for (let i = 0; i < args.length; i++) {
-		const arg = args[i];
-		if (arg === "-m" || arg === "--message") {
-			message = args[++i];
-		} else if (arg === "--file") {
-			file = args[++i];
-		} else if (!arg.startsWith("-")) {
-			issueId = arg;
-		}
-	}
-
-	return { issueId, message, file };
+	return {
+		issueId: parsed.positionals[0],
+		message: parsed.value("--message"),
+		file: parsed.value("--file"),
+	};
 }
 
 /** The body of `--file`: a path, or `-` for stdin, read as bytes and decoded once. */

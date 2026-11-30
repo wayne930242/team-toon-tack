@@ -24,6 +24,7 @@ import {
 } from "./lib/machine/index.js";
 import { input, select } from "./lib/machine/prompt.js";
 import { refuseWithout } from "./lib/source-writes.js";
+import { parseCommandArgs } from "./lib/strict-args.js";
 import {
 	type Config,
 	getSourceName,
@@ -48,60 +49,46 @@ interface CreateArgs {
 }
 
 function parseArgs(args: string[]): CreateArgs {
-	const result: CreateArgs = { interactive: true };
-
-	for (let i = 0; i < args.length; i++) {
-		const arg = args[i];
-		switch (arg) {
-			case "-t":
-			case "--title":
-				result.title = args[++i];
-				result.interactive = false;
-				break;
-			case "-d":
-			case "--description":
-				result.description = args[++i];
-				break;
-			case "-a":
-			case "--assignee":
-				result.assignee = args[++i];
-				break;
-			case "-p":
-			case "--priority": {
-				const p = Number.parseInt(args[++i], 10);
-				if (Number.isNaN(p) || p < 0 || p > 4) {
-					fail("usage", "Priority must be 0-4.");
-				}
-				result.priority = p;
-				break;
-			}
-			case "-l":
-			case "--label":
-				result.label = args[++i];
-				break;
-			case "-s":
-			case "--status":
-				result.status = args[++i];
-				break;
-			case "--parent":
-				result.parent = args[++i];
-				break;
-			case "--estimate": {
-				const value = args[++i];
-				const n = Number(value);
-				if (!value || !Number.isInteger(n) || n < 0) {
-					fail(
-						"usage",
-						"Estimate must be a whole number of points (0 or more).",
-					);
-				}
-				result.estimate = n;
-				break;
-			}
-			case "--no-interactive":
-				result.interactive = false;
-				break;
+	const parsed = parseCommandArgs("create", args, {
+		switches: ["--no-interactive"],
+		values: [
+			["--title", "-t"],
+			["--description", "-d"],
+			["--assignee", "-a"],
+			["--priority", "-p"],
+			["--label", "-l"],
+			["--status", "-s"],
+			"--parent",
+			"--estimate",
+		],
+		maxPositionals: 0,
+	});
+	const title = parsed.value("--title");
+	const result: CreateArgs = {
+		// A title, or --no-interactive, means no questions
+		interactive: title === undefined && !parsed.has("--no-interactive"),
+		title,
+		description: parsed.value("--description"),
+		assignee: parsed.value("--assignee"),
+		label: parsed.value("--label"),
+		status: parsed.value("--status"),
+		parent: parsed.value("--parent"),
+	};
+	const priority = parsed.value("--priority");
+	if (priority !== undefined) {
+		const p = Number.parseInt(priority, 10);
+		if (Number.isNaN(p) || p < 0 || p > 4) {
+			fail("usage", "Priority must be 0-4.");
 		}
+		result.priority = p;
+	}
+	const estimate = parsed.value("--estimate");
+	if (estimate !== undefined) {
+		const n = Number(estimate);
+		if (!estimate || !Number.isInteger(n) || n < 0) {
+			fail("usage", "Estimate must be a whole number of points (0 or more).");
+		}
+		result.estimate = n;
 	}
 
 	return result;

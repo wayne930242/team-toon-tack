@@ -2,7 +2,7 @@
 import { writeTickets } from "./lib/cycle-cache.js";
 import { canPrompt, fail, reportError, result } from "./lib/machine/index.js";
 import { input, select } from "./lib/machine/prompt.js";
-import { checkArgs } from "./lib/strict-args.js";
+import { parseCommandArgs } from "./lib/strict-args.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
 	findTaskByIssueId,
@@ -35,43 +35,30 @@ interface EstimateArgs {
 const NUMBER = /^\d+(\.\d+)?$/;
 
 function parseEstimateArgs(args: string[]): EstimateArgs {
-	checkArgs("estimate", args, {
+	const options = parseCommandArgs("estimate", args, {
 		switches: ["--clear"],
-		values: ["--note", "-n"],
+		values: [["--note", "-n"]],
 		maxPositionals: 2,
 	});
-	const parsed: EstimateArgs = { clear: false };
+	const note = options.value("--note");
+	const parsed: EstimateArgs = {
+		clear: options.has("--clear"),
+		...(note !== undefined ? { note } : {}),
+	};
 	// Two numbers are a ticket and its hours (`ttt estimate 42 3`), and so
 	// is a number with --clear, which takes no hours; one number alone is
 	// the current ticket's hours
-	const positional = args.filter(
-		(arg, i) =>
-			!arg.startsWith("-") && args[i - 1] !== "--note" && args[i - 1] !== "-n",
-	);
+	const positional = options.positionals;
 	const ticketFirst =
 		NUMBER.test(positional[0] ?? "") &&
 		(NUMBER.test(positional[1] ?? "") ||
-			(args.includes("--clear") && positional.length === 1));
+			(parsed.clear && positional.length === 1));
 
-	for (let i = 0; i < args.length; i++) {
-		const arg = args[i];
-		if (arg === "--note" || arg === "-n") {
-			parsed.note = args[++i];
-			continue;
-		}
-		if (arg === "--clear") {
-			parsed.clear = true;
-			continue;
-		}
-		if (arg.startsWith("-")) {
-			continue;
-		}
-
+	for (const arg of positional) {
 		if (!parsed.issueId && (ticketFirst || !NUMBER.test(arg))) {
 			parsed.issueId = arg;
 			continue;
 		}
-
 		if (parsed.hours === undefined) {
 			const hours = Number(arg);
 			if (!Number.isNaN(hours)) {

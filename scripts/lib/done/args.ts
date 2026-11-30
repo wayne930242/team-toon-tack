@@ -3,43 +3,32 @@
  */
 
 import { TttError } from "../machine/index.js";
-import { checkArgs } from "../strict-args.js";
+import { parseCommandArgs } from "../strict-args.js";
 import type { DoneArgs } from "./types.js";
 
 export function parseArgs(args: string[]): DoneArgs {
-	checkArgs("done", args, {
-		switches: ["--force", "--from-remote", "-r"],
-		values: ["-m", "--message", "--commit", "--repo"],
+	const parsed = parseCommandArgs("done", args, {
+		switches: ["--force", ["--from-remote", "-r"]],
+		values: [["--message", "-m"], "--commit", "--repo"],
 	});
 	const issueIds: string[] = [];
-	let message: string | undefined;
-	let fromRemote = false;
-	let commit: string | undefined;
-	let repo: string | undefined;
-	let force = false;
-
-	for (let i = 0; i < args.length; i++) {
-		const arg = args[i];
-		if (arg === "-m" || arg === "--message") {
-			message = args[++i];
-		} else if (arg === "--force") {
-			force = true;
-		} else if (arg === "--from-remote" || arg === "-r") {
-			fromRemote = true;
-		} else if (arg === "--commit" || arg === "--repo") {
-			const value = args[++i];
-			if (!value || value.startsWith("-")) {
-				throw new TttError("usage", `${arg} requires a value.`);
-			}
-			if (arg === "--commit") commit = value;
-			else repo = value;
-		} else if (
-			!arg.startsWith("-") &&
-			!issueIds.some((id) => id.toUpperCase() === arg.toUpperCase())
-		) {
+	for (const arg of parsed.positionals) {
+		if (!issueIds.some((id) => id.toUpperCase() === arg.toUpperCase())) {
 			issueIds.push(arg);
 		}
 	}
+	const message = parsed.value("--message");
+	const fromRemote = parsed.has("--from-remote");
+	const force = parsed.has("--force");
+	const pathValue = (name: string) => {
+		const value = parsed.value(name);
+		if (value !== undefined && (!value || value.startsWith("-"))) {
+			throw new TttError("usage", `${name} requires a value.`);
+		}
+		return value;
+	};
+	const commit = pathValue("--commit");
+	const repo = pathValue("--repo");
 
 	return { issueIds, message, fromRemote, commit, repo, force };
 }

@@ -4,7 +4,7 @@ import { PRIORITY_LABELS } from "../lib/display.js";
 import { fail, result, TttError } from "../lib/machine/index.js";
 import { checkbox } from "../lib/machine/prompt.js";
 import type { ClaimTarget } from "../lib/order/store.js";
-import { checkArgs } from "../lib/strict-args.js";
+import { parseCommandArgs } from "../lib/strict-args.js";
 import type { Task } from "../utils.js";
 
 export const NEXT_ALIASES = ["next", "下一個", "下一個工作"];
@@ -116,30 +116,19 @@ export interface ClaimArgs {
 }
 
 export function parseClaimArgs(args: string[]): ClaimArgs {
-	checkArgs("claim", args, {
+	const parsed = parseCommandArgs("claim", args, {
 		switches: ["--dry-run"],
 		values: ["--order", "--project"],
 	});
-	const positional: string[] = [];
-	let dryRun = false;
-	let order: string | undefined;
-	let project: string | undefined;
-
-	for (let i = 0; i < args.length; i++) {
-		const arg = args[i];
-		if (arg === "--dry-run") {
-			dryRun = true;
-		} else if (arg === "--order" || arg === "--project") {
-			const value = args[++i];
-			if (!value || value.startsWith("-")) {
-				throw new TttError("usage", `${arg} requires a value.`);
-			}
-			if (arg === "--order") order = value;
-			else project = value;
-		} else {
-			positional.push(arg);
+	const positional = parsed.positionals;
+	const dryRun = parsed.has("--dry-run");
+	for (const { name, value } of parsed.options) {
+		if (value !== undefined && (!value || value.startsWith("-"))) {
+			throw new TttError("usage", `${name} requires a value.`);
 		}
 	}
+	const order = parsed.value("--order");
+	const project = parsed.value("--project");
 
 	if (project && !order) {
 		throw new TttError("usage", "--project is only used with --order.");

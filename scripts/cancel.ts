@@ -10,7 +10,7 @@ import {
 } from "./lib/machine/index.js";
 import { confirm } from "./lib/machine/prompt.js";
 import { refuseWithout } from "./lib/source-writes.js";
-import { checkArgs } from "./lib/strict-args.js";
+import { parseCommandArgs } from "./lib/strict-args.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
 	findTaskByIssueId,
@@ -41,11 +41,12 @@ Examples:
 		process.exit(0);
 	}
 
-	const [issueArg] = checkArgs("cancel", args, {
-		switches: ["-y", "--yes"],
+	const parsed = parseCommandArgs("cancel", args, {
+		switches: [["--yes", "-y"]],
 		maxPositionals: 1,
 	});
-	const skipConfirm = args.includes("-y") || args.includes("--yes");
+	const [issueArg] = parsed.positionals;
+	const skipConfirm = parsed.has("--yes");
 
 	if (!issueArg) {
 		fail("usage", "Issue ID is required. Usage: ttt cancel <issue-id>");

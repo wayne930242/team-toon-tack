@@ -18,7 +18,7 @@ import {
 	getStatusTransitions,
 	targetStatusOf,
 } from "./lib/status-helpers.js";
-import { checkArgs } from "./lib/strict-args.js";
+import { parseCommandArgs } from "./lib/strict-args.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
 	type Config,
@@ -32,20 +32,11 @@ import {
 } from "./utils.js";
 
 function parseArgs(args: string[]): { issueId?: string; setStatus?: string } {
-	checkArgs("status", args, { values: ["--set", "-s"], maxPositionals: 1 });
-	let issueId: string | undefined;
-	let setStatus: string | undefined;
-
-	for (let i = 0; i < args.length; i++) {
-		const arg = args[i];
-		if (arg === "--set" || arg === "-s") {
-			setStatus = args[++i];
-		} else if (!arg.startsWith("-")) {
-			issueId = arg;
-		}
-	}
-
-	return { issueId, setStatus };
+	const parsed = parseCommandArgs("status", args, {
+		values: [["--set", "-s"]],
+		maxPositionals: 1,
+	});
+	return { issueId: parsed.positionals[0], setStatus: parsed.value("--set") };
 }
 
 async function fetchTaskFromRemote(

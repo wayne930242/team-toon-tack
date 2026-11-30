@@ -1,6 +1,6 @@
 import { sourceOf } from "./lib/adapters/registry.js";
 import { fail, reportError, result } from "./lib/machine/index.js";
-import { checkArgs } from "./lib/strict-args.js";
+import { parseCommandArgs } from "./lib/strict-args.js";
 import { lastPush } from "./lib/sync/push.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
@@ -70,12 +70,13 @@ Examples:
 
 	// Only sync's own options, and one ticket id at most: anything else is a
 	// usage error before any read or write, never a full sync
-	const positionals = checkArgs("sync", args, {
+	const parsed = parseCommandArgs("sync", args, {
 		switches: ["--update", "--all"],
 		maxPositionals: 1,
 	});
-	const shouldUpdate = args.includes("--update");
-	const syncAll = args.includes("--all");
+	const { positionals } = parsed;
+	const shouldUpdate = parsed.has("--update");
+	const syncAll = parsed.has("--all");
 
 	const config = await loadConfig();
 	const localConfig = await loadLocalConfig();
