@@ -2,12 +2,18 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { enterCommand, isResolveInit } from "../scripts/lib/command-entry.js";
+import {
+	enterCommand,
+	isResolveInit,
+	takesLease,
+} from "../scripts/lib/command-entry.js";
 import { loadDotEnv, resolveLinearApiKey } from "../scripts/lib/env.js";
+import { assertPersonalTarget } from "../scripts/lib/init/personal-target.js";
 import { checkLegacyPersonal } from "../scripts/lib/legacy-personal.js";
 import { prepareLinearAuth } from "../scripts/lib/linear-auth.js";
 import { verifiedPlan } from "../scripts/lib/migrate/personal-plan.js";
 import { readMarkerSync } from "../scripts/lib/migration-marker.js";
+import { readProject } from "../scripts/lib/project-settings.js";
 import { checkedProject } from "../scripts/lib/project-store.js";
 import { findAncestorWithTtt, getPaths } from "../scripts/utils.js";
 
@@ -235,10 +241,20 @@ async function main() {
 		process.exit(1);
 	}
 
-	// Before the command reads anything (.env and local.toon included): a
-	// command that writes takes its lease here, then refuses while a
-	// migration runs or is unfinished
 	try {
+		// An explicit target mismatch must not even create a lease. This preflight
+		// only refuses: personal init rechecks the snapshot it uses under the lease.
+		if (
+			command === "init" &&
+			dir !== null &&
+			takesLease(command, commandArgs)
+		) {
+			const project = readProject(join(dir, "project.toon"));
+			if (project) {
+				const { parseArgs } = await import("../scripts/lib/init/args.js");
+				assertPersonalTarget(parseArgs(commandArgs), project);
+			}
+		}
 		enterCommand(dir, command, commandArgs);
 	} catch (error) {
 		console.error(`Error: ${(error as Error).message}`);

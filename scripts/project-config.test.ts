@@ -12,11 +12,18 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { parseArgs } from "./lib/init/args.js";
+import { personalOptions } from "./lib/init/share-project.js";
 import { configHome, personalDir } from "./lib/personal-paths.js";
+import { readProject } from "./lib/project-settings.js";
 import {
 	GITHUB_REPO,
 	makeGitHubWorkspace,
 } from "./test-support/github-workspace.js";
+import {
+	GITLAB_PROJECT,
+	makeGitLabWorkspace,
+} from "./test-support/gitlab-workspace.js";
 import {
 	type LinearWorkspace,
 	makeLinearWorkspace,
@@ -566,6 +573,79 @@ test("project share: migrate an actual legacy workspace without contacting its t
 	);
 	expect(f.git("check-ignore", "-q", ".ttt/.env").status).toBe(0);
 });
+
+for (const [source, flag, id, user, workspace] of [
+	[
+		"linear",
+		"--team",
+		"team-dev",
+		"me@example.com",
+		() => makeLinearWorkspace({}),
+	],
+	["trello", "--team-id", "board-1", "me", () => makeTrelloWorkspace({})],
+	["local", "--team", "LAB", "Guest", () => makeLinearWorkspace({})],
+	[
+		"github",
+		"--repo",
+		GITHUB_REPO,
+		"Guest",
+		() => makeGitHubWorkspace({}, { bare: true }),
+	],
+	[
+		"gitlab",
+		"--project",
+		GITLAB_PROJECT,
+		"Guest",
+		() => makeGitLabWorkspace({}, { bare: true }),
+	],
+] as const)
+	test(`explicit personal target: ${source} mismatch is refused even without a prior pin`, async () => {
+		const ws = workspace();
+		const providerArgs = [
+			flag,
+			source === "linear" ? "Dev" : id,
+			"--user",
+			user,
+		];
+		const vars = { MOCK_TRELLO_MEMBER: "1" };
+		const initial = fixture(ws);
+		const setup = await initial.cli(
+			["init", "--source", source, ...providerArgs, "--share-project", "-y"],
+			vars,
+		);
+		expect(setup.exitCode, setup.stderr).toBe(0);
+		const clone = fixture(ws),
+			snapshot = initial.read("project.toon");
+		writeFileSync(clone.file("project.toon"), snapshot);
+		const args = ["init", "--source", source, "--user", user, "-y"];
+		const p = readProject(clone.file("project.toon"));
+		if (!p) throw new Error("missing fixture project");
+		for (const sel of source === "trello" ? [flag, "--team"] : [flag]) {
+			const mismatch = [...args, sel, "another-target"];
+			// The leased init path must check its own snapshot, independently of CLI preflight.
+			await expect(
+				personalOptions(parseArgs(mismatch.slice(1)), p),
+			).rejects.toThrow("project.toon");
+			const denied = await clone.cli(mismatch, vars);
+			expect(denied.exitCode, denied.stderr).toBe(1);
+			expect(denied.stderr).toContain("project.toon");
+			expect(denied.requests).toEqual([]);
+			expect(readdirSync(clone.home)).toEqual([]);
+			expect(readdirSync(clone.dir)).toEqual(["project.toon"]);
+			expect(clone.read("project.toon")).toBe(snapshot);
+			expect(existsSync(path.join(clone.root, ".gitignore"))).toBe(false);
+		}
+		const ok = await clone.cli([...args, flag, id], vars);
+		expect(ok.exitCode, ok.stderr).toBe(0);
+		const pin = readFileSync(clone.personal("local.toon"));
+		const retry = await clone.cli(
+			[...args, flag, "another-target", "--force"],
+			vars,
+		);
+		expect(retry.exitCode).toBe(1);
+		expect(retry.requests).toEqual([]);
+		expect(readFileSync(clone.personal("local.toon"))).toEqual(pin);
+	}, 20000);
 
 for (const source of ["linear", "trello", "local"])
 	test(`project share: ${source} clone uses only confirmed project settings`, async () => {

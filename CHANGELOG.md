@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.21.1
+
+- In a clone with `project.toon`, `ttt init` checks any explicit target before writing files or contacting the source, even on first setup. Use the exact team ID for Linear, board ID for Trello, or board key for a local source. A mismatch leaves the workspace and personal settings unchanged.
+
 ## 3.21.0
 
 - `ttt init --share-project` makes project settings available to commit as `.ttt/project.toon`. A new clone needs only personal setup. Init warns before sharing Linear or Trello IDs from a public repository or one of unknown visibility.

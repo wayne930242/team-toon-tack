@@ -9,6 +9,7 @@ import {
 	targetDescription,
 	targetPin,
 } from "../project-settings.js";
+import { assertPersonalTarget } from "./personal-target.js";
 import type { InitOptions } from "./types.js";
 
 /** Never remove ignore rules for sibling projects. Only this directory is reopened, then every child is ignored by default. */
@@ -161,8 +162,7 @@ export async function personalOptions(
 	prior?: LocalConfig,
 ): Promise<InitOptions> {
 	const target = targetDescription(p);
-	if (o.source && o.source !== p.source.type)
-		throw new Error("Requested source differs from project.toon.");
+	assertPersonalTarget(o, p);
 	if (o.createLabels || o.inProgressLabel || o.inReviewLabel || o.canceledLabel)
 		throw new Error("Personal init cannot change project label mappings.");
 	const f = p.source.github ?? p.source.gitlab;
@@ -172,33 +172,16 @@ export async function personalOptions(
 	const changed =
 		prior?.project_target && prior.project_target !== targetPin(p);
 	if (
-		f &&
-		((o.host !== undefined && o.host !== host) ||
-			(!o.interactive &&
-				host !== (repo ? "github.com" : "gitlab.com") &&
-				o.host !== host))
-	)
-		throw new Error(
-			"Confirm the custom forge with a matching --host before authentication.",
-		);
-	if (
-		(o.repo !== undefined && o.repo !== repo) ||
-		(o.project !== undefined && o.project !== project)
-	)
-		throw new Error(
-			"Requested repository or project differs from project.toon.",
-		);
-	if (
 		!o.interactive &&
 		changed &&
 		(!o.force ||
-			(repo
-				? o.repo !== repo
+			!(repo
+				? o.repo
 				: project
-					? o.project !== project
+					? o.project
 					: p.source.type === "trello"
-						? o.teamId !== p.teams[p.team].id
-						: o.team !== p.teams[p.team].id))
+						? o.teamId
+						: o.team))
 	)
 		throw new Error(
 			"Project target changed. Reconfirm with ttt init --force and a matching --repo, --project, --team-id (Trello), or --team.",
