@@ -45,7 +45,7 @@ async function claim() {
 	const data = await loadCycleData();
 
 	if (!data) {
-		console.error("No cycle data found. Run /sync-linear first.");
+		console.error("No cycle data found. Run ttt sync first.");
 		process.exit(1);
 	}
 

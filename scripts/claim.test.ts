@@ -1,9 +1,10 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { decode, encode } from "@toon-format/toon";
+import { makeGitHubWorkspace } from "./test-support/github-workspace.js";
 import {
 	holdAt,
 	makeLinearWorkspace,
@@ -462,4 +463,16 @@ test("ttt claim on Trello exits 1 when the re-read does not show In Progress, th
 	assert.equal(r.exitCode, 1, r.stdout);
 	assert.match(r.stderr, /the source shows Todo after the write/);
 	assert.equal(readLocalStatuses(ws).abcdEFGH, "pending");
+});
+
+test("ttt claim without cycle.toon names ttt sync, not a Linear-only command", async () => {
+	const ws = makeGitHubWorkspace(
+		{ "3": {} },
+		{ labels: { in_progress: "status: in progress" } },
+	);
+	rmSync(path.join(ws.dir, "cycle.toon"));
+	const run = await runCli(ws, "claim.ts", ["SKALD-3"]);
+	assert.equal(run.exitCode, 1);
+	assert.match(run.stderr, /No cycle data found\. Run ttt sync first\./);
+	assert.doesNotMatch(run.stderr, /sync-linear/);
 });
