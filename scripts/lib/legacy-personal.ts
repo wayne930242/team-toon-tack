@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
 import type { getPaths } from "./paths.js";
 
@@ -23,7 +23,35 @@ export function checkLegacyPersonal(p: ReturnType<typeof getPaths>) {
 		if (root.stderr?.includes("not a git repository")) return;
 		throw new Error("Cannot verify legacy personal files with git.");
 	}
-	const tracked = run(["ls-files", "-z", "--", ...files]);
+	// Match the entire repository-relative path, not a case-sensitive prefix
+	// for the cwd. Limit Git's output to the three files even in a large repo.
+	const top = root.stdout.replace(/\r?\n$/, "");
+	const prefix = path
+		.relative(realpathSync(top), realpathSync(p.baseDir))
+		.split(path.sep)
+		.join("/");
+	const tracked = spawnSync(
+		"git",
+		[
+			"ls-files",
+			"-z",
+			"--",
+			...files.map(
+				(name) => `:(top,icase,literal)${path.posix.join(prefix, name)}`,
+			),
+		],
+		{
+			cwd: top,
+			encoding: "utf8",
+			env: {
+				...process.env,
+				GIT_LITERAL_PATHSPECS: "0",
+				GIT_GLOB_PATHSPECS: "0",
+				GIT_NOGLOB_PATHSPECS: "0",
+				GIT_ICASE_PATHSPECS: "0",
+			},
+		},
+	);
 	if (tracked.status !== 0 || tracked.stdout)
 		throw new Error(
 			"Refusing tracked or unverifiable legacy personal files; personal configuration must not come from Git.",

@@ -448,6 +448,32 @@ test("legacy personal re-init keeps cycle history, label filters and additional 
 	);
 });
 
+test("mixed-case Git index spelling of legacy settings is refused before a request", async () => {
+	const ws = makeGitHubWorkspace({}),
+		f = fixture(ws);
+	const contents = readFileSync(path.join(ws.dir, "config.toon"));
+	const indexPath = ".ttt/CoNfIg.ToOn";
+	writeFileSync(path.join(f.root, indexPath), contents);
+	// Supply the same harmless fixture bytes under both spellings on case-sensitive CI.
+	if (!existsSync(f.file("config.toon")))
+		writeFileSync(f.file("config.toon"), contents);
+	writeFileSync(
+		f.file("local.toon"),
+		readFileSync(path.join(ws.dir, "local.toon")),
+	);
+	expect(f.git("add", "--", indexPath).status).toBe(0);
+	expect(f.git("ls-files", "-z").stdout).toBe(`${indexPath}\0`);
+	for (const args of [
+		["config", "show"],
+		["label", "list"],
+	]) {
+		const r = await f.cli(args);
+		expect(r.stderr).toMatch(/tracked.*legacy personal/i);
+		expect(r.exitCode).toBe(1);
+		expect(r.requests).toEqual([]);
+	}
+});
+
 test("CLI checks legacy personal files before network access, regardless of command", async () => {
 	const ws = makeGitHubWorkspace({}),
 		f = fixture(ws);
