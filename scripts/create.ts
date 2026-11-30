@@ -14,10 +14,12 @@ import type {
 import { recordSourceRead } from "./lib/cycle-cache.js";
 import { ticketData } from "./lib/machine/data.js";
 import {
+	classify,
 	exitAs,
 	fail,
 	reportError,
 	result,
+	TttError,
 	writeErrorCode,
 } from "./lib/machine/index.js";
 import { input, select } from "./lib/machine/prompt.js";
@@ -171,7 +173,8 @@ async function resolveStatusId(
 /**
  * Resolve `-l` names to label ids. Config is checked first (key or display
  * name); anything it does not know is looked up live in the source, so a
- * label added after `ttt init` still works.
+ * label added after `ttt init` still works. A name found nowhere, or a
+ * lookup that fails, throws: the create never drops a label.
  */
 export async function resolveLabelIds(
 	config: Config,
@@ -201,28 +204,32 @@ export async function resolveLabelIds(
 	}
 
 	if (unresolved.length > 0) {
-		let sourceLabels: SourceLabel[] | undefined;
+		// Every label named is resolved before the create: none is dropped
+		let sourceLabels: SourceLabel[];
 		try {
 			sourceLabels = await fetchSourceLabels();
-		} catch {
-			// Fall through to the config-only warning below
+		} catch (error) {
+			const { code, message } = classify(error);
+			throw new TttError(
+				code,
+				`label ${unresolved.map((n) => `"${n}"`).join(", ")} is not in config, and the source's labels could not be read: ${message}. Nothing created.`,
+				{ labels: unresolved },
+			);
 		}
-
+		const missing: string[] = [];
 		for (const name of unresolved) {
-			const found = sourceLabels?.find(
+			const found = sourceLabels.find(
 				(l) => l.name.toLowerCase() === name.toLowerCase(),
 			);
-			if (found) {
-				ids.push(found.id);
-			} else if (sourceLabels) {
-				console.error(
-					`Warning: label "${name}" not found in config or in the source, skipping. Available: ${sourceLabels.map((l) => l.name).join(", ")}`,
-				);
-			} else {
-				console.error(
-					`Warning: label "${name}" not found in config (source lookup failed), skipping.`,
-				);
-			}
+			if (found) ids.push(found.id);
+			else missing.push(name);
+		}
+		if (missing.length > 0) {
+			throw new TttError(
+				"not_found",
+				`label ${missing.map((n) => `"${n}"`).join(", ")} is not in config or in the source. Available: ${sourceLabels.map((l) => l.name).join(", ") || "none"}. Nothing created.`,
+				{ labels: missing, available: sourceLabels.map((l) => l.name) },
+			);
 		}
 	}
 

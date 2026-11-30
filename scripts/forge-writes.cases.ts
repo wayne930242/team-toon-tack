@@ -104,12 +104,20 @@ export function forgeWriteCases(fx: ForgeFixture): void {
 			expect(run.stderr).toContain(message);
 			expect(writesOf(run.requests)).toEqual([]);
 		}
-		// A label the repo lacks is skipped with a warning, never created
-		const label = await runCli(ws, "create.ts", ["-t", "x", "-l", "nope"]);
-		expect(label.exitCode, label.stderr).toBe(0);
-		expect(label.stderr).toContain('label "nope" not found');
-		expect(fx.readForge(ws).issues["2"].labels ?? []).toEqual([]);
+		// F004: a label the repo lacks refuses the create; nothing is written
+		const label = await runCli(ws, "create.ts", ["-t", "x", "-l", "bug,nope"]);
+		expect(label.exitCode, label.stderr).toBe(EXIT_CODES.not_found);
+		expect(label.stderr).toContain('label "nope" is not in config');
+		expect(writesOf(label.requests)).toEqual([]);
+		expect(fx.readForge(ws).issues["2"]).toBeUndefined();
 		expect(fx.readForge(ws).labels).toEqual(labelsBefore);
+		// A failed label lookup refuses too, with what the failure means
+		const down = await runCli(ws, "create.ts", ["-t", "x", "-l", "nope"], {
+			MOCK_FORGE_FAIL_ALL: "502",
+		});
+		expect(down.exitCode, down.stderr).toBe(EXIT_CODES.network);
+		expect(writesOf(down.requests)).toEqual([]);
+		expect(fx.readForge(ws).issues["2"]).toBeUndefined();
 	});
 
 	test(`${name}: ttt create -a refuses a configured login the forge would drop`, async () => {
