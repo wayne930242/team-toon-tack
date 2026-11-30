@@ -409,12 +409,33 @@ export function startCommand(
 	}
 
 	process.on("exit", (status) => {
-		if (state.error) process.exitCode = EXIT_CODES[state.error.code];
-		if (!state.json) return;
-		const envelope = envelopeFor(status);
-		if (!envelope.ok) process.exitCode = EXIT_CODES[envelope.error.code];
-		const doc =
-			envelope.ok && state.legacy !== undefined ? state.legacy : envelope;
-		writeAllSync(1, `${serializeDocument(doc)}\n`);
+		const { exitCode, document } = exitOutcome(status, state.json);
+		process.exitCode = exitCode;
+		if (document !== undefined) {
+			writeAllSync(1, `${serializeDocument(document)}\n`);
+		}
 	});
+}
+
+/** Exit statuses of an interrupt (SIGINT, SIGTERM): kept, with no envelope. */
+const INTERRUPTED = new Set([130, 143]);
+
+/**
+ * How a process exiting with `status` ends: its exit code from the failure
+ * it recorded, and in JSON mode the one document stdout gets. An interrupt
+ * keeps its status and prints nothing.
+ */
+export function exitOutcome(
+	status: number,
+	json: boolean,
+): { exitCode: number; document?: unknown } {
+	if (INTERRUPTED.has(status)) return { exitCode: status };
+	const exitCode = state.error ? EXIT_CODES[state.error.code] : status;
+	if (!json) return { exitCode };
+	const envelope = envelopeFor(exitCode);
+	return {
+		exitCode: envelope.ok ? exitCode : EXIT_CODES[envelope.error.code],
+		document:
+			envelope.ok && state.legacy !== undefined ? state.legacy : envelope,
+	};
 }

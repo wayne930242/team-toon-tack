@@ -10,6 +10,7 @@ import {
 	classify,
 	codeOfExit,
 	EXIT_CODES,
+	exitOutcome,
 	stderrLine,
 	TttError,
 } from "./index.js";
@@ -207,5 +208,18 @@ describe("F002: scrubbing at the serialization boundary", () => {
 		const line = serializeDocument({ a: true, b: [1, 2], s: "x true, y" });
 		expect(JSON.parse(line)).toMatchObject({ a: true, b: [1, 2] });
 		expect(line).not.toContain("x true, y");
+	});
+});
+
+describe("F008: an interrupt keeps its exit status", () => {
+	test("130 and 143 stay, with no envelope; other statuses get one", () => {
+		for (const status of [130, 143]) {
+			expect(exitOutcome(status, true)).toEqual({ exitCode: status });
+			expect(exitOutcome(status, false)).toEqual({ exitCode: status });
+		}
+		const failed = exitOutcome(7, true);
+		expect(failed.exitCode).toBe(7);
+		expect(failed.document).toMatchObject({ ok: false });
+		expect(exitOutcome(7, false)).toEqual({ exitCode: 7 });
 	});
 });
