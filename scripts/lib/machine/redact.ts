@@ -3,6 +3,7 @@
  * of the values of the credential variables, of every value registered at
  * run time (a `.ttt/.env` value, a token a transport read, an OAuth token),
  * and of anything shaped like an Authorization header or a known token.
+ * Only string values change: keys and the JSON syntax never do.
  */
 import { credentialNames } from "../credential-names.js";
 
@@ -129,8 +130,9 @@ function blank(value: unknown): unknown {
 }
 
 /**
- * A deep copy of `value` with every string (keys included) redacted, and
- * every value under a credential key (`Authorization`, `token`, ...) blanked.
+ * A deep copy of `value` with every string value redacted and every value
+ * under a credential key (`Authorization`, `token`, ...) blanked. Keys stay
+ * as they are: only string leaves change, never the document's shape.
  */
 export function redactValue<T>(value: T, secrets = secretValues()): T {
 	const walk = (v: unknown): unknown => {
@@ -144,7 +146,7 @@ export function redactValue<T>(value: T, secrets = secretValues()): T {
 		if (v && typeof v === "object") {
 			return Object.fromEntries(
 				Object.entries(v as Record<string, unknown>).map(([k, inner]) => [
-					redactText(k, secrets),
+					k,
 					isSecretKey(k) && inner !== null && inner !== undefined
 						? blank(inner)
 						: walk(inner),
@@ -156,27 +158,11 @@ export function redactValue<T>(value: T, secrets = secretValues()): T {
 	return walk(value) as T;
 }
 
-/** Each JSON string literal of `line` redacted; the rest kept as it is. */
-function redactStringLiterals(line: string, secrets: string[]): string {
-	return line.replace(/"(?:[^"\\]|\\.)*"/g, (literal) =>
-		JSON.stringify(redactText(JSON.parse(literal) as string, secrets)),
-	);
-}
-
 /**
- * The one line a `--json` document is written as: redacted value by value,
- * serialized, and scrubbed again on the final string, where a value split
- * across fields or escaped by serialization shows. A scrub that would break
- * the JSON syntax falls back to scrubbing each string literal.
+ * The one line a `--json` document is written as: its string leaves
+ * redacted, then serialized once. Nothing replaces text in the serialized
+ * line, so no credential can change its syntax.
  */
 export function serializeDocument(doc: unknown): string {
-	const secrets = secretValues();
-	const line = JSON.stringify(redactValue(doc, secrets)) ?? "null";
-	const scrubbed = redactText(line, secrets);
-	try {
-		JSON.parse(scrubbed);
-		return scrubbed;
-	} catch {
-		return redactStringLiterals(line, secrets);
-	}
+	return JSON.stringify(redactValue(doc)) ?? "null";
 }

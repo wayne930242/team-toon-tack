@@ -93,7 +93,7 @@ Answer with the command's own option and run it again:
 ## Secrets
 
 No JSON document holds a credential, and in `--json` mode stderr holds none either.
-The stdout document is scrubbed value by value and again as the final line; every stderr write is scrubbed as written.
+In the stdout document only string values are scrubbed, never keys or JSON syntax, so its shape is the same with or without a credential; every stderr write is scrubbed as written.
 An error on stderr shows its message and code only; any other object shows its kind only.
 Scrubbed:
 

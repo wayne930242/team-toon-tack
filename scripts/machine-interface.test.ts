@@ -5,10 +5,13 @@
  * holds a credential.
  */
 import { describe, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { type ErrorCode, EXIT_CODES } from "./lib/machine/index.js";
-import { makeGitHubWorkspace } from "./test-support/github-workspace.js";
+import {
+	GITHUB_REPO,
+	makeGitHubWorkspace,
+} from "./test-support/github-workspace.js";
 import {
 	type CliResult,
 	type LinearWorkspace,
@@ -21,6 +24,7 @@ import {
 	makeLocalWorkspace,
 	runLocal,
 } from "./test-support/local-workspace.js";
+import { makeTrelloWorkspace } from "./test-support/trello-workspace.js";
 
 const CLI = "../bin/cli.ts";
 
@@ -579,4 +583,108 @@ describe("F007: a usage error prints the envelope and exits 2", () => {
 			});
 		}
 	}, 60_000);
+});
+
+describe("R2-F002: the pre-3.22 documents keep every byte", () => {
+	/** Separators and keys of `line` that no value contains. */
+	function fragments(line: string): string[] {
+		const doc = JSON.parse(line);
+		const values: string[] = [];
+		JSON.stringify(doc, (_k, v) => {
+			if (typeof v === "string") values.push(v);
+			return v;
+		});
+		const found = [
+			...[...line.matchAll(/[,{]"[A-Za-z_]+":"?/g)].map((m) => m[0]),
+			...[...line.matchAll(/([A-Za-z_]{5,})":/g)].map((m) => m[1]),
+		].filter((f) => f.length >= 4 && !values.some((v) => v.includes(f)));
+		return [...new Set(found)].slice(0, 4);
+	}
+
+	type Vars = Record<string, string>;
+	let localWs: LocalWorkspace | undefined;
+	let githubWs: LinearWorkspace | undefined;
+	const runs: [string, (vars: Vars) => Promise<CliResult>][] = [
+		[
+			"config paths",
+			async (vars) => {
+				// Read-only: one workspace for both runs, so the paths match
+				localWs ??= await makeLocalWorkspace();
+				return runLocal(localWs, CLI, ["config", "paths", "--json"], vars);
+			},
+		],
+		[
+			"label list",
+			(vars) => {
+				githubWs ??= makeGitHubWorkspace({});
+				return runCli(githubWs, CLI, ["label", "list", "--json"], vars);
+			},
+		],
+		[
+			"init",
+			(vars) => {
+				const ws = makeGitHubWorkspace({}, { bare: true });
+				return runCli(
+					ws,
+					CLI,
+					[
+						"init",
+						"--source",
+						"github",
+						"--repo",
+						GITHUB_REPO,
+						"--auth",
+						"cli",
+						"--create-labels",
+						"--json",
+						"--force",
+					],
+					vars,
+					undefined,
+					ws.dir,
+				);
+			},
+		],
+		[
+			"init --resolve",
+			(vars) => {
+				const ws = makeTrelloWorkspace({});
+				for (const name of ["config.toon", "local.toon", "cycle.toon"]) {
+					rmSync(path.join(ws.dir, name), { force: true });
+				}
+				return runCli(
+					ws,
+					CLI,
+					[
+						"init",
+						"--source",
+						"trello",
+						"--team-id=board-1",
+						"--user-id=me",
+						"--resolve",
+						"--json",
+					],
+					{ MOCK_TRELLO_ID_COLLISION: "1", ...vars },
+					undefined,
+					ws.dir,
+				);
+			},
+		],
+	];
+
+	for (const [name, run] of runs) {
+		test(`${name}: a credential equal to its syntax or a key changes no byte`, async () => {
+			const baseline = await run({});
+			expect(baseline.exitCode, baseline.stderr).toBe(0);
+			const found = fragments(baseline.stdout.trim());
+			expect(found.length).toBeGreaterThan(0);
+			for (const fragment of found) {
+				const planted = await run({ LINEAR_CLIENT_SECRET: fragment });
+				expect({ fragment, stdout: planted.stdout }).toEqual({
+					fragment,
+					stdout: baseline.stdout,
+				});
+			}
+		}, 60_000);
+	}
 });

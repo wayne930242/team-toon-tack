@@ -109,7 +109,7 @@ describe("redact", () => {
 		delete process.env.SOME_SERVICE_PASSWORD;
 	});
 
-	test("every string of a value is redacted, keys included; other values stay", () => {
+	test("every string value is redacted; keys and other values stay", () => {
 		registerSecret("planted-deep-value-123456");
 		expect(
 			redactValue({
@@ -125,7 +125,7 @@ describe("redact", () => {
 			ok: true,
 			none: null,
 			list: [`a ${REDACTED}`],
-			nested: { [REDACTED]: "x" },
+			nested: { "planted-deep-value-123456": "x" },
 			set: [REDACTED],
 		});
 	});
@@ -222,4 +222,78 @@ describe("F008: an interrupt keeps its exit status", () => {
 		expect(failed.document).toMatchObject({ ok: false });
 		expect(exitOutcome(7, false)).toEqual({ exitCode: 7 });
 	});
+});
+
+describe("R2-F002: only string leaves are scrubbed", () => {
+	const LEGACY: [string, unknown][] = [
+		[
+			"config paths",
+			{
+				config: "/w/.ttt/config.toon",
+				local: "/w/.ttt/local.toon",
+				cycle: "/w/.ttt/cycle.toon",
+				env: "/w/.ttt/.env",
+				project: "/w/.ttt/project.toon",
+				cache: "/w/.ttt/cache",
+			},
+		],
+		[
+			"label list",
+			[
+				{ name: "bug", color: "#d73a4a", description: "Something broken" },
+				{ name: "status: in progress", color: "#0e8a16", description: "" },
+			],
+		],
+		[
+			"init",
+			{
+				source: "github",
+				host: "github.com",
+				repo: "o/r",
+				user: "me",
+				labels: {
+					in_progress: { name: "wip", action: "bound" },
+					in_review: { name: "review", action: "created", color: "#123456" },
+				},
+			},
+		],
+		[
+			"init --resolve",
+			{
+				board: { id: "board-1", name: "Dev" },
+				member: { id: "me", username: "alice", fullName: "Alice" },
+			},
+		],
+	];
+	for (const [name, doc] of LEGACY) {
+		test(`${name}: a credential equal to a separator or key keeps every byte`, () => {
+			const plain = JSON.stringify(doc);
+			const fragments = [
+				...plain.matchAll(/[,{]"[A-Za-z_]+":"?/g),
+				...plain.matchAll(/"[A-Za-z_]{4,}"/g),
+				...plain.matchAll(/[A-Za-z_]{4,}(?=":)/g),
+			].map((m) => m[0]);
+			expect(fragments.length).toBeGreaterThan(0);
+			for (const fragment of fragments) {
+				// A fragment that is also inside a value would be scrubbed there,
+				// rightly: only fragments of the syntax and keys are checked
+				const inValue = JSON.stringify(doc, (_k, v) =>
+					typeof v === "string" && v.includes(fragment) ? "HIT" : v,
+				).includes('"HIT"');
+				if (inValue) continue;
+				if (fragment.length < 4) continue;
+				// A known credential variable: scrubbed from 4 characters
+				const before = process.env.TRELLO_TOKEN;
+				process.env.TRELLO_TOKEN = fragment;
+				try {
+					const line = serializeDocument(doc);
+					expect({ fragment, line }).toEqual({ fragment, line: plain });
+					expect(JSON.parse(line)).toEqual(doc);
+				} finally {
+					if (before === undefined) delete process.env.TRELLO_TOKEN;
+					else process.env.TRELLO_TOKEN = before;
+				}
+			}
+		});
+	}
 });
