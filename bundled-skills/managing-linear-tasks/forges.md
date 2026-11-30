@@ -57,13 +57,15 @@ A mapped label the repo lacks is refused the same way, at the command.
 Exit 0 means that read showed the label, you, and no new assignee besides you.
 A ticket already in progress and assigned to you is a re-claim: nothing is written.
 
-| A failed claim says (exit 8; codes: docs/machine-interface.md) | What happened | What to do |
-| --- | --- | --- |
-| `is already <label> (assigned to X)` | Someone holds it | Pick another ticket; do not retry |
-| `contested by <login>` | Another machine claimed it at the same moment; your assignment was taken back, the label stays | Leave it to them; if both backed off, ask the user |
-| `GitHub did not keep <login> as an assignee` | GitHub dropped you (no access to the repo); the label was taken back | Ask the user for repo access |
-| `the "<label>" label is gone` | Someone took the label off meanwhile; your assignment was taken back | Check the issue at GitHub before claiming again |
-| `no label stands for In Progress` | No label mapped | See the previous section |
+| A failed claim says | Exit | What happened | What to do |
+| --- | --- | --- | --- |
+| `is already <label> (assigned to X)` | 8 | Someone holds it | Pick another ticket; do not retry |
+| `contested by <login>` | 8 | Another machine claimed it at the same moment; your assignment was taken back, the label stays | Leave it to them; if both backed off, ask the user |
+| `GitHub did not keep <login> as an assignee` | 3 | GitHub dropped you (no access to the repo); the label was taken back | Ask the user for repo access |
+| `the "<label>" label is gone` | 3 | Someone took the label off meanwhile; your assignment was taken back | Check the issue at GitHub before claiming again |
+| `no label stands for In Progress` | 3 | No label mapped | See the previous section |
+
+Exit codes: the table in docs/machine-interface.md.
 
 The proof tells claimers apart only when they are different logins and neither was assigned before the claim.
 A ticket already assigned to someone else, or one login on two machines, can give two exit-0 claims, as on Linear: before claiming one that is assigned to another person, ask the user.
@@ -103,12 +105,12 @@ What differs from GitHub:
 Claims follow the same proof. GitLab's assignee write replaces the whole list, so ttt reads the assignees right before writing them back with you added last.
 `source.gitlab.multi_assignee` says whether an issue keeps several assignees; init reads it from the namespace's plan (`false` when GitLab does not show it, as on Free).
 
-| A failed claim says (GitLab only; exit 3; codes: docs/machine-interface.md) | What happened | What to do |
-| --- | --- | --- |
-| `this forge keeps one assignee: claiming would replace them` | The issue is assigned to someone else, or someone was assigned during the claim; nothing of theirs was replaced | Pick another ticket, or ask the user whether to take it over at GitLab |
-| `GitLab kept one assignee ... set source.gitlab.multi_assignee to false` | The config says several, the project keeps one; the claim took its label back | Set the key to `false`, then claim again |
-| `cannot be assigned in <project>` | You are no member of the project | Ask the user for membership |
-| `glab is not logged in to <host>` | No token, or one GitLab refused | Ask the user to run `glab auth login --hostname <host>` |
+| A failed claim says (GitLab only) | Exit | What happened | What to do |
+| --- | --- | --- | --- |
+| `this forge keeps one assignee: claiming would replace them` | 3 | The issue is assigned to someone else, or someone was assigned during the claim; nothing of theirs was replaced | Pick another ticket, or ask the user whether to take it over at GitLab |
+| `GitLab kept one assignee ... set source.gitlab.multi_assignee to false` | 3 | The config says several, the project keeps one; the claim took its label back | Set the key to `false`, then claim again |
+| `cannot be assigned in <project>` | 3 | You are no member of the project | Ask the user for membership |
+| `glab is not logged in to <host>` | 5 | No token, or one GitLab refused | Ask the user to run `glab auth login --hostname <host>` |
 
 ## Work orders on pull and merge requests
 
