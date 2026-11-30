@@ -306,6 +306,38 @@ test("personal root: Linux/macOS use XDG; Windows uses roaming AppData; override
 	).toBe("D:\\private");
 });
 
+test("legacy personal re-init keeps cycle history, label filters and additional dotenv entries", async () => {
+	const ws = makeLinearWorkspace({}),
+		f = fixture(ws);
+	for (const name of ["config.toon", "local.toon"])
+		writeFileSync(
+			f.file(name),
+			readFileSync(path.join(ws.dir, name), "utf8") +
+				(name === "config.toon"
+					? "\ncycle_history[1]: archived-cycle\n"
+					: "\nexclude_labels[1]: retained-filter\n"),
+		);
+	writeFileSync(f.file(".env"), "KEEP_LOCAL=retained-value\n");
+	const r = await f.cli([
+		"init",
+		"--source",
+		"linear",
+		"--force",
+		"--no-share-project",
+		"-y",
+	]);
+	expect(r.exitCode, r.stderr).toBe(0);
+	expect(readFileSync(f.personal("config.toon"), "utf8")).toContain(
+		"archived-cycle",
+	);
+	expect(readFileSync(f.personal("local.toon"), "utf8")).toContain(
+		"retained-filter",
+	);
+	expect(readFileSync(f.personal(".env"), "utf8")).toContain(
+		"KEEP_LOCAL=retained-value",
+	);
+});
+
 test("project share: migrate an actual legacy workspace without contacting its tracker or publishing its users", async () => {
 	const ws = makeTrelloWorkspace({});
 	const f = fixture(ws);

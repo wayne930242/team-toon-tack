@@ -5,6 +5,7 @@ import { confirm } from "@inquirer/prompts";
 import { decode } from "@toon-format/toon";
 import { SOURCES } from "./lib/adapters/registry.js";
 import { isResolveInit } from "./lib/command-entry.js";
+import { parseEnv, writeDotEnv } from "./lib/env.js";
 import {
 	type InitPaths,
 	parseArgs,
@@ -92,7 +93,31 @@ async function init() {
 		localPath: path.join(personal, "local.toon"),
 		envPath: path.join(personal, ".env"),
 	};
+	const legacy = paths.configPath !== out.configPath;
+	const mergeLegacyEnv = async () => {
+		if (!legacy || !(await fileExists(paths.envPath))) return;
+		const old = parseEnv(await fs.readFile(paths.envPath, "utf8"));
+		const saved = (await fileExists(out.envPath))
+			? parseEnv(await fs.readFile(out.envPath, "utf8"))
+			: {};
+		await writeDotEnv(out.envPath, { ...old, ...saved });
+	};
 	const persist = async (config: Config, local: LocalConfig) => {
+		if (legacy && !migration && existing && prior) {
+			const old = decode(await fs.readFile(paths.configPath, "utf8"), {
+				strict: false,
+			}) as unknown as Config;
+			if (
+				(old.source?.type ?? "linear") === (config.source?.type ?? "linear") &&
+				old.teams[prior.team]?.id === config.teams[local.team]?.id
+			) {
+				config.cycle_history = old.cycle_history ?? config.cycle_history;
+				config.current_cycle ??= old.current_cycle;
+				config.priority_order = old.priority_order ?? config.priority_order;
+				local.exclude_labels ??= prior.exclude_labels;
+				local.labels ??= prior.labels;
+			}
+		}
 		await refuseDuringMigration(paths.baseDir);
 		const now = readProject(paths.projectPath);
 		if (JSON.stringify(now) !== JSON.stringify(original))
@@ -123,14 +148,7 @@ async function init() {
 		await projectIgnore(paths.baseDir, share);
 		await fs.mkdir(paths.baseDir, { recursive: true });
 		ensurePersonalDir(personal);
-		if (
-			paths.envPath !== out.envPath &&
-			(await fileExists(paths.envPath)) &&
-			!(await fileExists(out.envPath))
-		) {
-			await fs.copyFile(paths.envPath, out.envPath);
-			if (process.platform !== "win32") await fs.chmod(out.envPath, 0o600);
-		}
+		if (migration) await mergeLegacyEnv();
 		await writeSettings(out, config, local, project);
 		log(
 			share
@@ -184,6 +202,7 @@ async function init() {
 			"--json and label creation options require --source github or --source gitlab.",
 		);
 	ensurePersonalDir(personal);
+	await mergeLegacyEnv();
 	const initPaths: InitPaths = { ...out, persist };
 	const flow = await SOURCES[source].loadInit();
 	await flow(options, initPaths);
