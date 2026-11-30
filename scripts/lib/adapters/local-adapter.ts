@@ -108,12 +108,15 @@ export class LocalAdapter implements TaskSourceAdapter {
 	}
 
 	/**
-	 * The author's user id: recorded with the comment, or, for a comment
-	 * written before ttt recorded it, the one configured user with its
-	 * display name
+	 * The author's user id: recorded with the comment, none for one written
+	 * by no configured user, or, only for a comment written before ttt
+	 * recorded either, the one configured user with its display name. The
+	 * name alone never vouches for a new comment: TTT_ACTOR can be any name
 	 */
 	private authorIdOf(c: LocalComment): { authorId?: string } {
 		if (c.user_id) return { authorId: c.user_id };
+		// No configured author: an authorId no user has, so nobody matches
+		if (c.unconfigured) return { authorId: "" };
 		const named = Object.values(this.config.users ?? {}).filter(
 			(u) => c.user !== undefined && u.displayName === c.user,
 		);
@@ -359,7 +362,7 @@ export class LocalAdapter implements TaskSourceAdapter {
 					id: randomUUID(),
 					body,
 					user: actor.name,
-					...(actor.id ? { user_id: actor.id } : {}),
+					...(actor.id ? { user_id: actor.id } : { unconfigured: true }),
 					created_at: now,
 				});
 				issue.updated_at = now;

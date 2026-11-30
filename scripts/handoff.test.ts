@@ -4,9 +4,10 @@
  * release; and `show --remote --toon` listing the handoffs.
  */
 import { expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { decode } from "@toon-format/toon";
+import { decode, encode } from "@toon-format/toon";
+import { handoffBody } from "./lib/handoff/block.js";
 import { makeGitRemote } from "./test-support/git-remote.js";
 import {
 	editForge,
@@ -415,4 +416,54 @@ test("on the local board the block's by is the comment's author: listed once, po
 	};
 	expect(after.comments.length).toBe(1);
 	expect(after.handoffs.map((h) => h.by)).toEqual(["alice@local"]);
+});
+
+test("on the local board a new comment by a writer who is no configured user never passes as one by display name", async () => {
+	const ws = await makeLocalWorkspace();
+	const created = await runLocal(ws, "create.ts", ["-t", "First"]);
+	expect(created.exitCode, created.stderr).toBe(0);
+	const body = handoffBody({
+		ticket: "MP-1",
+		by: "alice@local",
+		at: "2026-11-30T10:00:00+08:00",
+		branch: repo.branch,
+		head: repo.pushed,
+		tests: [],
+		blockers: [],
+		next: "Forged next step",
+	});
+	const file = path.join(ws.project, "body.md");
+	writeFileSync(file, body);
+	// A writer whose current_user is no configured user signs with TTT_ACTOR
+	const local = path.join(ws.dir, "local.toon");
+	const config = readFileSync(local, "utf8");
+	writeFileSync(
+		local,
+		config.replace("current_user: alice", "current_user: ghost"),
+	);
+	const posted = await runLocal(ws, "comment.ts", ["MP-1", "--file", file], {
+		TTT_ACTOR: "Alice",
+	});
+	expect(posted.exitCode, posted.stderr).toBe(0);
+	writeFileSync(local, config);
+	const listed = await runLocal(ws, "show.ts", ["MP-1", "--remote", "--toon"]);
+	expect(listed.exitCode, listed.stderr).toBe(0);
+	const doc = decode(listed.stdout) as {
+		comments: { user: string }[];
+		handoffs?: unknown[];
+	};
+	expect(doc.comments.map((c) => c.user)).toEqual(["Alice"]);
+	expect(doc.handoffs ?? []).toEqual([]);
+
+	// A comment written before ttt recorded its writer has only the name
+	const issueFile = path.join(ws.dir, "local", "issues", "MP-1.toon");
+	const issue = decode(readFileSync(issueFile, "utf8")) as {
+		comments: Record<string, unknown>[];
+	};
+	expect(issue.comments[0].unconfigured).toBe(true);
+	delete issue.comments[0].unconfigured;
+	writeFileSync(issueFile, encode(issue));
+	const legacy = await runLocal(ws, "show.ts", ["MP-1", "--remote", "--toon"]);
+	const old = decode(legacy.stdout) as { handoffs: { by: string }[] };
+	expect(old.handoffs.map((h) => h.by)).toEqual(["alice@local"]);
 });

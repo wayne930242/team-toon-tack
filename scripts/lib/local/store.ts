@@ -190,6 +190,7 @@ export function validateIssue(raw: unknown, file = "issue"): LocalIssue {
 			body: typeof c.body === "string" ? c.body : String(c.body ?? ""),
 			user: optString(c.user),
 			user_id: optString(c.user_id),
+			...(c.unconfigured === true ? { unconfigured: true } : {}),
 			created_at: asString(file, c.created_at, "comment created_at"),
 		}),
 	);

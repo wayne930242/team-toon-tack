@@ -74,6 +74,12 @@ export interface LocalComment {
 	user?: string;
 	/** Id of the author in config.users (older comments have only `user`) */
 	user_id?: string;
+	/**
+	 * Set instead of `user_id` when the writer was no configured user
+	 * (TTT_ACTOR or the OS user): such a comment has no configured author.
+	 * A comment with neither field was written before ttt recorded them
+	 */
+	unconfigured?: boolean;
 	created_at: string;
 }
 
