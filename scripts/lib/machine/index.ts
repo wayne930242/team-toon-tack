@@ -231,6 +231,8 @@ export function classify(error: unknown): MachineError {
 				: undefined;
 	if (sysCode && NETWORK_CODES.has(sysCode))
 		return { code: "network", message };
+	// node:util parseArgs: an unknown option, a missing value, a stray word
+	if (sysCode?.startsWith("ERR_PARSE_ARGS_")) return { code: "usage", message };
 	if (sysCode === "ENOENT") return { code: "not_found", message };
 	if (error instanceof TypeError && /fetch failed/i.test(message)) {
 		return { code: "network", message };

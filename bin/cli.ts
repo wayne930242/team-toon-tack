@@ -184,9 +184,9 @@ const SUBCOMMANDS: Readonly<Record<string, readonly string[]>> = {
 function commandName(command: string, args: readonly string[]): string {
 	const name = command === "work-on" ? "claim" : command;
 	const sub = args[0];
-	return sub !== undefined && SUBCOMMANDS[name]?.includes(sub)
-		? `${name} ${sub}`
-		: name;
+	// Own keys only: a command named like an Object property is unknown
+	const subs = Object.hasOwn(SUBCOMMANDS, name) ? SUBCOMMANDS[name] : [];
+	return sub !== undefined && subs.includes(sub) ? `${name} ${sub}` : name;
 }
 
 // Subcommands where `-d` is a subcommand flag (e.g. --description) — never
@@ -248,6 +248,8 @@ async function main() {
 	// `--json` is global: anywhere on the line, never passed to the command
 	const json = process.argv.includes("--json");
 	const args = process.argv.slice(2).filter((arg) => arg !== "--json");
+	// The interface first: any failure from here on prints its envelope
+	startCommand(args[0] ?? "help", { json });
 
 	if (
 		args.length === 0 ||

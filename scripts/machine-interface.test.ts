@@ -551,3 +551,32 @@ describe("F002: the final strings of both streams are scrubbed", () => {
 		}
 	});
 });
+
+describe("F007: a usage error prints the envelope and exits 2", () => {
+	test("an inherited property name is an unknown command, an unknown option a usage error", async () => {
+		const ws = await makeLocalWorkspace();
+		for (const args of [
+			["constructor", "arg"],
+			["toString"],
+			["__proto__", "x"],
+			["hasOwnProperty", "list"],
+			["label", "list", "--bogus"],
+			["label", "create", "x", "--colour", "red"],
+		]) {
+			const json = await ttt(ws, [...args, "--json"]);
+			expect({ args, exitCode: json.exitCode }).toEqual({
+				args,
+				exitCode: EXIT_CODES.usage,
+			});
+			expect(envelope(json)).toMatchObject({
+				ok: false,
+				error: { code: "usage" },
+			});
+			const text = await ttt(ws, args);
+			expect({ args, exitCode: text.exitCode }).toEqual({
+				args,
+				exitCode: EXIT_CODES.usage,
+			});
+		}
+	}, 60_000);
+});
