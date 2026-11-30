@@ -18,7 +18,10 @@ export interface HandoffTest {
 
 export interface Handoff {
 	ticket: string;
-	/** The poster's login */
+	/**
+	 * The poster: the current user's owner identity (a forge login, an
+	 * email elsewhere), the same identity commentAuthor gives its comment
+	 */
 	by: string;
 	/** When the preview was built, ISO 8601 with the local offset */
 	at: string;
@@ -115,23 +118,27 @@ export function parseHandoffs(body: string): Handoff[] {
 
 /**
  * The handoffs a ticket's comments carry, newest first, trusting only
- * blocks their comment's author signed: the author is the block's `by`
- * (case-insensitive), or the GitHub App the token is installed as
- * (`viaApp`), which posts on behalf of every login. A block anyone else
- * posted is ignored, so it can neither pre-empt a real post's dedupe nor
- * be read as a handoff.
+ * blocks their comment's author signed: the author (`authorOf`, by default
+ * the comment's `user`) is the block's `by` (case-insensitive), or the
+ * GitHub App the token is installed as (`viaApp`), which posts on behalf of
+ * every login. A block anyone else posted is ignored, so it can neither
+ * pre-empt a real post's dedupe nor be read as a handoff.
  */
-export function trustedHandoffs(comments: SourceComment[] = []): Handoff[] {
+export function trustedHandoffs(
+	comments: SourceComment[] = [],
+	authorOf: (c: SourceComment) => string | undefined = (c) => c.user,
+): Handoff[] {
 	return comments
-		.flatMap((c) =>
-			parseHandoffs(c.body).filter(
+		.flatMap((c) => {
+			const author = authorOf(c);
+			return parseHandoffs(c.body).filter(
 				(h) =>
 					c.viaApp === true ||
-					(typeof c.user === "string" &&
+					(typeof author === "string" &&
 						typeof h.by === "string" &&
-						c.user.toLowerCase() === h.by.toLowerCase()),
-			),
-		)
+						author.toLowerCase() === h.by.toLowerCase()),
+			);
+		})
 		.reverse();
 }
 

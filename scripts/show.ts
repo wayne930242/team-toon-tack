@@ -6,6 +6,7 @@ import {
 	sourceOf,
 } from "./lib/adapters/index.js";
 import { displayTaskFull } from "./lib/display.js";
+import { commentAuthor } from "./lib/handoff/author.js";
 import { carryLocalStatus } from "./lib/local-status.js";
 import { assigneeFields, sourceIssueToTask } from "./lib/remote-task.js";
 import { getStatusTransitions, getSyncStatuses } from "./lib/status-helpers.js";
@@ -547,7 +548,9 @@ async function showToon(issueId: string): Promise<void> {
 	const teamId = config.teams[localConfig.team]?.id ?? "";
 	const statuses = teamId ? await adapter.getStatuses(teamId) : [];
 	const local = (await loadCycleData())?.tasks.find((t) => t.id === issue.id);
-	console.log(ticketToon(issue, statuses, local?.localStatus));
+	console.log(
+		ticketToon(issue, statuses, local?.localStatus, commentAuthor(config)),
+	);
 }
 
 show().catch((error) => {

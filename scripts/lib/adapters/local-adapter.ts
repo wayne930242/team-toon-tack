@@ -18,6 +18,7 @@ import {
 } from "../local/store.js";
 import type {
 	LocalBoard,
+	LocalComment,
 	LocalIssue,
 	LocalRelationType,
 	LocalStatusDef,
@@ -106,6 +107,19 @@ export class LocalAdapter implements TaskSourceAdapter {
 		return this.actor;
 	}
 
+	/**
+	 * The author's user id: recorded with the comment, or, for a comment
+	 * written before ttt recorded it, the one configured user with its
+	 * display name
+	 */
+	private authorIdOf(c: LocalComment): { authorId?: string } {
+		if (c.user_id) return { authorId: c.user_id };
+		const named = Object.values(this.config.users ?? {}).filter(
+			(u) => c.user !== undefined && u.displayName === c.user,
+		);
+		return named.length === 1 ? { authorId: named[0].id } : {};
+	}
+
 	private userById(id: string | undefined) {
 		if (!id) return undefined;
 		return Object.values(this.config.users ?? {}).find((u) => u.id === id);
@@ -143,6 +157,7 @@ export class LocalAdapter implements TaskSourceAdapter {
 							body: c.body,
 							createdAt: c.created_at,
 							user: c.user,
+							...this.authorIdOf(c),
 						}))
 					: undefined,
 		};
@@ -344,6 +359,7 @@ export class LocalAdapter implements TaskSourceAdapter {
 					id: randomUUID(),
 					body,
 					user: actor.name,
+					...(actor.id ? { user_id: actor.id } : {}),
 					created_at: now,
 				});
 				issue.updated_at = now;

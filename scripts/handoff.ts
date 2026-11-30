@@ -1,4 +1,8 @@
 #!/usr/bin/env bun
+import { encode } from "@toon-format/toon";
+import { createAdapter } from "./lib/adapters/index.js";
+import { sourceCapabilities } from "./lib/adapters/registry.js";
+import type { SourceIssue } from "./lib/adapters/types.js";
 /**
  * ttt handoff: leave a ticket's verified state for the next session as one
  * comment (lib/handoff/block.ts). Preview first (`--dry-run`), then post
@@ -6,10 +10,7 @@
  * Nothing posts without that digest, and a rerun with the same ticket, head,
  * and next step posts nothing.
  */
-import { encode } from "@toon-format/toon";
-import { createAdapter } from "./lib/adapters/index.js";
-import { sourceCapabilities } from "./lib/adapters/registry.js";
-import type { SourceIssue } from "./lib/adapters/types.js";
+import { commentAuthor } from "./lib/handoff/author.js";
 import {
 	digestOf,
 	type Handoff,
@@ -240,8 +241,8 @@ async function buildHandoff(
 }
 
 /** The ticket's handoffs at the source, newest first. */
-export function handoffsOf(issue: SourceIssue): Handoff[] {
-	return trustedHandoffs(issue.comments);
+export function handoffsOf(issue: SourceIssue, config: Config): Handoff[] {
+	return trustedHandoffs(issue.comments, commentAuthor(config));
 }
 
 async function release(
@@ -328,7 +329,7 @@ async function handoff(): Promise<void> {
 	const adapter = createAdapter(config);
 	const issue = await adapter.searchIssue(ticket);
 	if (!issue) throw new HandoffRefusal(`${ticket} not found at the source.`);
-	const already = handoffsOf(issue).some((h) => sameMarker(h, block));
+	const already = handoffsOf(issue, config).some((h) => sameMarker(h, block));
 	const mine = issue.assignees.some(
 		(a) => a.toLowerCase() === me.toLowerCase(),
 	);

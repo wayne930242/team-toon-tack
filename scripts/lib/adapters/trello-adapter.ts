@@ -253,6 +253,7 @@ export class TrelloAdapter implements TaskSourceAdapter {
 				body: c.data.text ?? "",
 				createdAt: c.date,
 				user: c.memberCreator?.fullName ?? c.memberCreator?.username,
+				...(c.memberCreator?.id ? { authorId: c.memberCreator.id } : {}),
 			}));
 
 			return {

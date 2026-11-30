@@ -238,6 +238,7 @@ export class LinearAdapter implements TaskSourceAdapter {
 						body: c.body,
 						createdAt: c.createdAt.toISOString(),
 						user: user?.displayName ?? user?.email,
+						...(user?.id ? { authorId: user.id } : {}),
 					};
 				}),
 			);

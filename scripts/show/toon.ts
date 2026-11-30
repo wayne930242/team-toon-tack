@@ -4,7 +4,11 @@
  * stderr; stdout holds the document only.
  */
 import { encode } from "@toon-format/toon";
-import type { SourceIssue, SourceStatus } from "../lib/adapters/types.js";
+import type {
+	SourceComment,
+	SourceIssue,
+	SourceStatus,
+} from "../lib/adapters/types.js";
 import { trustedHandoffs } from "../lib/handoff/block.js";
 
 /** open or closed, from the status's type; unknown without one. */
@@ -26,6 +30,7 @@ export function ticketToon(
 	issue: SourceIssue,
 	statuses: SourceStatus[],
 	localStatus?: string,
+	authorOf?: (c: SourceComment) => string | undefined,
 ): string {
 	const ticket = {
 		id: issue.id,
@@ -46,6 +51,6 @@ export function ticketToon(
 		createdAt: c.createdAt,
 		body: c.body,
 	}));
-	const handoffs = trustedHandoffs(issue.comments);
+	const handoffs = trustedHandoffs(issue.comments, authorOf);
 	return encode({ ticket, comments, handoffs });
 }

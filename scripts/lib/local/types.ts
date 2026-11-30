@@ -72,6 +72,8 @@ export interface LocalComment {
 	body: string;
 	/** Display name of the author */
 	user?: string;
+	/** Id of the author in config.users (older comments have only `user`) */
+	user_id?: string;
 	created_at: string;
 }
 

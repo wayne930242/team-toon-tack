@@ -87,6 +87,12 @@ export interface SourceComment {
 	body: string;
 	createdAt: string;
 	user?: string;
+	/**
+	 * The source's id of the author, where `user` is a display name: a
+	 * configured user with this id is the author (Linear, Trello, the local
+	 * board). Forges leave it out: their `user` is the login itself
+	 */
+	authorId?: string;
 	/** Posted through the GitHub App whose installation token ttt runs as */
 	viaApp?: boolean;
 }

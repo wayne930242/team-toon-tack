@@ -15,6 +15,10 @@ import {
 } from "./test-support/github-workspace.js";
 import { makeGitLabWorkspace } from "./test-support/gitlab-workspace.js";
 import { runCli } from "./test-support/linear-workspace.js";
+import {
+	makeLocalWorkspace,
+	runLocal,
+} from "./test-support/local-workspace.js";
 
 const repo = makeGitRemote();
 const LABEL = "status: in progress";
@@ -365,4 +369,50 @@ test("the author check ignores case; outside token mode a GitHub App bot does no
 	const listed = await runCli(ws, "show.ts", ["SKALD-3", "--remote", "--toon"]);
 	const doc = decode(listed.stdout) as { handoffs: unknown[] };
 	expect(doc.handoffs.length).toBe(1);
+});
+
+test("on the local board the block's by is the comment's author: listed once, posted once", async () => {
+	const ws = await makeLocalWorkspace();
+	const created = await runLocal(ws, "create.ts", ["-t", "First"]);
+	expect(created.exitCode, created.stderr).toBe(0);
+	const args = [
+		"MP-1",
+		"--branch",
+		repo.branch,
+		"--head",
+		repo.pushed,
+		"--next",
+		"Merge after the review",
+	];
+	const shown = await runCli(
+		ws,
+		"handoff.ts",
+		[...args, "--dry-run", "--toon"],
+		{ LINEAR_API_KEY: "" },
+		undefined,
+		repo.checkout,
+	);
+	expect(shown.exitCode, shown.stderr).toBe(0);
+	const doc = decode(shown.stdout) as { digest: string; at: string };
+	const post = [...args, "--digest", doc.digest, "--at", doc.at];
+	for (const expected of ["handoff posted.", "posted already"]) {
+		const posted = await runCli(
+			ws,
+			"handoff.ts",
+			post,
+			{ LINEAR_API_KEY: "" },
+			undefined,
+			repo.checkout,
+		);
+		expect(posted.exitCode, posted.stderr).toBe(0);
+		expect(`${posted.stdout}${posted.stderr}`).toContain(expected);
+	}
+	const listed = await runLocal(ws, "show.ts", ["MP-1", "--remote", "--toon"]);
+	expect(listed.exitCode, listed.stderr).toBe(0);
+	const after = decode(listed.stdout) as {
+		comments: unknown[];
+		handoffs: { by: string }[];
+	};
+	expect(after.comments.length).toBe(1);
+	expect(after.handoffs.map((h) => h.by)).toEqual(["alice@local"]);
 });

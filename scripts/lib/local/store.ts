@@ -189,6 +189,7 @@ export function validateIssue(raw: unknown, file = "issue"): LocalIssue {
 			id: asString(file, c.id, "comment id"),
 			body: typeof c.body === "string" ? c.body : String(c.body ?? ""),
 			user: optString(c.user),
+			user_id: optString(c.user_id),
 			created_at: asString(file, c.created_at, "comment created_at"),
 		}),
 	);
