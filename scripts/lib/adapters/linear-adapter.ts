@@ -315,7 +315,18 @@ export class LinearAdapter implements TaskSourceAdapter {
 
 	async addComment(sourceId: string, body: string): Promise<SourceWrite> {
 		try {
-			await this.client.createComment({ issueId: sourceId, body });
+			const payload = await this.client.createComment({
+				issueId: sourceId,
+				body,
+			});
+			// Linear answers a comment it did not keep with success=false
+			if (!payload.success) {
+				return {
+					success: false,
+					error: `Linear did not keep the comment on ${sourceId} (success=false)`,
+					errorCode: "refused",
+				};
+			}
 			return { success: true };
 		} catch (e) {
 			return failedWrite(e);

@@ -637,6 +637,18 @@ function respond(
 		if (idTaken(state, variables.input?.id)) {
 			throw new Error(`Entity already exists: ${variables.input?.id}`);
 		}
+		// MOCK_LINEAR_REFUSE_COMMENT names tickets whose comment create
+		// answers success=false and stores nothing
+		if (envList("MOCK_LINEAR_REFUSE_COMMENT").includes(found[0])) {
+			return {
+				commentCreate: {
+					__typename: "CommentPayload",
+					success: false,
+					lastSyncId: 1,
+					comment: null,
+				},
+			};
+		}
 		found[1].comments = [
 			...(found[1].comments ?? []),
 			variables.input?.body ?? "",

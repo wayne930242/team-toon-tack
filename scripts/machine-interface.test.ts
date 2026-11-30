@@ -481,6 +481,27 @@ describe("ttt via a Linear workspace", () => {
 			details: { taken: [{ id: "MP-1" }] },
 		});
 	});
+
+	test("F005: a comment Linear answers success=false is refused, never reported posted", async () => {
+		const ws: LinearWorkspace = makeLinearWorkspace(
+			{ "MP-1": { state: "s-progress" } },
+			{ localIds: ["MP-1"] },
+		);
+		const env = { MOCK_LINEAR_REFUSE_COMMENT: "MP-1" };
+		const json = await runCli(
+			ws,
+			CLI,
+			["comment", "MP-1", "-m", "hello", "--json"],
+			env,
+		);
+		expect(json.exitCode, json.stderr).toBe(EXIT_CODES.refused);
+		const doc = envelope(json);
+		expect(doc).toMatchObject({ ok: false, error: { code: "refused" } });
+		expect(JSON.stringify(doc)).not.toContain('"commented":true');
+		const text = await runCli(ws, CLI, ["comment", "MP-1", "-m", "hello"], env);
+		expect(text.exitCode).toBe(EXIT_CODES.refused);
+		expect(text.stdout).not.toContain("Comment added");
+	});
 });
 
 describe("F001: stderr carries no credential in --json mode", () => {
