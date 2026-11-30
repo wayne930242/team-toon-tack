@@ -330,3 +330,39 @@ test("--release that succeeds but whose post fails says so and exits 1", async (
 	);
 	expect(readForge(ws).issues["3"].assignees).toEqual([]);
 });
+
+test("a handoff block posted by another login is ignored: it pre-empts no post and is not listed", async () => {
+	const ws = workspace();
+	const shown = await preview(ws);
+	editForge(ws, (state) => {
+		state.issues["3"].comments = [shown.body];
+		state.issues["3"].commentAuthors = ["mallory"];
+	});
+	const listed = await runCli(ws, "show.ts", ["SKALD-3", "--remote", "--toon"]);
+	expect(listed.exitCode, listed.stderr).toBe(0);
+	expect(
+		(decode(listed.stdout) as { handoffs?: unknown[] }).handoffs ?? [],
+	).toEqual([]);
+
+	const post = [...base(), "--digest", shown.digest, "--at", shown.at];
+	const posted = await run(ws, post);
+	expect(posted.exitCode, posted.stderr).toBe(0);
+	expect(posted.stderr).not.toContain("posted already");
+	expect(comments(ws)).toEqual([shown.body, shown.body]);
+	const after = await runCli(ws, "show.ts", ["SKALD-3", "--remote", "--toon"]);
+	const doc = decode(after.stdout) as { handoffs: { by: string }[] };
+	expect(doc.handoffs.map((h) => h.by)).toEqual(["wayne930242"]);
+});
+
+test("the author check ignores case; outside token mode a GitHub App bot does not count", async () => {
+	const ws = workspace();
+	const shown = await preview(ws);
+	editForge(ws, (state) => {
+		state.issues["3"].comments = [shown.body, shown.body];
+		state.issues["3"].commentAuthors = ["Wayne930242", "ttt-team[bot]"];
+		state.issues["3"].commentApps = [null, "ttt-team"];
+	});
+	const listed = await runCli(ws, "show.ts", ["SKALD-3", "--remote", "--toon"]);
+	const doc = decode(listed.stdout) as { handoffs: unknown[] };
+	expect(doc.handoffs.length).toBe(1);
+});

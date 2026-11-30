@@ -87,6 +87,8 @@ export interface SourceComment {
 	body: string;
 	createdAt: string;
 	user?: string;
+	/** Posted through the GitHub App whose installation token ttt runs as */
+	viaApp?: boolean;
 }
 
 /**

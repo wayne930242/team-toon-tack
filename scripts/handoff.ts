@@ -15,10 +15,10 @@ import {
 	type Handoff,
 	handoffBody,
 	localTimestamp,
-	parseHandoffs,
 	parseTestArg,
 	readsBack,
 	sameMarker,
+	trustedHandoffs,
 } from "./lib/handoff/block.js";
 import { releaseOnForge } from "./lib/handoff/release.js";
 import {
@@ -241,7 +241,7 @@ async function buildHandoff(
 
 /** The ticket's handoffs at the source, newest first. */
 export function handoffsOf(issue: SourceIssue): Handoff[] {
-	return (issue.comments ?? []).flatMap((c) => parseHandoffs(c.body)).reverse();
+	return trustedHandoffs(issue.comments);
 }
 
 async function release(

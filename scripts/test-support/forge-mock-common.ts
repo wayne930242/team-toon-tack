@@ -15,6 +15,10 @@ export interface ForgeIssueSeed {
 	assignees?: string[];
 	/** Comment bodies, or a count of generated ones */
 	comments?: string[] | number;
+	/** Who wrote each comment, by index; a missing entry is the logged-in login */
+	commentAuthors?: string[];
+	/** The GitHub App slug each comment was posted through, by index */
+	commentApps?: (string | null)[];
 	/** The number is a pull request */
 	pull?: boolean;
 	/** A pull request's head branch */

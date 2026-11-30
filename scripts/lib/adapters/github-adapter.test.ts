@@ -12,6 +12,7 @@ import {
 } from "../../test-support/forge-mock.js";
 import { sourceIssueToTask } from "../remote-task.js";
 import type { ForgeLabels } from "./forge/status-map.js";
+import { TokenTransport } from "./forge/token-transport.js";
 import type { ForgeTransport } from "./forge/transport.js";
 import { GitHubAdapter } from "./github-adapter.js";
 
@@ -236,4 +237,33 @@ test("one assignee is asked of GitHub (assignee=<login>); several are matched he
 	});
 	expect(ours.map((i) => i.id)).toEqual(["SKALD-2", "SKALD-1"]);
 	expect(two.requests.some((r) => r.includes("assignee="))).toBe(false);
+});
+
+test("a comment counts as ttt's GitHub App only through a token, and only as <slug>[bot]", async () => {
+	const seed = {
+		"3": {
+			comments: ["app", "plain", "impostor"],
+			commentAuthors: ["ttt-team[bot]", "ttt-team[bot]", "mallory"],
+			commentApps: ["ttt-team", null, "ttt-team"],
+		},
+	};
+	const state: ForgeState = { repo: REPO.project, login: "x", issues: seed };
+	class Token extends TokenTransport {
+		override async request(method: string, path: string) {
+			return answer(state, method, path);
+		}
+	}
+	const viaToken = new GitHubAdapter(
+		REPO,
+		{},
+		new Token("github", "github.com", "GH_TOKEN", () => "t"),
+	);
+	const flags = (await viaToken.getIssue("SKALD-3"))?.comments?.map(
+		(c) => c.viaApp ?? false,
+	);
+	expect(flags).toEqual([true, false, false]);
+
+	const { adapter: viaCli } = github(seed);
+	const cli = await viaCli.getIssue("SKALD-3");
+	expect(cli?.comments?.some((c) => c.viaApp)).toBe(false);
 });

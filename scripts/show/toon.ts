@@ -5,7 +5,7 @@
  */
 import { encode } from "@toon-format/toon";
 import type { SourceIssue, SourceStatus } from "../lib/adapters/types.js";
-import { parseHandoffs } from "../lib/handoff/block.js";
+import { trustedHandoffs } from "../lib/handoff/block.js";
 
 /** open or closed, from the status's type; unknown without one. */
 export function stateOf(
@@ -19,7 +19,8 @@ export function stateOf(
 
 /**
  * The document: `ticket` (fields), `comments` oldest first, then `handoffs`:
- * the comments' `toon ttt-handoff` blocks, newest first.
+ * the comments' `toon ttt-handoff` blocks their author signed
+ * (trustedHandoffs), newest first.
  */
 export function ticketToon(
 	issue: SourceIssue,
@@ -45,8 +46,6 @@ export function ticketToon(
 		createdAt: c.createdAt,
 		body: c.body,
 	}));
-	const handoffs = (issue.comments ?? [])
-		.flatMap((c) => parseHandoffs(c.body))
-		.reverse();
+	const handoffs = trustedHandoffs(issue.comments);
 	return encode({ ticket, comments, handoffs });
 }

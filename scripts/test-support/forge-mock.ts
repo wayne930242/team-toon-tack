@@ -316,12 +316,16 @@ export function answer(
 				.map(([n, s]) => issueNode(state, n, s));
 			return { status: 200, body: page(children, query) };
 		}
-		const list = commentsOf(seed).map((text) => ({
-			id: nextId(),
-			body: text,
-			created_at: "2026-11-30T00:00:00Z",
-			user: userOf(state.login),
-		}));
+		const list = commentsOf(seed).map((text, i) => {
+			const app = seed.commentApps?.[i];
+			return {
+				id: nextId(),
+				body: text,
+				created_at: "2026-11-30T00:00:00Z",
+				user: userOf(seed.commentAuthors?.[i] ?? state.login),
+				...(app ? { performed_via_github_app: { slug: app } } : {}),
+			};
+		});
 		return { status: 200, body: page(list, query) };
 	}
 	return { status: 404, body: notFound };

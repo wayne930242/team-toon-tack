@@ -7,6 +7,7 @@ import {
 	parseTestArg,
 	readsBack,
 	sameMarker,
+	trustedHandoffs,
 } from "./block.js";
 
 const HEAD = "2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e";
@@ -78,4 +79,32 @@ test("a block whose text would not decode as written does not read back", () => 
 	expect(readsBack(HANDOFF)).toBe(true);
 	expect(readsBack({ ...HANDOFF, next: "Check tests[2]: a,b" })).toBe(false);
 	expect(readsBack({ ...HANDOFF, review: "x [1]: y" })).toBe(false);
+});
+
+test("trustedHandoffs keeps blocks their author signed, or ttt's app posted, newest first", () => {
+	const block = (by: string, next: string) =>
+		handoffBody({
+			ticket: "SKALD-3",
+			by,
+			at: "2026-11-30T10:00:00+08:00",
+			branch: "b",
+			head: "a".repeat(40),
+			tests: [],
+			blockers: [],
+			next,
+		});
+	const at = "2026-11-30T00:00:00Z";
+	const kept = trustedHandoffs([
+		{ id: "1", createdAt: at, body: block("alice", "one"), user: "Alice" },
+		{ id: "2", createdAt: at, body: block("alice", "two"), user: "mallory" },
+		{
+			id: "3",
+			createdAt: at,
+			body: block("bob", "three"),
+			user: "app[bot]",
+			viaApp: true,
+		},
+		{ id: "4", createdAt: at, body: block("bob", "four") },
+	]);
+	expect(kept.map((h) => h.next)).toEqual(["three", "one"]);
 });

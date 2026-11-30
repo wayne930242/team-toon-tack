@@ -31,6 +31,8 @@ export interface GhComment {
 	body?: string | null;
 	created_at: string;
 	user?: GhUser | null;
+	/** The GitHub App a comment was posted through */
+	performed_via_github_app?: { slug?: string } | null;
 }
 
 export const labelName = (label: GhLabel | string) =>

@@ -8,6 +8,7 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { decode, encode } from "@toon-format/toon";
+import type { SourceComment } from "../adapters/types.js";
 
 export interface HandoffTest {
 	command: string;
@@ -110,6 +111,28 @@ export function parseHandoffs(body: string): Handoff[] {
 		}
 	}
 	return found;
+}
+
+/**
+ * The handoffs a ticket's comments carry, newest first, trusting only
+ * blocks their comment's author signed: the author is the block's `by`
+ * (case-insensitive), or the GitHub App the token is installed as
+ * (`viaApp`), which posts on behalf of every login. A block anyone else
+ * posted is ignored, so it can neither pre-empt a real post's dedupe nor
+ * be read as a handoff.
+ */
+export function trustedHandoffs(comments: SourceComment[] = []): Handoff[] {
+	return comments
+		.flatMap((c) =>
+			parseHandoffs(c.body).filter(
+				(h) =>
+					c.viaApp === true ||
+					(typeof c.user === "string" &&
+						typeof h.by === "string" &&
+						c.user.toLowerCase() === h.by.toLowerCase()),
+			),
+		)
+		.reverse();
 }
 
 /**

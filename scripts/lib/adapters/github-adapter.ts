@@ -18,6 +18,7 @@ import {
 	issueNumberOf,
 	parseForgeTicket,
 } from "./forge/ticket-ref.js";
+import { TokenTransport } from "./forge/token-transport.js";
 import {
 	expectOk,
 	type ForgeResponse,
@@ -65,6 +66,23 @@ export class GitHubAdapter implements TaskSourceAdapter {
 		private readonly transport: ForgeTransport,
 		private readonly users: Record<string, UserConfig> = {},
 	) {}
+
+	/**
+	 * A comment posted as the GitHub App ttt runs as. Only a token workspace
+	 * can be one (an installation token, init with --user); its app is the
+	 * one GitHub names on the comment, `performed_via_github_app`, whose bot
+	 * login `<slug>[bot]` wrote it. GitHub sets both, so no login can plant
+	 * one. An installation token cannot read its own app (GET /app needs the
+	 * app's JWT), so every app installed on the repository counts.
+	 */
+	private viaOwnApp(c: GhComment): boolean {
+		const slug = c.performed_via_github_app?.slug;
+		return (
+			this.transport instanceof TokenTransport &&
+			typeof slug === "string" &&
+			c.user?.login.toLowerCase() === `${slug}[bot]`.toLowerCase()
+		);
+	}
 
 	/** What the writes (github-writes.ts) work through. */
 	private get writeContext(): writes.GitHubWriteContext {
@@ -192,6 +210,7 @@ export class GitHubAdapter implements TaskSourceAdapter {
 				body: c.body ?? "",
 				createdAt: c.created_at,
 				user: c.user?.login,
+				...(this.viaOwnApp(c) ? { viaApp: true } : {}),
 			}),
 		);
 		return issue;
