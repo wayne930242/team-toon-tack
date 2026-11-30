@@ -118,6 +118,8 @@ export interface GitHubSourceConfig {
 	key?: string;
 	/** Existing labels that stand for statuses; ttt never creates one */
 	labels?: { in_progress?: string; in_review?: string };
+	/** The GitHub App whose installation token the team runs as; its bot's handoff blocks are trusted */
+	app_slug?: string;
 }
 
 /** `source.gitlab` in config.toon. */

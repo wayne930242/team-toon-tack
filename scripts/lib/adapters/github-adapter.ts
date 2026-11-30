@@ -65,22 +65,26 @@ export class GitHubAdapter implements TaskSourceAdapter {
 		private readonly labels: ForgeLabels,
 		private readonly transport: ForgeTransport,
 		private readonly users: Record<string, UserConfig> = {},
+		/** source.github.app_slug: the app whose bot's comments are ttt's */
+		private readonly appSlug?: string,
 	) {}
 
 	/**
-	 * A comment posted as the GitHub App ttt runs as. Only a token workspace
-	 * can be one (an installation token, init with --user); its app is the
-	 * one GitHub names on the comment, `performed_via_github_app`, whose bot
-	 * login `<slug>[bot]` wrote it. GitHub sets both, so no login can plant
-	 * one. An installation token cannot read its own app (GET /app needs the
-	 * app's JWT), so every app installed on the repository counts.
+	 * A comment posted as the GitHub App ttt runs as: a token workspace whose
+	 * config names the app (source.github.app_slug, init --app-slug), and a
+	 * comment GitHub records as `performed_via_github_app` of that slug,
+	 * written by its bot `<slug>[bot]`. GitHub sets both, so no login can
+	 * plant one. An installation token cannot read its own app (GET /app
+	 * needs the app's JWT), so the config names it; without it, no app counts.
 	 */
 	private viaOwnApp(c: GhComment): boolean {
-		const slug = c.performed_via_github_app?.slug;
+		const own = this.appSlug?.toLowerCase();
+		const slug = c.performed_via_github_app?.slug?.toLowerCase();
 		return (
 			this.transport instanceof TokenTransport &&
-			typeof slug === "string" &&
-			c.user?.login.toLowerCase() === `${slug}[bot]`.toLowerCase()
+			own !== undefined &&
+			slug === own &&
+			c.user?.login.toLowerCase() === `${own}[bot]`
 		);
 	}
 

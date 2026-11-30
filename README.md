@@ -223,7 +223,7 @@ GH_TOKEN=... ttt init --source github -y --auth token --token-env GH_TOKEN --in-
 ```
 
 The token mode takes any bearer token: GitHub personal, fine-grained, and app installation tokens, and GitLab personal, project, and OAuth tokens.
-A GitHub app installation token has no user, so init with one needs `--user <login>`: with `--user`, init skips reading the logged-in user. ttt then acts as the app on that login's behalf: comments and issues are the app's, and a claim assigns the login `--user` names. A user token (personal or fine-grained) keeps claims and comments under your own name; installation tokens are not covered by the live check.
+A GitHub app installation token has no user, so init with one needs `--user <login>`: with `--user`, init skips reading the logged-in user. ttt then acts as the app on that login's behalf: comments and issues are the app's, and a claim assigns the login `--user` names. Add `--app-slug <slug>` (the app's `github.com/apps/<slug>`, saved as `source.github.app_slug`) so handoffs the app posts for teammates are trusted. A user token (personal or fine-grained) keeps claims and comments under your own name; installation tokens are not covered by the live check.
 No flag takes a token value, since other processes can read a command line. `local.toon` stores the variable's name only, and the token never appears in output, an error, or a file.
 `--auth token` with an empty variable stops init before any request; `--auth cli` stops it when the CLI is not logged in to the host.
 With `auth: cli`, gh or glab runs without the token variables loaded from `.ttt/.env` and without the one `token_env` names, so it uses its own login; a token variable set in your own shell stays, since that is how you chose to run the CLI.
@@ -461,7 +461,7 @@ The ticket, head, and next step mark a handoff: a rerun with the same three post
 It is refused on a ticket you are not assigned to (before anything posts), on a source without a mapped in-progress label, and on a ticket a work order on this machine carries: hand the order off with `ttt order export <id> --handoff` instead.
 
 `ttt show <id> --remote --toon` lists the issue's handoff blocks under `handoffs`, newest first.
-Only a block whose comment author is its `by` (case-insensitive) counts; with a GitHub app installation token (`auth: token`, init with `--user`), a comment the app's bot (`<slug>[bot]`, as GitHub records it) posted counts too. A block anyone else posted is ignored: it is not listed and does not mark a handoff as posted.
+Only a block whose comment author is its `by` (case-insensitive) counts; with a GitHub app installation token (`auth: token`, init with `--user`), a comment by the app's bot counts too, but only when `source.github.app_slug` (init `--app-slug <slug>`) names the app and GitHub records the comment as posted through that app by `<slug>[bot]`; without the setting, no app counts. A block anyone else posted is ignored: it is not listed and does not mark a handoff as posted.
 
 ### `ttt create`
 

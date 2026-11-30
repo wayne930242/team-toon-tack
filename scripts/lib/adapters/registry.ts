@@ -313,6 +313,7 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 				config.source?.github?.labels ?? {},
 				workspaceTransport("github", repo.host),
 				config.users,
+				config.source?.github?.app_slug,
 			);
 		},
 		missingCapability: forgeMissingCapability("github", "GitHub"),

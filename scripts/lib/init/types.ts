@@ -38,6 +38,8 @@ export interface InitOptions {
 	auth?: "cli" | "token";
 	/** Forges, auth token: the variable holding the token (never the token) */
 	tokenEnv?: string;
+	/** GitHub: the app whose installation token ttt runs as */
+	appSlug?: string;
 	force?: boolean;
 	interactive?: boolean;
 }

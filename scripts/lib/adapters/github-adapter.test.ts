@@ -239,12 +239,17 @@ test("one assignee is asked of GitHub (assignee=<login>); several are matched he
 	expect(two.requests.some((r) => r.includes("assignee="))).toBe(false);
 });
 
-test("a comment counts as ttt's GitHub App only through a token, and only as <slug>[bot]", async () => {
+test("a comment counts as ttt's GitHub App only through a token, as the configured app's <slug>[bot]", async () => {
 	const seed = {
 		"3": {
-			comments: ["app", "plain", "impostor"],
-			commentAuthors: ["ttt-team[bot]", "ttt-team[bot]", "mallory"],
-			commentApps: ["ttt-team", null, "ttt-team"],
+			comments: ["app", "plain", "impostor", "other app"],
+			commentAuthors: [
+				"ttt-team[bot]",
+				"ttt-team[bot]",
+				"mallory",
+				"other-app[bot]",
+			],
+			commentApps: ["ttt-team", null, "ttt-team", "other-app"],
 		},
 	};
 	const state: ForgeState = { repo: REPO.project, login: "x", issues: seed };
@@ -253,15 +258,15 @@ test("a comment counts as ttt's GitHub App only through a token, and only as <sl
 			return answer(state, method, path);
 		}
 	}
-	const viaToken = new GitHubAdapter(
-		REPO,
-		{},
-		new Token("github", "github.com", "GH_TOKEN", () => "t"),
-	);
-	const flags = (await viaToken.getIssue("SKALD-3"))?.comments?.map(
-		(c) => c.viaApp ?? false,
-	);
-	expect(flags).toEqual([true, false, false]);
+	const token = new Token("github", "github.com", "GH_TOKEN", () => "t");
+	const flagsOf = async (adapter: GitHubAdapter) =>
+		(await adapter.getIssue("SKALD-3"))?.comments?.map(
+			(c) => c.viaApp ?? false,
+		);
+	const named = new GitHubAdapter(REPO, {}, token, {}, "ttt-team");
+	expect(await flagsOf(named)).toEqual([true, false, false, false]);
+	const unnamed = new GitHubAdapter(REPO, {}, token);
+	expect(await flagsOf(unnamed)).toEqual([false, false, false, false]);
 
 	const { adapter: viaCli } = github(seed);
 	const cli = await viaCli.getIssue("SKALD-3");

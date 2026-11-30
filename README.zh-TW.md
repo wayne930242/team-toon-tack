@@ -223,7 +223,7 @@ GH_TOKEN=... ttt init --source github -y --auth token --token-env GH_TOKEN --in-
 ```
 
 權杖模式接受任何 bearer 權杖：GitHub 的個人、細粒度與 App 安裝權杖，以及 GitLab 的個人、專案與 OAuth 權杖。
-GitHub App 安裝權杖沒有使用者，所以用它初始化時要加 `--user <帳號>`：有 `--user` 時，init 不讀取登入的使用者。之後 ttt 以 App 的身分代該帳號操作：留言和 issue 由 App 發出，領票則指派 `--user` 指定的帳號。使用者權杖（個人或細粒度）讓領票與留言都記在你自己名下；實機檢查沒有涵蓋安裝權杖。
+GitHub App 安裝權杖沒有使用者，所以用它初始化時要加 `--user <帳號>`：有 `--user` 時，init 不讀取登入的使用者。之後 ttt 以 App 的身分代該帳號操作：留言和 issue 由 App 發出，領票則指派 `--user` 指定的帳號。加上 `--app-slug <slug>`（App 的 `github.com/apps/<slug>`，存為 `source.github.app_slug`），App 代隊友貼的交接才會被信任。使用者權杖（個人或細粒度）讓領票與留言都記在你自己名下；實機檢查沒有涵蓋安裝權杖。
 沒有任何旗標接受權杖值，因為其他行程看得到命令列。`local.toon` 只存變數名稱，權杖不會出現在輸出、錯誤訊息或任何檔案中。
 `--auth token` 而變數為空時，init 在任何請求之前就結束；`--auth cli` 而 CLI 未登入該主機時，init 也會結束。
 `auth: cli` 時，gh 或 glab 執行時不帶從 `.ttt/.env` 載入的權杖變數，也不帶 `token_env` 指定的變數，因此使用它自己的登入；你在自己 shell 設定的權杖變數會保留，因為那是你選擇的 CLI 執行方式。
@@ -461,7 +461,7 @@ ttt handoff SKALD-42 ... --digest 4f1c2a9b0e7d3c58 --at 2026-11-30T10:00:00+08:0
 以下情況拒絕：票沒有指派給你（在貼出任何東西之前）、來源沒有對應的進行中標籤、這台機器上有工單帶著這張票；後者請改用 `ttt order export <id> --handoff` 交出工單。
 
 `ttt show <id> --remote --toon` 在 `handoffs` 下列出票上的交接區塊，由新到舊。
-只有留言作者就是區塊 `by` 的區塊才算數（不分大小寫）；使用 GitHub app installation token（`auth: token`、以 `--user` 初始化）時，app 的 bot（GitHub 記錄的 `<slug>[bot]`）貼的留言也算。其他人貼的區塊一律忽略：不會列出，也不會讓一次交接被當成已貼出。
+只有留言作者就是區塊 `by` 的區塊才算數（不分大小寫）；使用 GitHub app installation token（`auth: token`、以 `--user` 初始化）時，app 的 bot 貼的留言也算，但只限 `source.github.app_slug`（init 的 `--app-slug <slug>`）指名了這個 app，且 GitHub 記錄這則留言是由 `<slug>[bot]` 透過該 app 貼出；沒有這項設定時，任何 app 都不算。其他人貼的區塊一律忽略：不會列出，也不會讓一次交接被當成已貼出。
 
 ### `ttt create`
 

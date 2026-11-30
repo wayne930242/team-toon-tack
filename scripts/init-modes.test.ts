@@ -319,6 +319,32 @@ test("ttt init --source github --user skips the logged-in user read, which an in
 	expect(readAll(ws.dir)).toContain("login: wayne930242");
 });
 
+test("ttt init --app-slug names the GitHub App in source.github.app_slug", async () => {
+	const ws = makeGitHubWorkspace({}, { bare: true });
+	const args = ["--source", "github", "--repo", "wayne930242/skald"];
+	const run = await runCli(
+		ws,
+		"init.ts",
+		[...args, "--user", "wayne930242", "--app-slug", "ttt-team", "-y"],
+		{},
+		undefined,
+		ws.dir,
+	);
+	expect(run.exitCode, run.stdout + run.stderr).toBe(0);
+	expect(readAll(ws.dir)).toContain("app_slug: ttt-team");
+
+	const bad = await runCli(
+		ws,
+		"init.ts",
+		[...args, "--app-slug", "not a slug", "-y"],
+		{},
+		undefined,
+		ws.dir,
+	);
+	expect(bad.exitCode).toBe(1);
+	expect(bad.stderr).toContain("--app-slug takes");
+});
+
 test("with auth cli, gh never gets a token .ttt/.env loaded or local.toon names", async () => {
 	const ws = makeGitHubWorkspace({ "1": {} });
 	writeFileSync(path.join(ws.dir, ".env"), "GH_TOKEN=from-dotenv\n");

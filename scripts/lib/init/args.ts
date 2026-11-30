@@ -59,6 +59,7 @@ const FORGE_FLAGS: Record<string, keyof InitOptions> = {
 	"--in-review-label": "inReviewLabel",
 	"--auth": "auth",
 	"--token-env": "tokenEnv",
+	"--app-slug": "appSlug",
 };
 
 function setForgeOption(
@@ -81,6 +82,12 @@ function setForgeOption(
 	if (flag === "--token-env" && !isTokenEnvName(value)) {
 		console.error(
 			"Error: --token-env takes the UPPER_CASE name of the variable holding the token (e.g. GH_TOKEN), never a token.",
+		);
+		process.exit(1);
+	}
+	if (flag === "--app-slug" && !/^[a-z0-9][a-z0-9-]*$/i.test(value)) {
+		console.error(
+			"Error: --app-slug takes the GitHub App's slug (letters, digits, dashes), as in https://github.com/apps/<slug>.",
 		);
 		process.exit(1);
 	}
@@ -176,6 +183,7 @@ export function parseArgs(args: string[]): InitOptions {
 			case "--in-review-label":
 			case "--auth":
 			case "--token-env":
+			case "--app-slug":
 				setForgeOption(options, arg, args[++i]);
 				break;
 			case "--force":
@@ -238,6 +246,8 @@ GITHUB SOURCE (statuses from labels the repo already has; ttt never creates one)
   --in-progress-label <name>   Existing label standing for In Progress
   --in-review-label <name>     Existing label standing for In Review
   -u, --user <login>    Your GitHub login (default: the authenticated login)
+  --app-slug <slug>     The GitHub App whose installation token ttt runs as:
+                        handoff blocks its bot (<slug>[bot]) posts are trusted
   Without --repo, the repo of 'git remote get-url origin' on that host.
   Init never creates labels.
 

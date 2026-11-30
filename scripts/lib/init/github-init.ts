@@ -82,7 +82,13 @@ export async function initGitHub(
 	const config: Config = {
 		source: {
 			type: "github",
-			github: { host, repo: project, key, labels: mapped },
+			github: {
+				host,
+				repo: project,
+				key,
+				labels: mapped,
+				...(options.appSlug ? { app_slug: options.appSlug } : {}),
+			},
 		},
 		teams: { [teamKey]: { id: project, name: repoName } },
 		users: usersConfig,
