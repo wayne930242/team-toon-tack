@@ -4,7 +4,11 @@ import path from "node:path";
 import { encode } from "@toon-format/toon";
 import type { Config, LocalConfig } from "../../utils.js";
 import { writeFileAtomic } from "../atomic-file.js";
-import type { MigrationMarker, SwitchPlan } from "../migration-marker.js";
+import {
+	legacySwitchRecovery,
+	type MigrationMarker,
+	type SwitchPlan,
+} from "../migration-marker.js";
 import { getPaths } from "../paths.js";
 import { ensurePersonalDir } from "../personal-paths.js";
 import {
@@ -104,8 +108,8 @@ export function verifiedPlan(
 	marker: MigrationMarker | undefined,
 ): SwitchPlan | undefined {
 	if (!marker) return;
-	if (marker.switch || (marker.plan_id && marker.to !== "linear"))
-		throw refused();
+	if (marker.switch) throw new Error(legacySwitchRecovery);
+	if (marker.plan_id && marker.to !== "linear") throw refused();
 	if (!marker.plan_id) return;
 	try {
 		const p = getPaths();

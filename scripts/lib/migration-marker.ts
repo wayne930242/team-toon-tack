@@ -154,9 +154,12 @@ export async function refuseDuringMigration(
  * means nothing of the switch was written, so a rerun or removing it is
  * safe once its run is gone (R9C-F001).
  */
+export const legacySwitchRecovery =
+	"Pre-3.21 migration: leave the marker intact. In a trusted backup of the original workspace taken after the interruption (not a plan from Git), confirm its journal names the intended Linear team. Use the previous ttt version that started the migration: check ttt --version, then run ttt migrate --to linear there. Verify the journal has finished_at and the marker is gone before upgrading. Without a trusted copy, stop and recover the backup; do not run an unverified plan.";
 export function migrationInProgressMessage(file: string): string {
 	const marker = readMarkerSync(file);
-	if (marker?.plan_id || marker?.switch) {
+	if (marker?.switch) return legacySwitchRecovery;
+	if (marker?.plan_id) {
 		return `A migration to Linear did not finish its switch (${file}): until it does, work orders, cycle.toon, and the local board may name one ticket by two ids, so nothing is written. If no 'ttt migrate' runs, run 'ttt migrate --to linear' to finish it; do not remove the file.`;
 	}
 	const here = marker?.pid !== undefined && marker.host === os.hostname();

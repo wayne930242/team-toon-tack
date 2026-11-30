@@ -766,6 +766,19 @@ describe("ttt migrate --to linear", () => {
 		]);
 	}, 120_000);
 
+	test("pre-3.21 switch record stays intact and explains recovery with the originating version", async () => {
+		const ws = await makeLocalWorkspace();
+		const marker = path.join(ws.dir, "migration.toon");
+		const record = encode({ to: "linear", switch: { team: "ENG" } });
+		writeFileSync(marker, record);
+		const r = await ttt(ws, ["migrate", "--to", "linear"]);
+		expect(r.exitCode).toBe(1);
+		expect(r.stderr).toMatch(/previous.*version|version.*started/i);
+		expect(r.stderr).toContain("ttt migrate --to linear");
+		expect(r.stderr).toContain("trusted");
+		expect(r.requests).toEqual([]);
+		expect(readFileSync(marker, "utf8")).toBe(record);
+	});
 	test("a migration that stopped after config.toon switched still blocks writes; its rerun only removes the marker (A-F018)", async () => {
 		const ws = await makeLocalWorkspace();
 		for (const title of ["One", "Two"]) {
