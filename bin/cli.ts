@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { enterCommand, isResolveInit } from "../scripts/lib/command-entry.js";
 import { loadDotEnv, resolveLinearApiKey } from "../scripts/lib/env.js";
+import { checkLegacyPersonal } from "../scripts/lib/legacy-personal.js";
 import { prepareLinearAuth } from "../scripts/lib/linear-auth.js";
 import { readMarkerSync } from "../scripts/lib/migration-marker.js";
 import { checkedProject } from "../scripts/lib/project-store.js";
@@ -266,6 +267,8 @@ async function main() {
 				process.exit(1);
 			}
 		}
+		if (command === "init" && !isResolveInit(command, commandArgs))
+			checkLegacyPersonal(paths);
 		await loadDotEnv(paths.envPath);
 		if (command !== "init") {
 			await resolveLinearApiKey(paths.localPath);

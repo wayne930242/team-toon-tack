@@ -16,11 +16,13 @@ import {
 	personalOptions,
 	projectIgnore,
 } from "./lib/init/share-project.js";
+import { checkLegacyPersonal } from "./lib/legacy-personal.js";
 import { refuseDuringMigration } from "./lib/migration-marker.js";
 import { ensurePersonalDir } from "./lib/personal-paths.js";
 import {
 	projectSettings,
 	readProject,
+	targetDescription,
 	targetPin,
 	verifyPublishable,
 } from "./lib/project-settings.js";
@@ -52,6 +54,7 @@ async function init() {
 		return;
 	}
 	await refuseDuringMigration(paths.baseDir);
+	checkLegacyPersonal(paths);
 	const original = readProject(paths.projectPath);
 	const prior = storedLocal(paths.localPath);
 	if (!original && prior?.project_target)
@@ -140,7 +143,32 @@ async function init() {
 		const c = decode(await fs.readFile(paths.configPath, "utf8"), {
 			strict: false,
 		}) as unknown as Config;
-		await persist(effectiveConfig(c, paths), prior);
+		const config = effectiveConfig(c, paths);
+		if (paths.configPath !== out.configPath) {
+			const p = projectSettings(config, prior);
+			const f = p.source.github ?? p.source.gitlab;
+			const ok = options.interactive
+				? await confirm({
+						message: `Use personal credentials for ${targetDescription(p)}?`,
+						default: false,
+					})
+				: (p.source.github
+						? options.repo === p.source.github.repo
+						: p.source.gitlab
+							? options.project === p.source.gitlab.project
+							: p.source.type === "trello"
+								? options.teamId === p.teams[p.team].id
+								: options.team === p.teams[p.team].id) &&
+					(!f ||
+						options.host === f.host ||
+						(!options.host &&
+							f.host === (p.source.github ? "github.com" : "gitlab.com")));
+			if (!ok)
+				throw new Error(
+					"Confirm the legacy target with --repo, --project, --team or --source trello --team-id and, for a custom forge, a matching --host.",
+				);
+		}
+		await persist(config, prior);
 		return;
 	}
 	const source = await selectTaskSource(options);

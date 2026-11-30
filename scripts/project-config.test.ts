@@ -292,7 +292,23 @@ test("project share: migrate an actual legacy workspace without contacting its t
 		writeFileSync(f.file(name), readFileSync(path.join(ws.dir, name)));
 	writeFileSync(f.file(".env"), "TRELLO_TOKEN=private-test-val\n");
 	writeFileSync(path.join(f.root, ".gitignore"), ".ttt/\n");
-	const r = await f.cli(["init", "--share-project", "-y"]);
+	const unconfirmed = await f.cli(["init", "--share-project", "-y"]);
+	expect(unconfirmed.exitCode).toBe(1);
+	expect(existsSync(f.file("project.toon"))).toBe(false);
+	const args = [
+		"init",
+		"--share-project",
+		"--source",
+		"trello",
+		"--team-id=board-1",
+		"-y",
+	];
+	f.git("add", "-f", ".ttt/local.toon");
+	const tracked = await f.cli(args);
+	expect(tracked.exitCode).toBe(1);
+	expect(tracked.stderr).toMatch(/tracked/i);
+	f.git("rm", "--cached", ".ttt/local.toon");
+	const r = await f.cli(args);
 	expect(r.exitCode, r.stderr).toBe(0);
 	expect(r.requests).toEqual([]);
 	expect(f.read("project.toon")).toContain("board-1");
