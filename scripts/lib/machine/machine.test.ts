@@ -321,3 +321,25 @@ describe("R2-F001: header-shaped text inside a string", () => {
 		});
 	}
 });
+
+describe("R3-F001: the whole value after an auth-header name", () => {
+	const cases: string[] = [
+		'Authorization: Digest username="r3-a1", realm="r3-a2", nonce=r3-a3, uri="/x", response=r3-a4',
+		"Authorization: Digest username=r3-b1, realm=r3-b2, nonce=r3-b3",
+		"Proxy-Authorization: Bearer r3-c1 r3-c2",
+		"Authorization: Basic r3-d1 trailing-r3-d2",
+		'Authorization: "Digest username=\\"r3-e1\\", nonce=\\"r3-e2\\""',
+		"PRIVATE-TOKEN: r3-f1 r3-f2",
+		"X-API-Key = r3-g1; r3-g2",
+		'{"Authorization":"Digest username=\\"r3-h1\\", nonce=r3-h2"}',
+		'Authorization: ["Digest r3-i1", "r3-i2"]',
+	];
+	for (const text of cases) {
+		test(text, () => {
+			const out = redactText(`before ${text}\nnext line stays`);
+			expect(out).not.toMatch(/r3-[a-z]\d/);
+			expect(out).toContain("before");
+			expect(out).toContain("next line stays");
+		});
+	}
+});

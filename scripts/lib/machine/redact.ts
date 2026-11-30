@@ -91,19 +91,21 @@ const SECRET_FIELD =
 
 /**
  * A credential field written as text inside a string: `Name: value`,
- * `name="value"`, `"Name":"value"` (also JSON-escaped), with the value bare
- * (an optional scheme and one word), quoted, or an array. A value that
- * does not close (an array or quote cut off) is replaced to the line's end.
+ * `name="value"`, `"Name":"value"` (also JSON-escaped). A quoted or
+ * bracketed value is replaced up to the quote or bracket that closes it; a
+ * bare one (`Digest username=..., nonce=...`) to the end of the line, never
+ * only its first word. A value that does not close goes to the line's end.
  */
 const HEADER_TEXT = new RegExp(
-	`((?<![A-Za-z0-9_-])\\\\?["']?(?:${SECRET_FIELD})\\\\?["']?\\s*[:=]\\s*)` +
+	`((?<![A-Za-z0-9_-])\\\\?["']?(?:${SECRET_FIELD})\\\\?["']?[ \\t]*[:=][ \\t]*)` +
 		"(" +
 		[
 			"\\[[^\\]\\n]*\\]?",
 			'\\\\"(?:(?!\\\\")[^\\n])*(?:\\\\")?',
 			'"(?:[^"\\\\\\n]|\\\\.)*"?',
 			"'[^'\\n]*'?",
-			"(?:(?:bearer|basic|token|digest)\\s+)?[^\\s\"',;}\\]&#]+",
+			// Bare: the whole rest of the line, never only its first word
+			"[^\\n]+",
 		].join("|") +
 		")",
 	"gi",

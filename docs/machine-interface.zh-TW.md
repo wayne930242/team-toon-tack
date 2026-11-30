@@ -104,7 +104,7 @@ stderr 上的錯誤只顯示訊息與代碼；其他物件只顯示種類。
 - `.ttt/.env` 中的每個值，以及傳輸層或 Linear OAuth 流程讀到的每個 token（4 個字元以上）；
 - 以上各值的 URL 編碼、表單編碼與 JSON 跳脫形式；
 - 任何層級下 `Authorization`、`Cookie`、`PRIVATE-TOKEN`、`token`、`apiKey`、`accessToken`、`clientSecret`、`password` 等鍵的值；
-- 寫在字串裡的憑證欄位（`Authorization`、`Proxy-Authorization`、`PRIVATE-TOKEN`、`X-API-Key`、`token`、`password` 等），形式為 `Name: value`、`name="value"`、`"Name":"value"`（含 JSON 跳脫）或 `Name: ["value", ...]`；值沒有收尾時，換掉到行尾；
+- 寫在字串裡的憑證欄位（`Authorization`、`Proxy-Authorization`、`PRIVATE-TOKEN`、`X-API-Key`、`token`、`password` 等），形式為 `Name: value`、`name="value"`、`"Name":"value"`（含 JSON 跳脫）或 `Name: ["value", ...]`：有引號或括號的值換到收尾處，沒有引號的值（`Digest username=..., nonce=...`）或沒有收尾的值換到行尾；
 - `Bearer` 後面的值、`token` 後面 12 個字元以上的值、`access_token`、`private_token`、`token`、`key`、`api_key`、`client_secret`、`secret`、`password` 查詢參數、URL 中的密碼，以及 GitHub、GitLab、Linear 的 token 格式。
 
 以上都換成 `[redacted]`。

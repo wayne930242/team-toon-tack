@@ -728,3 +728,45 @@ describe("R2-F001: header-shaped text inside a string is scrubbed", () => {
 		}
 	}, 60_000);
 });
+
+describe("R3-F001: a multi-field auth value is masked whole", () => {
+	test("create and cancel --json: Digest, Bearer, Basic, quoted and bare", async () => {
+		const ws = await makeLocalWorkspace();
+		const titles = [
+			'leak Authorization: Digest username="r3x-1", realm="r3x-2", nonce=r3x-3, response=r3x-4',
+			"leak Authorization: Digest username=r3x-1, nonce=r3x-3",
+			"leak Proxy-Authorization: Bearer r3x-1 r3x-2",
+			"leak Authorization: Basic r3x-1 r3x-2",
+			'leak Authorization: "Digest username=r3x-1, nonce=r3x-2"',
+		];
+		for (const title of titles) {
+			const created = await ttt(ws, [
+				"create",
+				"-t",
+				title,
+				"--no-interactive",
+				"--json",
+			]);
+			expect(created.exitCode, created.stderr).toBe(0);
+			const id = (envelope(created).data?.ticket as { id: string }).id;
+			const asked = await ttt(ws, ["cancel", id, "--json"]);
+			expect(asked.exitCode).toBe(EXIT_CODES.needs_confirmation);
+			const prompt = envelope(asked).error?.details?.prompt as {
+				message: string;
+			};
+			expect(prompt.message).toContain("leak");
+			for (const stream of [
+				created.stdout,
+				created.stderr,
+				asked.stdout,
+				asked.stderr,
+				prompt.message,
+			]) {
+				expect({ title, leaked: /r3x-\d/.test(stream) }).toEqual({
+					title,
+					leaked: false,
+				});
+			}
+		}
+	}, 60_000);
+});
