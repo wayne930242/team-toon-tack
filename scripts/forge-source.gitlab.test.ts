@@ -214,7 +214,7 @@ test("GitLab: cancel without labels.canceled is refused naming the key, before a
 	const run = await runCli(ws, "cancel.ts", ["SKALD-1", "--yes"]);
 	expect(run.exitCode).toBe(1);
 	expect(run.stderr).toContain("source.gitlab.labels.canceled");
-	expect(run.stderr).toContain("ttt never creates labels");
+	expect(run.stderr).toContain("ttt label bind canceled");
 	expect(run.requests).toEqual([]);
 	expect(readForge(ws).issues["1"].state ?? "open").toBe("open");
 });

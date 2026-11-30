@@ -154,7 +154,7 @@ ttt init --source github --repo owner/name --in-progress-label "status: in progr
 ```
 
 `--key` sets the ticket key; the default is the repo name upper-cased without punctuation, so tickets are `SKALD-42`.
-`--in-progress-label` and `--in-review-label` name labels the repo already has; init never creates a label and refuses one the repo lacks.
+`--in-progress-label` and `--in-review-label` bind existing labels by name; add `--create-labels` to create any that are missing.
 Users are matched by GitHub login, not email; `--user` defaults to gh's logged-in login.
 
 Every command takes a ticket as `42`, `'#42'` (quoted, since `#` starts a shell comment), `SKALD-42` in any case, `wayne930242/skald#42`, or the issue URL.
@@ -204,6 +204,39 @@ The claim is the GitHub claim, with one change: GitLab's write sets the whole as
 On GitLab Free an issue keeps one assignee. Init reads the plan of the project's namespace and writes `source.gitlab.multi_assignee`; when GitLab does not show the plan, it writes `false`.
 With one assignee, a claim of an issue assigned to someone else is refused before any write, and refused again when someone was assigned between the claim's label write and its assignee write, so a claim never replaces another person.
 When `multi_assignee` is `true` but GitLab keeps only one assignee, the claim is refused, takes its label back, and names the key to set to `false`.
+
+### GitHub and GitLab labels
+
+Interactive init lets you bind an existing label, create one, or leave the status unmapped.
+For non-interactive setup, pass `--create-labels` to use `status: in progress` and `status: in review`, or specify your own names:
+
+```bash
+ttt init --source github --repo owner/name --create-labels --json
+ttt init --source gitlab --project group/name --create-labels --in-progress-label "Doing" --in-review-label "QA" --label-color "#61758a" --label-description "Team workflow" --json
+```
+
+`--label-color` and `--label-description` apply only to new labels; existing labels keep their spelling, color, and description.
+Defaults for new labels are gray (`#ededed`) and a description of the status.
+Use `--force` to rerun init over an existing workspace; labels already present are not created again.
+GitLab's `--canceled-label` always names an existing label.
+
+`--json` disables prompts and writes one success object to stdout: `source`, `host`, `repo` (GitHub) or `project` (GitLab), `user`, and `labels`.
+Under `labels`, `in_progress`, `in_review`, and (GitLab only) `canceled` are `null` when unmapped, `{"name":"QA","action":"bound"}` for an existing label, or `{"name":"QA","action":"created","color":"#ededed","description":"Issues in review."}` for a new one.
+Errors go to stderr with a nonzero exit code.
+
+To change labels without rerunning init:
+
+```bash
+ttt label list --json
+ttt label create "QA" --color "#61758a" --description "Ready for review"
+ttt label bind in-review "QA"
+ttt label edit "QA" --name "Review" --color 445566 --description "Awaiting review"
+```
+
+`list --json` returns an array of `{name,color,description}` objects; colors include `#`, and a missing description is an empty string.
+`create` and `edit` use the workspace's CLI or token login and need permission to write labels at the forge.
+`bind` verifies the label exists, then changes the mapping in this workspace only; it accepts `in-progress`, `in-review` (underscores also work), and on GitLab, `canceled`.
+Renaming a label updates any matching status mapping in this workspace; rebind it in other workspaces that use the old name.
 
 ### Headless setup and forge auth
 

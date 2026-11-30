@@ -1,7 +1,7 @@
 /**
  * What the forge init flows (GitHub, GitLab) share: config users keyed by
  * login, the repo's labels, status transitions from the mapped labels, and
- * writing config.toon and local.toon. Init never creates a label.
+ * writing config.toon and local.toon.
  */
 import fs from "node:fs/promises";
 import { encode } from "@toon-format/toon";
@@ -58,13 +58,24 @@ export function forgeUsers(
 	return { users: config, userKey };
 }
 
+/** Distinct names can normalize to the same key (including non-ASCII labels). */
+export function availableLabelKey(
+	labels: NonNullable<Config["labels"]>,
+	name: string,
+) {
+	const base = keyOf(name);
+	let key = base;
+	for (let i = 2; Object.hasOwn(labels, key); i++) key = `${base}_${i}`;
+	return key;
+}
+
 /** config.toon's labels: the repo's own, by key. */
 export function forgeLabelsConfig(
 	labels: SourceLabel[],
 ): NonNullable<Config["labels"]> {
-	const config: NonNullable<Config["labels"]> = {};
+	const config: NonNullable<Config["labels"]> = Object.create(null);
 	for (const label of labels) {
-		config[keyOf(label.name)] = {
+		config[availableLabelKey(config, label.name)] = {
 			id: label.id,
 			name: label.name,
 			color: label.color,
@@ -92,14 +103,15 @@ export async function writeForgeWorkspace(
 	config: Config,
 	localConfig: LocalConfig,
 	interactive: boolean,
+	log = console.log,
 ): Promise<void> {
-	console.log("\n📝 Writing configuration files...");
+	log("\n📝 Writing configuration files...");
 	await fs.mkdir(paths.baseDir, { recursive: true });
 	await writeConfigFile(paths.configPath, encode(config));
-	console.log(`  ✓ ${paths.configPath}`);
+	log(`  ✓ ${paths.configPath}`);
 	await writeConfigFile(paths.localPath, encode(localConfig));
-	console.log(`  ✓ ${paths.localPath}`);
-	await updateGitignore(".ttt", interactive);
+	log(`  ✓ ${paths.localPath}`);
+	await updateGitignore(".ttt", interactive, log);
 }
 
 /**

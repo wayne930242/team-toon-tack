@@ -31,11 +31,14 @@ import {
 	type ForgeIssueSeed,
 	type ForgeState,
 	failures,
+	type LabelBody,
 	nextId,
 	notFound,
 	page,
+	repoLabel,
 	same,
 	userOf,
+	writeRepoLabel,
 } from "./forge-mock-common.js";
 
 import { answerGitLab } from "./gitlab-mock.js";
@@ -67,7 +70,7 @@ function issueNode(state: ForgeState, number: string, seed: ForgeIssueSeed) {
 	};
 }
 
-interface WriteBody {
+interface WriteBody extends LabelBody {
 	title?: string;
 	body?: string;
 	state?: "open" | "closed";
@@ -197,6 +200,8 @@ function answerWrite(
 	if (route === "sub_issues" && process.env.MOCK_FORGE_NO_SUB_ISSUES) {
 		return { status: 404, body: notFound };
 	}
+	const label = writeRepoLabel(state, method, rest, body);
+	if (label) return label;
 	if (rest === "/issues" && method === "POST") {
 		const number = String(
 			Math.max(0, ...Object.keys(state.issues).map(Number)) + 1,
@@ -277,7 +282,7 @@ export function answer(
 			: { status: 404, body: notFound };
 	}
 	if (rest === "/labels") {
-		const labels = (state.labels ?? []).map((name) => labelNode(state, name));
+		const labels = (state.labels ?? []).map((_, i) => repoLabel(state, i));
 		return { status: 200, body: page(labels, query) };
 	}
 	if (rest === "/issues") {

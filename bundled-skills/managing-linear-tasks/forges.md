@@ -18,7 +18,7 @@ ttt init --source github --repo owner/name --in-progress-label "status: in progr
 
 - `--repo owner/name` is required with `-y`; one repo per workspace.
 - `--key` sets the ticket key; the default is the repo name upper-cased without punctuation (`skald` → `SKALD`).
-- `--in-progress-label` and `--in-review-label` name labels the repo already has. Init never creates a label, and refuses a name the repo lacks, listing its labels.
+- Suggest existing or new names for `--in-progress-label` and `--in-review-label` and confirm them with the user. Pass `--create-labels` only when they choose creation; a missing name otherwise stops init. Without explicit names that flag uses `status: in progress` and `status: in review`. Optional `--label-color` and `--label-description` apply to new labels only. `--json` reports each binding as `created`, `bound`, or `null` if unmapped.
 - `--user <login>` sets you; the default is gh's logged-in login. Users are matched by login, not email.
 
 ## Ticket ids
@@ -48,7 +48,7 @@ An issue with several assignees is yours when you are among them.
 
 `sync`, `show`, `create`, `comment`, `assign`, `edit`, `done`, and `cancel` work.
 `claim`, `status --set in-progress`, and `order rework` refuse naming `source.github.labels.in_progress`; `status --set in-review` and `order review` refuse naming `source.github.labels.in_review`.
-They refuse before any request, and list the repo's labels. Ask the user which existing labels stand for In Progress and In Review; never create one with `gh label create` yourself.
+They refuse before any request, and list the repo's labels. Use `ttt label list --json` to see the choices. Once the user confirms, `ttt label bind in-progress|in-review <name>` maps an existing label; `ttt label create <name>` creates one before binding. To change a name, color or description, use `ttt label edit <name> --name <new>`, `--color <hex>`, or `--description <text>`.
 A mapped label the repo lacks is refused the same way, at the command.
 
 ## Claiming

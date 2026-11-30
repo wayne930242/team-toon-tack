@@ -44,6 +44,7 @@ const COMMANDS = [
 	"skills",
 	"skill",
 	"config",
+	"label",
 	"help",
 	"version",
 ] as const;
@@ -56,6 +57,7 @@ const OFFLINE_COMMANDS: ReadonlySet<string> = new Set([
 	"skills",
 	"skill",
 	"capabilities",
+	"label",
 	"--help",
 	"-h",
 	"--version",
@@ -89,6 +91,7 @@ COMMANDS:
   skills     List the agent skills bundled with this version
   skill      Print a bundled skill: ttt skill <name> [page]
   config     Configure settings (status mappings, filters)
+  label      List, create, edit, or bind GitHub and GitLab labels
   capabilities  What this ttt and the workspace's source can do (--toon), offline
   help       Show this help message
   version    Show version
@@ -333,6 +336,10 @@ async function main() {
 			case "skill":
 				process.argv = ["node", "skill.js", ...commandArgs];
 				await importScript("skill.js");
+				break;
+			case "label":
+				process.argv = ["node", "label.js", ...commandArgs];
+				await importScript("label.js");
 				break;
 			case "config":
 				process.argv = ["node", "config.js", ...commandArgs];

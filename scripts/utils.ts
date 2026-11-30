@@ -116,7 +116,7 @@ export interface GitHubSourceConfig {
 	repo: string;
 	/** Display key of the tickets (SKALD-42); default the repo name upper-cased */
 	key?: string;
-	/** Existing labels that stand for statuses; ttt never creates one */
+	/** Repository labels mapped to statuses */
 	labels?: { in_progress?: string; in_review?: string };
 	/** The GitHub App whose installation token the team runs as; its bot's handoff blocks are trusted */
 	app_slug?: string;
@@ -131,7 +131,7 @@ export interface GitLabSourceConfig {
 	/** Display key of the tickets (SKALD-42); default the project name upper-cased */
 	key?: string;
 	/**
-	 * Existing labels that stand for statuses; ttt never creates one. A
+	 * Project labels mapped to statuses. A
 	 * closed GitLab issue has no close reason, so canceled is a label too
 	 */
 	labels?: { in_progress?: string; in_review?: string; canceled?: string };

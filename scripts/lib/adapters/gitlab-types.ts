@@ -7,12 +7,6 @@ export interface GlUser {
 	name?: string;
 }
 
-export interface GlLabel {
-	id: number;
-	name: string;
-	color?: string;
-}
-
 export interface GlIssue {
 	/** The issue's global id; tickets and paths use the IID */
 	id: number;

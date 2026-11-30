@@ -38,6 +38,8 @@ export function takesLease(command: string, args: readonly string[]): boolean {
 			return args.includes("--set") || args.includes("-s");
 		case "config":
 			return args[0] !== undefined && args[0] !== "show";
+		case "label":
+			return args[0] !== "list";
 		case "order":
 			return !(
 				args[0] === undefined ||
@@ -66,6 +68,7 @@ const SUBCOMMANDS: Readonly<Record<string, readonly string[]>> = {
 		"close",
 	],
 	config: ["status", "filters", "teams"],
+	label: ["create", "edit", "bind"],
 };
 
 /**

@@ -24,9 +24,12 @@ import {
 	type ForgeIssueSeed,
 	type ForgeState,
 	failures,
+	type LabelBody,
 	nextId,
 	page,
+	repoLabel,
 	same,
+	writeRepoLabel,
 } from "./forge-mock-common.js";
 
 const HOST = "gitlab.com";
@@ -90,7 +93,7 @@ function assigneesOf(state: ForgeState, ids: unknown): string[] {
 	return state.multiAssignee ? kept : kept.slice(0, 1);
 }
 
-interface WriteBody {
+interface WriteBody extends LabelBody {
 	title?: string;
 	description?: string;
 	labels?: string | string[];
@@ -165,6 +168,8 @@ function answerWrite(
 	const route = routeOf(rest, body);
 	const failed = route && failures("MOCK_FORGE_FAIL_WRITE").get(route);
 	if (failed) return { status: failed, body: { message: "Mock failure" } };
+	const label = writeRepoLabel(state, method, rest, body);
+	if (label) return label;
 	if (rest === "/issues" && method === "POST") {
 		const iid = String(
 			Math.max(0, ...Object.keys(state.issues).map(Number)) + 1,
@@ -219,11 +224,7 @@ function answerRead(
 		return { status: 200, body: page(logins.map(userOf), query) };
 	}
 	if (rest === "/labels") {
-		const labels = (state.labels ?? []).map((name, i) => ({
-			id: 500 + i,
-			name,
-			color: "#ededed",
-		}));
+		const labels = (state.labels ?? []).map((_, i) => repoLabel(state, i));
 		return { status: 200, body: page(labels, query) };
 	}
 	if (rest === "/issues") {

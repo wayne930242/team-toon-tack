@@ -3,6 +3,7 @@
  */
 
 import { isTokenEnvName } from "../adapters/forge/auth.js";
+import { labelColor } from "../adapters/forge/labels.js";
 import { isValidSourceType } from "../adapters/index.js";
 import {
 	DEFAULT_SOURCE_TYPE,
@@ -56,6 +57,8 @@ const FORGE_FLAGS: Record<string, keyof InitOptions> = {
 	"--host": "host",
 	"--key": "key",
 	"--in-progress-label": "inProgressLabel",
+	"--label-color": "labelColor",
+	"--label-description": "labelDescription",
 	"--in-review-label": "inReviewLabel",
 	"--auth": "auth",
 	"--token-env": "tokenEnv",
@@ -91,7 +94,15 @@ function setForgeOption(
 		);
 		process.exit(1);
 	}
-	(options as Record<string, unknown>)[field] = value;
+	if (
+		["--in-progress-label", "--in-review-label", "--canceled-label"].includes(
+			flag,
+		) &&
+		!value.trim()
+	)
+		throw new Error(`${flag} needs a nonempty label name.`);
+	(options as Record<string, unknown>)[field] =
+		flag === "--label-color" ? labelColor(value) : value;
 }
 
 export function parseArgs(args: string[]): InitOptions {
@@ -102,7 +113,9 @@ export function parseArgs(args: string[]): InitOptions {
 
 		// Handle --key=value format
 		if (arg.includes("=")) {
-			const [key, value] = arg.split("=", 2);
+			const split = arg.indexOf("=");
+			const key = arg.slice(0, split),
+				value = arg.slice(split + 1);
 			switch (key) {
 				case "--source":
 				case "-s":
@@ -179,12 +192,21 @@ export function parseArgs(args: string[]): InitOptions {
 			case "--canceled-label":
 			case "--host":
 			case "--key":
+			case "--label-color":
+			case "--label-description":
 			case "--in-progress-label":
 			case "--in-review-label":
 			case "--auth":
 			case "--token-env":
 			case "--app-slug":
 				setForgeOption(options, arg, args[++i]);
+				break;
+			case "--create-labels":
+				options.createLabels = true;
+				break;
+			case "--json":
+				options.json = true;
+				options.interactive = false;
 				break;
 			case "--force":
 			case "-f":
@@ -238,25 +260,24 @@ LOCAL SOURCE (a work board in .ttt/local, no Linear/Trello login):
                         Done, Canceled)
   Re-running init keeps the board's issues, numbering, and statuses.
 
-GITHUB SOURCE (statuses from labels the repo already has; ttt never creates one):
+GITHUB SOURCE (statuses from repository labels):
   --repo <owner/name>   The one repository whose issues this workspace takes
   --host <host>         GitHub host (default: github.com)
   --key <KEY>           Ticket key, tickets are KEY-<number> (default: the
                         repo name upper-cased, e.g. SKALD)
-  --in-progress-label <name>   Existing label standing for In Progress
-  --in-review-label <name>     Existing label standing for In Review
+  --in-progress-label <name>   Label standing for In Progress
+  --in-review-label <name>     Label standing for In Review
   -u, --user <login>    Your GitHub login (default: the authenticated login)
   --app-slug <slug>     The GitHub App whose installation token ttt runs as:
                         handoff blocks its bot (<slug>[bot]) posts are trusted
   Without --repo, the repo of 'git remote get-url origin' on that host.
-  Init never creates labels.
 
 GITLAB SOURCE (plain issues of one project, statuses from its labels):
   --project <path>      The project path, nested groups too (group/sub/name)
   --host <host>         GitLab host (default: gitlab.com)
   --key <KEY>           Ticket key (default: the project name upper-cased)
-  --in-progress-label <name>   Existing label standing for In Progress
-  --in-review-label <name>     Existing label standing for In Review
+  --in-progress-label <name>   Label standing for In Progress
+  --in-review-label <name>     Label standing for In Review
   --canceled-label <name>      Existing label a canceled issue carries (a
                         closed GitLab issue has no close reason; cancel
                         needs this label)
@@ -264,6 +285,13 @@ GITLAB SOURCE (plain issues of one project, statuses from its labels):
   Without --project, the project of 'git remote get-url origin' on that host.
   The token needs the api scope. Whether an issue keeps several assignees is
   read from the plan; edit source.gitlab.multi_assignee if it is wrong.
+
+FORGE LABELS AND OUTPUT (GitHub, GitLab):
+  --create-labels         Create missing in-progress and in-review labels; bind
+                          existing ones. Defaults: status: in progress, status: in review.
+  --label-color <hex>     Color for new labels only (default: #ededed).
+  --label-description <d> Description for new labels only (default: the status).
+  --json                  Non-interactive; print one JSON result to stdout.
 
 FORGE AUTH (GitHub, GitLab; there is no flag that takes a token value):
   --auth cli            The logged-in CLI ('gh auth login --hostname <host>',

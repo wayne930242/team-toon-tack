@@ -7,6 +7,7 @@
  */
 import type { UserConfig } from "../../utils.js";
 import type { ForgeClaimIssue } from "./forge/claim.js";
+import { ForgeLabelApi } from "./forge/labels.js";
 import { forgeIssueFilter } from "./forge/list.js";
 import {
 	type ForgeLabels,
@@ -29,7 +30,6 @@ import {
 	assigneeLogins,
 	type GhComment,
 	type GhIssue,
-	type GhLabel,
 	type GhUser,
 	labelName,
 } from "./github-types.js";
@@ -155,16 +155,7 @@ export class GitHubAdapter implements TaskSourceAdapter {
 	}
 
 	async getLabels(_teamId: string): Promise<SourceLabel[]> {
-		const labels = await fetchAllPages<GhLabel>(
-			this.transport,
-			`${this.base}/labels`,
-			"listing labels",
-		);
-		return labels.map((label) => ({
-			id: String(label.id),
-			name: label.name,
-			color: label.color ? `#${label.color}` : undefined,
-		}));
+		return new ForgeLabelApi(this.repo, this.transport).list();
 	}
 
 	async getCurrentCycle(_teamId: string): Promise<SourceCycle | null> {

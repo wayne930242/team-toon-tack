@@ -9,6 +9,7 @@ import { mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { decode } from "@toon-format/toon";
+import { forgeLabelCases } from "./forge-label.cases.js";
 import type { ForgeIssueSeed, ForgeState } from "./test-support/forge-mock.js";
 import {
 	type ForgeWorkspaceOptions,
@@ -92,6 +93,7 @@ function config(ws: LinearWorkspace): Record<string, unknown> {
 }
 
 export function forgeSourceCases(fx: ForgeFixture): void {
+	forgeLabelCases(fx);
 	const { name, project } = fx;
 	const MAPPED = {
 		in_progress: fx.mapped.in_progress,
@@ -319,10 +321,110 @@ export function forgeSourceCases(fx: ForgeFixture): void {
 		);
 		expect(run.exitCode).toBe(1);
 		expect(run.stderr).toContain(
-			'--in-review-label "nope" is not a label of this repo, and ttt never creates labels.',
+			'--in-review-label "nope" is not a label of this repo',
 		);
+		expect(run.stderr).toContain("--create-labels");
 		expect(run.stderr).toContain(`"${fx.mapped.in_review}"`);
+		expect(
+			(run.requests as ForgeRequest[]).filter((r) => r.method !== "GET"),
+		).toEqual([]);
 	});
+
+	for (const auth of ["cli", "token"]) {
+		test(`${name}: ttt init creates missing labels via ${auth} and only binds on rerun`, async () => {
+			const ws = fx.workspace({}, { bare: true, state: { labels: [] } });
+			const defaults = auth === "cli";
+			const progress = defaults ? MAPPED.in_progress : "狀態：開發";
+			const review = defaults ? MAPPED.in_review : "狀態：審查";
+			const flags = [
+				...fx.initArgs,
+				"--auth",
+				auth,
+				"--json",
+				"--create-labels",
+				...(defaults
+					? []
+					: [
+							"--in-progress-label",
+							progress,
+							"--in-review-label",
+							review,
+							"--token-env",
+							"TEST_FORGE_TOKEN",
+							"--label-color",
+							"a13456",
+							"--label-description",
+							"Team workflow",
+						]),
+			];
+			const env = {
+				TEST_FORGE_TOKEN: "test-only",
+				MOCK_FORGE_TOKEN_API: "1",
+				...(auth === "token" ? fx.loggedOut : {}),
+			};
+			for (const action of ["created", "bound"]) {
+				const run = await runCli(
+					ws,
+					"init.ts",
+					[...flags, "--force"],
+					env,
+					undefined,
+					ws.dir,
+				);
+				expect(run.exitCode, run.stdout + run.stderr).toBe(0);
+				const metadata =
+					action === "created"
+						? {
+								color: defaults
+									? expect.stringMatching(/^#[a-f0-9]{6}$/i)
+									: "#a13456",
+								description: defaults
+									? expect.stringMatching(/\S/)
+									: "Team workflow",
+							}
+						: {};
+				expect(JSON.parse(run.stdout)).toEqual({
+					source: fx.provider,
+					host: fx.host,
+					[fx.provider === "github" ? "repo" : "project"]: project,
+					user: "wayne930242",
+					labels: {
+						in_progress: { name: progress, action, ...metadata },
+						in_review: { name: review, action, ...metadata },
+						...(fx.provider === "gitlab" ? { canceled: null } : {}),
+					},
+				});
+				const writes = (run.requests as ForgeRequest[]).filter(
+					(r) => r.method !== "GET",
+				);
+				expect(writes.map((r) => r.body)).toEqual(
+					action === "created"
+						? [progress, review].map((name) => ({
+								name,
+								color: expect.stringMatching(
+									fx.provider === "github"
+										? /^[a-f0-9]{6}$/i
+										: /^#[a-f0-9]{6}$/i,
+								),
+								description: expect.stringMatching(/\S/),
+							}))
+						: [],
+				);
+				expect(fx.readForge(ws).labels).toEqual([progress, review]);
+				const written = config(ws);
+				expect(written.source).toEqual(
+					fx.initSource({ in_progress: progress, in_review: review }),
+				);
+				expect(
+					Object.values(written.labels as Record<string, unknown>),
+				).toEqual(
+					[progress, review].map((name) =>
+						expect.objectContaining({ name, id: expect.any(String) }),
+					),
+				);
+			}
+		});
+	}
 
 	test(`${name}: ttt init -y without the repo fails naming the flag`, async () => {
 		const ws = fx.workspace(ISSUES, { bare: true });

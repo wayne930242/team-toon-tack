@@ -50,6 +50,7 @@ export interface ForgeState {
 	assignable?: string[];
 	/** Label names of the repo */
 	labels?: string[];
+	labelMetadata?: Record<string, { color: string; description: string }>;
 	/** Issues and pull requests by number */
 	issues: Record<string, ForgeIssueSeed>;
 }
@@ -98,6 +99,63 @@ export function failures(name: string): Map<string, number> {
 export const notFound = { message: "Not Found" };
 export const same = (a: string, b: string) =>
 	a.toLowerCase() === b.toLowerCase();
+
+export function repoLabel(state: ForgeState, i: number) {
+	return {
+		id: 500 + i,
+		name: state.labels?.[i],
+		color: state.provider === "gitlab" ? "#ededed" : "ededed",
+		description: "",
+		...state.labelMetadata?.[i],
+	};
+}
+
+export interface LabelBody {
+	name?: string;
+	new_name?: string;
+	color?: string;
+	description?: string;
+}
+export function writeRepoLabel(
+	state: ForgeState,
+	method: string,
+	rest: string,
+	body: LabelBody,
+): ForgeAnswer | undefined {
+	const gl = state.provider === "gitlab";
+	const create = rest === "/labels" && method === "POST";
+	if (
+		!create &&
+		(!rest.startsWith("/labels/") || method !== (gl ? "PUT" : "PATCH"))
+	)
+		return undefined;
+	state.labels ??= [];
+	const labels = state.labels;
+	const target = decodeURIComponent(rest.slice("/labels/".length));
+	const i = create
+		? labels.length
+		: gl
+			? Number(target) - 500
+			: labels.indexOf(target);
+	if (!create && !labels[i]) return { status: 404, body: notFound };
+	const name = create
+		? body.name
+		: ((gl ? body.new_name : body.name) ?? labels[i]);
+	if (
+		!name ||
+		labels.some((n, j) => j !== i && same(n, name)) ||
+		(create && !body.color)
+	)
+		return { status: 422, body: { message: "Invalid label" } };
+	const previous = repoLabel(state, i);
+	labels[i] = name;
+	state.labelMetadata ??= {};
+	state.labelMetadata[i] = {
+		color: body.color ?? previous.color,
+		description: body.description ?? previous.description,
+	};
+	return { status: create ? 201 : 200, body: repoLabel(state, i) };
+}
 
 /** The second claimer of MOCK_FORGE_CONTEST, once per issue. */
 export function contest(number: string, seed: ForgeIssueSeed): void {

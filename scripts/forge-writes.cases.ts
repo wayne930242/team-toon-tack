@@ -161,7 +161,7 @@ export function forgeWriteCases(fx: ForgeFixture): void {
 			});
 			expect(run.stderr).toContain(configKey);
 			expect(run.stderr).toContain(`"${LABEL}"`);
-			expect(run.stderr).toContain("ttt never creates labels");
+			expect(run.stderr).toContain("ttt label bind");
 			expect({ script, requests: run.requests }).toEqual({
 				script,
 				requests: [],
@@ -182,7 +182,7 @@ export function forgeWriteCases(fx: ForgeFixture): void {
 		]);
 		expect(run.exitCode).toBe(1);
 		expect(run.stderr).toContain(
-			`${fx.configKey}.labels.in_progress "status: wip" is not a label of ${project}, and ttt never creates labels. Its labels: ${fx.labelList}.`,
+			`${fx.configKey}.labels.in_progress "status: wip" is not a label of ${project}, and ticket commands do not create labels. Its labels: ${fx.labelList}.`,
 		);
 		expect(writesOf(run.requests)).toEqual([]);
 		expect(fx.readForge(ws).labels).not.toContain("status: wip");

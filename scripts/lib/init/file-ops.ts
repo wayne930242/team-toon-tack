@@ -25,6 +25,7 @@ export async function writeConfigFile(
 export async function updateGitignore(
 	tttDir: string,
 	interactive: boolean,
+	log = console.log,
 ): Promise<void> {
 	const gitignorePath = ".gitignore";
 	const tttEntry = `${tttDir}/`;
@@ -74,7 +75,7 @@ export async function updateGitignore(
 
 		await fs.writeFile(gitignorePath, newContent, "utf-8");
 		for (const entry of toAdd) {
-			console.log(`  ✓ Added ${entry} to .gitignore`);
+			log(`  ✓ Added ${entry} to .gitignore`);
 		}
 	} catch (_error) {
 		// Silently ignore gitignore errors

@@ -1,10 +1,13 @@
 /**
- * Prompts for a forge source's init: the repo, and the existing labels that
- * stand for statuses. ttt never creates a label: a flag naming one the repo
- * lacks stops init, listing the repo's labels.
+ * Prompts for a forge source's init: the repo and its status labels.
  */
 import { input, select } from "@inquirer/prompts";
-import type { SourceLabel } from "../adapters/types.js";
+import {
+	type ForgeLabel,
+	type ForgeLabelApi,
+	findLabel,
+	NEUTRAL_COLOR,
+} from "../adapters/forge/labels.js";
 import { remoteProject } from "./git-remote.js";
 import type { InitOptions } from "./types.js";
 
@@ -85,37 +88,135 @@ export function forgeKeyArg(key: string): string {
 	return upper;
 }
 
-/**
- * The existing label that stands for `status`: the flag's (which must
- * exist), one picked from the repo's labels, or none.
- */
-export async function selectForgeLabel(
-	labels: SourceLabel[],
-	flag: { name: string; value: string | undefined },
-	status: string,
+type Status = "in_progress" | "in_review" | "canceled";
+const titles = {
+	in_progress: "In Progress",
+	in_review: "In Review",
+	canceled: "Canceled",
+};
+const custom = Symbol("custom label");
+
+async function selectForgeLabel(
+	labels: ForgeLabel[],
+	status: Status,
+	value: string | undefined,
 	options: InitOptions,
-): Promise<string | undefined> {
-	if (flag.value !== undefined) {
-		const found = labels.find(
-			(l) => l.name.toLowerCase() === flag.value?.toLowerCase(),
+): Promise<string | null> {
+	const title = titles[status];
+	const suggested =
+		status === "canceled" ? undefined : `status: ${title.toLowerCase()}`;
+	if (value !== undefined) {
+		const found = findLabel(labels, value);
+		if (found) return found.name;
+		if (suggested && options.createLabels) return value;
+		const names = labels.map((l) => JSON.stringify(l.name)).join(", ");
+		throw new Error(
+			`Error: --${status.replace("_", "-")}-label ${JSON.stringify(value)} is not a label of this repo. ${suggested ? "Use --create-labels to create it. " : ""}Its labels: ${names || "(none)"}.`,
 		);
-		if (!found) {
-			const names = labels.map((l) => `"${l.name}"`).join(", ");
-			console.error(
-				`Error: ${flag.name} "${flag.value}" is not a label of this repo, and ttt never creates labels. Its labels: ${names || "(none)"}.`,
-			);
-			process.exit(1);
-		}
-		return found.name;
 	}
-	if (!options.interactive || labels.length === 0) return undefined;
-	const picked = await select({
-		message: `Existing label for "${status}" (claims need one; ttt creates none):`,
+	const preferred =
+		suggested && (findLabel(labels, suggested)?.name ?? suggested);
+	if (!options.interactive)
+		return options.createLabels && preferred ? preferred : null;
+	if (!suggested && !labels.length) return null;
+	const picked = await select<string | typeof custom>({
+		message: `Label for "${title}":`,
 		choices: [
 			{ name: "(none)", value: "" },
 			...labels.map((l) => ({ name: l.name, value: l.name })),
+			...(suggested && !findLabel(labels, suggested)
+				? [{ name: `Create «${suggested}»`, value: suggested }]
+				: []),
+			...(suggested
+				? [
+						{
+							name: "Create a label with another name…",
+							value: custom as typeof custom,
+						},
+					]
+				: []),
 		],
-		default: "",
+		default: options.createLabels && preferred ? preferred : "",
 	});
-	return picked || undefined;
+	return picked === custom
+		? (
+				await input({
+					message: "New label name:",
+					validate: (s) => Boolean(s.trim()) || "Enter a name",
+				})
+			).trim()
+		: picked || null;
+}
+
+type LabelResult =
+	| { name: string; action: "bound" }
+	| { name: string; action: "created"; color: string; description: string }
+	| null;
+
+/** Resolve all choices before writing anything; keep the inventory current for a second binding to the same label. */
+export async function initLabelBindings(
+	api: ForgeLabelApi,
+	labels: ForgeLabel[],
+	options: InitOptions,
+	gitlab: boolean,
+) {
+	const choices: [Status, string | null][] = [
+		[
+			"in_progress",
+			await selectForgeLabel(
+				labels,
+				"in_progress",
+				options.inProgressLabel,
+				options,
+			),
+		],
+		[
+			"in_review",
+			await selectForgeLabel(
+				labels,
+				"in_review",
+				options.inReviewLabel,
+				options,
+			),
+		],
+	];
+	if (gitlab)
+		choices.push([
+			"canceled",
+			await selectForgeLabel(
+				labels,
+				"canceled",
+				options.canceledLabel,
+				options,
+			),
+		]);
+	const result: {
+		in_progress: LabelResult;
+		in_review: LabelResult;
+		canceled?: LabelResult;
+	} = { in_progress: null, in_review: null };
+	for (const [status, value] of choices) {
+		if (!value) {
+			result[status] = null;
+			continue;
+		}
+		const found = findLabel(labels, value);
+		if (found) {
+			result[status] = { name: found.name, action: "bound" };
+			continue;
+		}
+		const label = await api.create(
+			value,
+			options.labelColor ?? NEUTRAL_COLOR,
+			options.labelDescription ?? `Issues ${titles[status].toLowerCase()}.`,
+		);
+		labels.push(label);
+		result[status] = {
+			name: label.name,
+			action: "created",
+			color: label.color,
+			description: label.description,
+		};
+	}
+	return result;
 }

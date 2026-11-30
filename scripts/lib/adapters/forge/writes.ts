@@ -70,7 +70,7 @@ export async function existingLabels(
 		if (!found) {
 			const list = repoLabels.map((l) => `"${l.name}"`).join(", ") || "none";
 			throw new Error(
-				`${what} "${name}" is not a label of ${ctx.repo.project}, and ttt never creates labels. Its labels: ${list}.`,
+				`${what} "${name}" is not a label of ${ctx.repo.project}, and ticket commands do not create labels. Its labels: ${list}.`,
 			);
 		}
 		return found.name;

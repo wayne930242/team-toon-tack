@@ -1,8 +1,9 @@
 /**
- * GitHub initialization: one repository, read through the logged-in GitHub
- * CLI. ttt never reads the token, and never creates a label.
+ * GitHub initialization: one repository, through its chosen auth path.
  */
+
 import type { Config, GitHubSourceConfig, LocalConfig } from "../../utils.js";
+import { ForgeLabelApi } from "../adapters/forge/labels.js";
 import {
 	defaultForgeKey,
 	type ForgeRepo,
@@ -20,7 +21,7 @@ import {
 import {
 	forgeKeyArg,
 	forgeRepoArg,
-	selectForgeLabel,
+	initLabelBindings,
 } from "./forge-prompts.js";
 import type { InitOptions, InitPaths } from "./types.js";
 
@@ -40,7 +41,9 @@ export async function initGitHub(
 	);
 	const adapter = new GitHubAdapter(repo, {}, transport);
 
-	console.log(`\n📡 Reading ${project} on ${host} through ${via}...`);
+	const labelApi = new ForgeLabelApi(repo, transport);
+	const log = options.json ? console.error : console.log;
+	log(`\n📡 Reading ${project} on ${host} through ${via}...`);
 	// gh missing, not logged in, or a repo this login cannot read stops init.
 	// With --user there is no logged-in user to read: an installation token
 	// has none (GET /user answers 403), so the repo read is the check
@@ -49,24 +52,15 @@ export async function initGitHub(
 	await adapter.validateConnection();
 	const [users, labels] = await Promise.all([
 		adapter.getUsers(project),
-		adapter.getLabels(project),
+		labelApi.list(),
 	]);
-	console.log(me ? `  Logged in as: ${me.login}` : `  User (--user): ${named}`);
-	console.log(`  Assignable users: ${users.length}`);
-	console.log(`  Labels: ${labels.length}`);
+	log(me ? `  Logged in as: ${me.login}` : `  User (--user): ${named}`);
+	log(`  Assignable users: ${users.length}`);
+	log(`  Labels: ${labels.length}`);
 
-	const inProgress = await selectForgeLabel(
-		labels,
-		{ name: "--in-progress-label", value: options.inProgressLabel },
-		"In Progress",
-		options,
-	);
-	const inReview = await selectForgeLabel(
-		labels,
-		{ name: "--in-review-label", value: options.inReviewLabel },
-		"In Review",
-		options,
-	);
+	const bindings = await initLabelBindings(labelApi, labels, options, false);
+	const inProgress = bindings.in_progress?.name;
+	const inReview = bindings.in_review?.name;
 
 	const login = named || (me?.login ?? "");
 	const { users: usersConfig, userKey } = forgeUsers(users, me, login);
@@ -108,7 +102,20 @@ export async function initGitHub(
 		config,
 		localConfig,
 		options.interactive ?? true,
+		log,
 	);
+	if (options.json) {
+		console.log(
+			JSON.stringify({
+				source: "github",
+				host,
+				repo: project,
+				user: login,
+				labels: bindings,
+			}),
+		);
+		return;
+	}
 
 	console.log("\n✅ Initialization complete!\n");
 	console.log("Configuration summary:");

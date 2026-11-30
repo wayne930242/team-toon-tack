@@ -10,6 +10,7 @@
  */
 import type { UserConfig } from "../../utils.js";
 import type { ForgeClaimIssue } from "./forge/claim.js";
+import { ForgeLabelApi } from "./forge/labels.js";
 import { forgeIssueFilter } from "./forge/list.js";
 import {
 	type ForgeLabels,
@@ -26,7 +27,6 @@ import { type ForgeTransport, fetchAllPages } from "./forge/transport.js";
 import {
 	assigneeLogins,
 	type GlIssue,
-	type GlLabel,
 	type GlNote,
 	type GlProject,
 	type GlUser,
@@ -152,16 +152,7 @@ export class GitLabAdapter implements TaskSourceAdapter {
 	}
 
 	async getLabels(_teamId: string): Promise<SourceLabel[]> {
-		const labels = await fetchAllPages<GlLabel>(
-			this.transport,
-			`${this.base}/labels`,
-			"listing labels",
-		);
-		return labels.map((label) => ({
-			id: String(label.id),
-			name: label.name,
-			color: label.color,
-		}));
+		return new ForgeLabelApi(this.repo, this.transport).list();
 	}
 
 	async getCurrentCycle(_teamId: string): Promise<SourceCycle | null> {

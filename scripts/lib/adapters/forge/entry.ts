@@ -2,7 +2,7 @@
  * What the forge sources' registry entries share: capabilities that follow
  * the mapped labels (a claim needs an In Progress label, a review an In
  * Review label), and the refusal that names the config key and init flag
- * turning a missing one on. ttt never creates labels.
+ * turning a missing one on.
  */
 import type { Config } from "../../../utils.js";
 import type { CapabilityNeed, SourceCapabilities } from "../registry.js";
@@ -56,7 +56,7 @@ export function forgeMissingCapability(
 			.join(", ");
 		const among = labels ? ` (the repo's labels: ${labels})` : "";
 		const unmapped = (status: string, key: string, transition: string) =>
-			`no label stands for ${status} on ${forge}. Set source.${provider}.labels.${key}${transition} in config.toon to an existing label${among}, or rerun 'ttt init --source ${provider} --${key.replace("_", "-")}-label <name>'. ttt never creates labels`;
+			`no label stands for ${status} on ${forge}. Set source.${provider}.labels.${key}${transition} in config.toon to an existing label${among}, or run 'ttt label bind ${key.replace("_", "-")} <name>'`;
 		switch (capability) {
 			case "claims":
 				return unmapped(

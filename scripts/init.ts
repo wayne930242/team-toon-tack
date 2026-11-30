@@ -38,16 +38,17 @@ async function init() {
 		envPath: paths.envPath,
 	};
 
-	console.log("🚀 Team Toon Tack Initialization\n");
+	const log = options.json ? console.error : console.log;
+	log("🚀 Team Toon Tack Initialization\n");
 
 	// Check existing files
 	const configExists = await fileExists(paths.configPath);
 	const localExists = await fileExists(paths.localPath);
 
 	if ((configExists || localExists) && !options.force) {
-		console.log("Existing configuration found:");
-		if (configExists) console.log(`  ✓ ${paths.configPath}`);
-		if (localExists) console.log(`  ✓ ${paths.localPath}`);
+		log("Existing configuration found:");
+		if (configExists) log(`  ✓ ${paths.configPath}`);
+		if (localExists) log(`  ✓ ${paths.localPath}`);
 
 		if (options.interactive) {
 			const proceed = await confirm({
@@ -59,13 +60,25 @@ async function init() {
 				process.exit(0);
 			}
 		} else {
-			console.log("Use --force to overwrite existing files.");
+			log("Use --force to overwrite existing files.");
 			process.exit(1);
 		}
 	}
 
 	// Select task source
 	const source = await selectTaskSource(options);
+
+	if (
+		(options.json ||
+			options.createLabels ||
+			options.labelColor !== undefined ||
+			options.labelDescription !== undefined) &&
+		source !== "github" &&
+		source !== "gitlab"
+	)
+		throw new Error(
+			"--json and label creation options require --source github or --source gitlab.",
+		);
 
 	// Each source has its own init flow (the registry's wiring)
 	const flow = await SOURCES[source].loadInit();

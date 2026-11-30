@@ -28,9 +28,13 @@ export interface InitOptions {
 	host?: string;
 	/** Forges: the ticket key (default the repo name upper-cased) */
 	key?: string;
-	/** Forges: the existing label that stands for In Progress */
+	createLabels?: boolean;
+	json?: boolean;
+	labelColor?: string;
+	labelDescription?: string;
+	/** Forges: the label that stands for In Progress */
 	inProgressLabel?: string;
-	/** Forges: the existing label that stands for In Review */
+	/** Forges: the label that stands for In Review */
 	inReviewLabel?: string;
 	/** GitLab: the existing label a canceled (closed) issue carries */
 	canceledLabel?: string;

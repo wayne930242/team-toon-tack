@@ -1,11 +1,12 @@
 /**
- * GitLab initialization: one project's plain issues, read through the
- * logged-in GitLab CLI. ttt never reads the token, and never creates a
- * label. Whether an issue keeps several assignees comes from the plan of
+ * GitLab initialization: one project's plain issues, through its chosen
+ * auth path. Whether an issue keeps several assignees comes from the plan of
  * the project's namespace; unknown is one, so a claim never replaces an
  * assignee.
  */
+
 import type { Config, GitLabSourceConfig, LocalConfig } from "../../utils.js";
+import { ForgeLabelApi } from "../adapters/forge/labels.js";
 import {
 	defaultForgeKey,
 	type ForgeRepo,
@@ -23,7 +24,7 @@ import {
 import {
 	forgeKeyArg,
 	forgeProjectArg,
-	selectForgeLabel,
+	initLabelBindings,
 } from "./forge-prompts.js";
 import type { InitOptions, InitPaths } from "./types.js";
 
@@ -43,39 +44,28 @@ export async function initGitLab(
 	);
 	const adapter = new GitLabAdapter(repo, {}, transport);
 
-	console.log(`\n📡 Reading ${project} on ${host} through ${via}...`);
+	const labelApi = new ForgeLabelApi(repo, transport);
+	const log = options.json ? console.error : console.log;
+	log(`\n📡 Reading ${project} on ${host} through ${via}...`);
 	// glab missing, not logged in, or a project this login cannot read stops init
 	const me = await adapter.currentLogin();
 	const info = await adapter.readProject();
 	const [users, labels, multiAssignee] = await Promise.all([
 		adapter.getUsers(project),
-		adapter.getLabels(project),
+		labelApi.list(),
 		adapter.multiAssigneePlan(info),
 	]);
-	console.log(`  Logged in as: ${me.username}`);
-	console.log(`  Project users: ${users.length}`);
-	console.log(`  Labels: ${labels.length}`);
-	console.log(
+	log(`  Logged in as: ${me.username}`);
+	log(`  Project users: ${users.length}`);
+	log(`  Labels: ${labels.length}`);
+	log(
 		`  Assignees per issue: ${multiAssignee ? "several" : "one (claims refuse a ticket assigned to someone else)"}`,
 	);
 
-	const pick = (flag: string, value: string | undefined, status: string) =>
-		selectForgeLabel(labels, { name: flag, value }, status, options);
-	const inProgress = await pick(
-		"--in-progress-label",
-		options.inProgressLabel,
-		"In Progress",
-	);
-	const inReview = await pick(
-		"--in-review-label",
-		options.inReviewLabel,
-		"In Review",
-	);
-	const canceled = await pick(
-		"--canceled-label",
-		options.canceledLabel,
-		"Canceled",
-	);
+	const bindings = await initLabelBindings(labelApi, labels, options, true);
+	const inProgress = bindings.in_progress?.name;
+	const inReview = bindings.in_review?.name;
+	const canceled = bindings.canceled?.name;
 
 	const login = options.user?.trim() || me.username;
 	const { users: usersConfig, userKey } = forgeUsers(
@@ -118,7 +108,20 @@ export async function initGitLab(
 		config,
 		localConfig,
 		options.interactive ?? true,
+		log,
 	);
+	if (options.json) {
+		console.log(
+			JSON.stringify({
+				source: "gitlab",
+				host,
+				project,
+				user: login,
+				labels: bindings,
+			}),
+		);
+		return;
+	}
 
 	console.log("\n✅ Initialization complete!\n");
 	console.log("Configuration summary:");

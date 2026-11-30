@@ -154,7 +154,7 @@ ttt init --source github --repo owner/name --in-progress-label "status: in progr
 ```
 
 `--key` 指定票號代碼；預設為儲存庫名稱轉大寫並去掉標點，票號因此是 `SKALD-42`。
-`--in-progress-label` 與 `--in-review-label` 指定儲存庫既有的標籤；初始化從不建立標籤，指定了儲存庫沒有的標籤就拒絕執行。
+`--in-progress-label` 與 `--in-review-label` 按名稱綁定既有標籤；若要一併建立缺少的標籤，加上 `--create-labels`。
 使用者以 GitHub 帳號比對，不用電子郵件；`--user` 預設為 gh 目前登入的帳號。
 
 每個指令都接受 `42`、`'#42'`（要加引號，`#` 在 shell 會開始註解）、大小寫皆可的 `SKALD-42`、`wayne930242/skald#42` 或 issue 網址。
@@ -204,6 +204,39 @@ ttt init --source gitlab --project group/skald --in-progress-label "status: in p
 GitLab Free 的 issue 只能有一位負責人。init 讀取專案所屬命名空間的方案，寫入 `source.gitlab.multi_assignee`；GitLab 不顯示方案時寫入 `false`。
 只能有一位負責人時，已指派給別人的 issue 在任何寫入之前就拒絕領票；若在加標籤和寫入負責人之間有人被指派，也會再次拒絕，所以領票絕不會換掉別人。
 若 `multi_assignee` 是 `true`，GitLab 卻只留下一位負責人，領票會被拒絕、收回標籤，並指出要把這個設定改成 `false`。
+
+### GitHub 與 GitLab 標籤
+
+互動式初始化時，每個狀態都能選擇既有標籤、建立新標籤，或暫不綁定。
+若不使用互動選單，`--create-labels` 預設採用 `status: in progress` 和 `status: in review`，也可以指定名稱：
+
+```bash
+ttt init --source github --repo owner/name --create-labels --json
+ttt init --source gitlab --project group/name --create-labels --in-progress-label "Doing" --in-review-label "QA" --label-color "#61758a" --label-description "Team workflow" --json
+```
+
+`--label-color` 和 `--label-description` 只套用在新標籤；既有標籤保留原本的名稱、顏色與說明。
+新標籤預設為灰色（`#ededed`），說明取自狀態名稱。
+在既有工作區重跑初始化時加上 `--force`；已經存在的標籤不會重建。
+GitLab 的 `--canceled-label` 必須指定既有標籤。
+
+`--json` 關閉互動選單，成功時在標準輸出寫一個物件，欄位為 `source`、`host`、`repo`（GitHub）或 `project`（GitLab）、`user`、`labels`。
+`labels` 下的 `in_progress`、`in_review` 和 GitLab 專有的 `canceled`，未綁定時為 `null`，沿用既有標籤時為 `{"name":"QA","action":"bound"}`，新建時為 `{"name":"QA","action":"created","color":"#ededed","description":"Issues in review."}`。
+失敗時，程式把原因寫到標準錯誤，並以非零狀態碼結束。
+
+不必重新初始化就能調整標籤：
+
+```bash
+ttt label list --json
+ttt label create "QA" --color "#61758a" --description "Ready for review"
+ttt label bind in-review "QA"
+ttt label edit "QA" --name "Review" --color 445566 --description "Awaiting review"
+```
+
+`list --json` 回傳 `{name,color,description}` 物件陣列；色碼含 `#`，沒有說明時回傳空字串。
+`create` 和 `edit` 沿用工作區的 CLI 登入或權杖，帳號必須有寫入遠端標籤的權限。
+`bind` 確認標籤存在後，只改這個工作區的狀態對應；可指定 `in-progress`、`in-review`（也接受底線），GitLab 另可指定 `canceled`。
+重新命名會一併更新這個工作區的狀態對應；其他工作區若仍用舊名稱，請各自重新綁定。
 
 ### 無人值守的設定與 forge 驗證
 
