@@ -290,6 +290,20 @@ test("personal project key: registered linked checkout reuses the main key; unre
 	}
 });
 
+test("rejects a platform config root inside the checkout without an explicit ttt override", async () => {
+	const f = fixture();
+	const inside = path.join(f.root, "user-settings");
+	const vars = {
+		TTT_CONFIG_HOME: "",
+		XDG_CONFIG_HOME: inside,
+		APPDATA: inside,
+	};
+	const r = await f.cli(gh, vars);
+	expect(r.exitCode).toBe(1);
+	expect(r.stderr).toContain("outside the checkout");
+	expect(existsSync(inside)).toBe(false);
+});
+
 test("refuses a personal home inside the checkout and repairs personal permissions on rewrite", async () => {
 	const f = fixture();
 	const inside = path.join(f.root, "personal-home");

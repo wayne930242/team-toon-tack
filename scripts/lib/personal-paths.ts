@@ -93,31 +93,33 @@ function checkout(start: string) {
 	}
 }
 export function personalDir(base: string, home = configHome()) {
+	const key = projectKey(base);
 	const dir = path.join(
 		home,
 		"projects",
-		createHash("sha256").update(projectKey(base)).digest("hex"),
+		createHash("sha256").update(key).digest("hex"),
 	);
-	if (process.env.TTT_CONFIG_HOME) {
-		const root = path.basename(base) === ".ttt" ? path.dirname(base) : base;
-		const candidates = [
-			canonical(root),
-			checkout(root),
-			checkout(process.cwd()),
-			checkout(projectKey(base)),
-		];
-		for (const boundary of candidates) {
-			if (!boundary) continue;
-			for (const dest of [canonical(home), canonical(dir)]) {
-				const rel = path.relative(boundary, dest);
-				if (
-					!rel ||
-					(!path.isAbsolute(rel) &&
-						rel !== ".." &&
-						!rel.startsWith(".." + path.sep))
-				)
-					throw new Error("TTT_CONFIG_HOME must be outside the checkout.");
-			}
+	const destinations = [canonical(home), canonical(dir)];
+	const root = path.basename(base) === ".ttt" ? path.dirname(base) : base;
+	const candidates = [
+		canonical(root),
+		checkout(root),
+		checkout(process.cwd()),
+		checkout(key),
+	];
+	for (const boundary of new Set(candidates)) {
+		if (!boundary) continue;
+		for (const dest of destinations) {
+			const rel = path.relative(boundary, dest);
+			if (
+				!rel ||
+				(!path.isAbsolute(rel) &&
+					rel !== ".." &&
+					!rel.startsWith(`..${path.sep}`))
+			)
+				throw new Error(
+					"The personal config directory must be outside the checkout (check TTT_CONFIG_HOME, XDG_CONFIG_HOME or APPDATA).",
+				);
 		}
 	}
 	return dir;
