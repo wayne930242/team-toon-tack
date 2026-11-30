@@ -7,6 +7,7 @@ import {
 	readdirSync,
 	readFileSync,
 	statSync,
+	unlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -348,6 +349,57 @@ test("personal root: Linux/macOS use XDG; Windows uses roaming AppData; override
 	expect(
 		configHome("win32", { TTT_CONFIG_HOME: "D:\\private" }, "C:\\Users\\A"),
 	).toBe("D:\\private");
+});
+
+test("legacy local board re-init preserves its members when only the current user is supplied", async () => {
+	const f = fixture();
+	const setup = await f.cli([
+		"init",
+		"--source",
+		"local",
+		"--team",
+		"MP",
+		"--user",
+		"Alice",
+		"--members",
+		"Bob,Charlie",
+		"-y",
+	]);
+	expect(setup.exitCode).toBe(0);
+	for (const n of ["config.toon", "local.toon"]) {
+		const src = f.personal(n);
+		writeFileSync(f.file(n), readFileSync(src));
+		unlinkSync(src);
+	}
+	const r = await f.cli([
+		"init",
+		"--source",
+		"local",
+		"--team",
+		"MP",
+		"--user",
+		"Alice",
+		"--force",
+		"-y",
+	]);
+	expect(r.exitCode, r.stderr).toBe(0);
+	for (const user of ["Alice", "Bob", "Charlie"])
+		expect(readFileSync(f.personal("config.toon"), "utf8")).toContain(
+			`displayName: ${user}`,
+		);
+});
+
+test("dotenv round trip preserves quotes, spaces and backslashes", async () => {
+	const f = fixture();
+	const file = f.file(".env");
+	const { parseEnv, writeDotEnv } = await import("./lib/env.js");
+	writeFileSync(
+		file,
+		`A='say "ok"'\nB="  before 'after'  "\nC=one\\\\two\nD='first "last" and a quote\\"'\n`,
+	);
+	const values = parseEnv(readFileSync(file, "utf8"));
+	await writeDotEnv(file, {});
+	expect(parseEnv(readFileSync(file, "utf8"))).toEqual(values);
 });
 
 test("legacy personal re-init keeps cycle history, label filters and additional dotenv entries", async () => {

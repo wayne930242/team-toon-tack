@@ -340,7 +340,9 @@ async function runInitLocal(
 	const finalBoard = existing ? await readBoard() : board;
 
 	// Users: keep the ones an earlier local init wrote, then add these
-	const previous = await readExistingConfig(paths.configPath);
+	const previous = await readExistingConfig(
+		paths.legacyConfigPath ?? paths.configPath,
+	);
 	const users: Record<string, UserConfig> = { ...(previous?.users ?? {}) };
 	const addUser = (name: string, email?: string) => {
 		const key = slugKey(name);

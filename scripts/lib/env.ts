@@ -30,7 +30,9 @@ export function parseEnv(content: string): Record<string, string> {
 
 function quoteIfNeeded(value: string): string {
 	if (/[\s"'#]/.test(value)) {
-		return `"${value.replace(/"/g, '\\"')}"`;
+		// parseEnv removes one pair of enclosing quotes; backslashes inside are literal.
+		const quote = value.includes('"') && !value.includes("'") ? "'" : '"';
+		return `${quote}${value}${quote}`;
 	}
 	return value;
 }

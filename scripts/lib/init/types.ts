@@ -56,6 +56,8 @@ export interface InitOptions {
 }
 
 export interface InitPaths {
+	/** Verified legacy source for reads during re-init. Writes always go to the new layout. */
+	legacyConfigPath?: string;
 	persist: (config: Config, local: LocalConfig) => Promise<void>;
 	baseDir: string;
 	configPath: string;

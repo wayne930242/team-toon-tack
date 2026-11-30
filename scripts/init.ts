@@ -203,7 +203,11 @@ async function init() {
 		);
 	ensurePersonalDir(personal);
 	await mergeLegacyEnv();
-	const initPaths: InitPaths = { ...out, persist };
+	const initPaths: InitPaths = {
+		...out,
+		persist,
+		legacyConfigPath: legacy ? paths.configPath : undefined,
+	};
 	const flow = await SOURCES[source].loadInit();
 	await flow(options, initPaths);
 }
