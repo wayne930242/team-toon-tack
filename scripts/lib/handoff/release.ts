@@ -7,10 +7,11 @@
  * the assignees and, with nobody left, the label is gone too.
  */
 import type { ClaimRead, ForgeClaimIssue } from "../adapters/forge/claim.js";
+import { classify, type ErrorCode } from "../machine/index.js";
 
 export type ReleaseOutcome =
 	| { kind: "released"; assignees: string[]; labelKept: boolean }
-	| { kind: "refused"; reason: string };
+	| { kind: "refused"; reason: string; errorCode?: ErrorCode };
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const has = (list: string[], name: string) => list.some((x) => same(x, name));
@@ -61,6 +62,10 @@ export async function releaseOnForge(
 			labelKept: has(after.labels, label),
 		};
 	} catch (error) {
-		return { kind: "refused", reason: reasonOf(error) };
+		return {
+			kind: "refused",
+			reason: reasonOf(error),
+			errorCode: classify(error).code,
+		};
 	}
 }

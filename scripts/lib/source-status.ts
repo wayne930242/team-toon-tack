@@ -9,6 +9,7 @@ import {
 	type SourceStatus,
 	type TaskSourceAdapter,
 } from "./adapters/index.js";
+import { classify, type ErrorCode, writeErrorCode } from "./machine/index.js";
 
 export interface SourceTarget {
 	adapter: TaskSourceAdapter;
@@ -17,7 +18,9 @@ export interface SourceTarget {
 	statuses: SourceStatus[];
 }
 
-export type Outcome<T> = { ok: true; value: T } | { ok: false; reason: string };
+export type Outcome<T> =
+	| { ok: true; value: T }
+	| { ok: false; reason: string; errorCode?: ErrorCode };
 
 const reasonOf = (error: unknown) =>
 	error instanceof Error ? error.message : String(error);
@@ -50,6 +53,7 @@ export async function resolveSourceTarget(
 		return {
 			ok: false,
 			reason: `cannot read the statuses: ${reasonOf(error)}`,
+			errorCode: classify(error).code,
 		};
 	}
 }
@@ -66,8 +70,16 @@ export async function writeSourceStatus(
 		);
 		return result.success
 			? { ok: true, value: undefined }
-			: { ok: false, reason: result.error ?? "the source refused the move" };
+			: {
+					ok: false,
+					reason: result.error ?? "the source refused the move",
+					errorCode: writeErrorCode(result),
+				};
 	} catch (error) {
-		return { ok: false, reason: reasonOf(error) };
+		return {
+			ok: false,
+			reason: reasonOf(error),
+			errorCode: classify(error).code,
+		};
 	}
 }

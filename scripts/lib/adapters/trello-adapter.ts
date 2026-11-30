@@ -3,6 +3,7 @@
  * Wraps the TrelloClient to implement TaskSourceAdapter interface
  */
 
+import { failedWrite } from "../machine/index.js";
 import { isTrelloAbsent, TrelloClient } from "../trello.js";
 import {
 	type CreateIssueOptions,
@@ -17,6 +18,7 @@ import {
 	type SourceStatus,
 	type SourceTeam,
 	type SourceUser,
+	type SourceWrite,
 	type TaskSourceAdapter,
 	type UpdateIssueFields,
 } from "./types.js";
@@ -298,31 +300,22 @@ export class TrelloAdapter implements TaskSourceAdapter {
 	async updateIssueStatus(
 		sourceId: string,
 		statusId: string,
-	): Promise<{ success: boolean; error?: string }> {
+	): Promise<SourceWrite> {
 		try {
 			// In Trello, updating status means moving card to a different list
 			await this.client.updateCard(sourceId, { idList: statusId });
 			return { success: true };
 		} catch (e) {
-			return {
-				success: false,
-				error: e instanceof Error ? e.message : "Unknown error",
-			};
+			return failedWrite(e);
 		}
 	}
 
-	async addComment(
-		sourceId: string,
-		body: string,
-	): Promise<{ success: boolean; error?: string }> {
+	async addComment(sourceId: string, body: string): Promise<SourceWrite> {
 		try {
 			await this.client.addComment(sourceId, body);
 			return { success: true };
 		} catch (e) {
-			return {
-				success: false,
-				error: e instanceof Error ? e.message : "Unknown error",
-			};
+			return failedWrite(e);
 		}
 	}
 
@@ -357,7 +350,7 @@ export class TrelloAdapter implements TaskSourceAdapter {
 
 	async createIssue(
 		options: CreateIssueOptions,
-	): Promise<{ success: boolean; issue?: SourceIssue; error?: string }> {
+	): Promise<SourceWrite & { issue?: SourceIssue }> {
 		try {
 			const statuses = await this.getStatuses(options.teamId);
 			const targetStatus = options.statusId
@@ -442,26 +435,21 @@ export class TrelloAdapter implements TaskSourceAdapter {
 				},
 			};
 		} catch (error) {
-			return {
-				success: false,
-				error: error instanceof Error ? error.message : "Unknown error",
-			};
+			return failedWrite(error);
 		}
 	}
 
 	async updateIssue(
 		_sourceId: string,
 		_fields: UpdateIssueFields,
-	): Promise<{ success: boolean; error?: string }> {
+	): Promise<SourceWrite> {
 		return {
 			success: false,
 			error: "updateIssue is not yet supported for Trello",
 		};
 	}
 
-	async cancelIssue(
-		_sourceId: string,
-	): Promise<{ success: boolean; error?: string }> {
+	async cancelIssue(_sourceId: string): Promise<SourceWrite> {
 		return {
 			success: false,
 			error: "cancelIssue is not yet supported for Trello",

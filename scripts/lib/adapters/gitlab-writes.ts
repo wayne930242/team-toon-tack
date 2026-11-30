@@ -13,6 +13,8 @@
  * assignee project the claim refuses before writing over another assignee
  * (G3), at its first read and again at the assignee write.
  */
+
+import { classify, TttError } from "../machine/index.js";
 import { claimOnForge, type ForgeClaimIssue } from "./forge/claim.js";
 import { type ForgeTransport, fetchAllPages } from "./forge/transport.js";
 import {
@@ -35,6 +37,7 @@ import type {
 	CreateIssueOptions,
 	PullRequestState,
 	SourceIssue,
+	SourceWrite,
 	UpdateIssueFields,
 } from "./types.js";
 
@@ -92,7 +95,8 @@ async function memberId(
 	);
 	const user = found.find(exact);
 	if (!user) {
-		throw new Error(
+		throw new TttError(
+			"refused",
 			`${login} cannot be assigned in ${ctx.repo.project}: GitLab assigns only the project's members, and drops anyone else silently.`,
 		);
 	}
@@ -111,7 +115,7 @@ function mappedLabels(ctx: GitLabWriteContext): string[] {
 export function createIssue(
 	ctx: GitLabWriteContext,
 	options: CreateIssueOptions,
-): Promise<{ success: boolean; issue?: SourceIssue; error?: string }> {
+): Promise<SourceWrite & { issue?: SourceIssue }> {
 	return guarded(async () => {
 		if (options.priority) {
 			return { success: false, error: noPriority(ctx.repo) };
@@ -321,7 +325,11 @@ function claimTarget(
 ): ForgeClaimIssue {
 	const fresh = async () => {
 		const raw = await ctx.readRaw(iid);
-		if (!raw) throw new Error(`${ticketOf(ctx, iid)} is gone at GitLab`);
+		if (!raw)
+			throw new TttError(
+				"not_found",
+				`${ticketOf(ctx, iid)} is gone at GitLab`,
+			);
 		return raw.assignees ?? (raw.assignee ? [raw.assignee] : []);
 	};
 	return {
@@ -346,7 +354,8 @@ function claimTarget(
 			const others = current.filter((u) => u.id !== myId);
 			if (!ctx.multiAssignee && others.length > 0) {
 				// G3: on a single-assignee project the write would replace them
-				throw new Error(
+				throw new TttError(
+					"refused",
 					`it is assigned to ${owners(others)}, and this forge keeps one assignee: claiming would replace them`,
 				);
 			}
@@ -354,7 +363,8 @@ function claimTarget(
 			const kept = await put(ctx, iid, { assignee_ids: ids }, "assigning");
 			const now = kept.assignees ?? [];
 			if (ids.length > 1 && now.length === 1) {
-				throw new Error(
+				throw new TttError(
+					"refused",
 					`GitLab kept one assignee: this GitLab keeps one per issue, so set source.gitlab.multi_assignee to false in config.toon (${login} was not added)`,
 				);
 			}
@@ -394,7 +404,11 @@ export async function claimIssue(
 			singleAssignee: !ctx.multiAssignee,
 		});
 	} catch (error) {
-		return { kind: "refused", reason: reasonOf(error) };
+		return {
+			kind: "refused",
+			reason: reasonOf(error),
+			errorCode: classify(error).code,
+		};
 	}
 }
 

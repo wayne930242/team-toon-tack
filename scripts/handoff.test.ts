@@ -310,7 +310,7 @@ test("on GitLab, --pr is an open merge request of the branch, and --release take
 	expect(posted.stderr).toContain("still assigned to octocat, label kept");
 });
 
-test("--release that the source refuses posts nothing and exits 1", async () => {
+test("--release that the source fails posts nothing and exits with the failure's code", async () => {
 	const ws = workspace();
 	const shown = await preview(ws, ["--release"]);
 	const posted = await runCli(
@@ -321,12 +321,12 @@ test("--release that the source refuses posts nothing and exits 1", async () => 
 		undefined,
 		repo.checkout,
 	);
-	expect(posted.exitCode).toBe(EXIT_CODES.refused);
+	expect(posted.exitCode).toBe(EXIT_CODES.network);
 	expect(posted.stderr).toContain("release of SKALD-3 refused");
 	expect(comments(ws)).toEqual([]);
 });
 
-test("--release that succeeds but whose post fails says so and exits 1", async () => {
+test("--release that succeeds but whose post fails says so and exits with the failure's code", async () => {
 	const ws = workspace();
 	const shown = await preview(ws, ["--release"]);
 	const posted = await runCli(
@@ -337,7 +337,7 @@ test("--release that succeeds but whose post fails says so and exits 1", async (
 		undefined,
 		repo.checkout,
 	);
-	expect(posted.exitCode).toBe(EXIT_CODES.refused);
+	expect(posted.exitCode).toBe(EXIT_CODES.network);
 	expect(posted.stderr).toContain(
 		"released; handoff not posted: preview again without --release",
 	);

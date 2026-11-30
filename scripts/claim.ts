@@ -9,6 +9,7 @@ import {
 	applyClaims,
 	connectSource,
 	contested,
+	failedCodes,
 	readAtSource,
 	storeClaims,
 } from "./claim/source.js";
@@ -241,7 +242,10 @@ async function claim() {
 		console.error(message);
 		// Another claimer took one meanwhile: a conflict, not a refusal
 		markFailed(
-			refused.some((t) => contested.has(t.id)) ? "conflict" : "refused",
+			refused.some((t) => contested.has(t.id))
+				? "conflict"
+				: (refused.map((t) => failedCodes.get(t.id)).find(Boolean) ??
+						"refused"),
 			message,
 			{ notClaimed: refused.map((t) => t.id) },
 		);

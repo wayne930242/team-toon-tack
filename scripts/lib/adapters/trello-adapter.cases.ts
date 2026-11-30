@@ -238,6 +238,7 @@ test("TrelloAdapter.createIssue returns the Trello API failure without retrying 
 		assert.deepEqual(result, {
 			success: false,
 			error: "Trello API error (429): rate limited",
+			errorCode: "network",
 		});
 		assert.equal(postCount, 1);
 	} finally {

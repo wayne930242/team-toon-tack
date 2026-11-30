@@ -130,6 +130,54 @@ export function forgeWriteCases(fx: ForgeFixture): void {
 		expect(fx.readForge(ws).issues["1"].comments).toEqual(["Looks good"]);
 	});
 
+	test(`${name}: F003 a failed write exits with what its HTTP status means`, async () => {
+		const cases: [string, number][] = [
+			["401", EXIT_CODES.auth],
+			["403", EXIT_CODES.auth],
+			["404", EXIT_CODES.not_found],
+			["405", EXIT_CODES.refused],
+			["409", EXIT_CODES.conflict],
+			["422", EXIT_CODES.refused],
+			["429", EXIT_CODES.network],
+			["502", EXIT_CODES.network],
+		];
+		for (const [status, exitCode] of cases) {
+			const ws = workspace(
+				{ "1": { labels: ["bug", LABEL] } },
+				{
+					localIds: ["SKALD-1"],
+					cached: { "SKALD-1": { status: LABEL, localStatus: "in-progress" } },
+				},
+			);
+			const comment = await runCli(ws, "comment.ts", ["1", "-m", "x"], {
+				MOCK_FORGE_FAIL_WRITE: `comments:${status}`,
+			});
+			expect({ status, comment: comment.exitCode }).toEqual({
+				status,
+				comment: exitCode,
+			});
+			const labelled = await runCli(
+				ws,
+				"status.ts",
+				["SKALD-1", "--set", "in-review"],
+				{
+					MOCK_FORGE_FAIL_WRITE: `labels:${status},unlabel:${status},issue:${status}`,
+				},
+			);
+			expect({ status, label: labelled.exitCode }).toEqual({
+				status,
+				label: exitCode,
+			});
+			const edited = await runCli(ws, "edit.ts", ["SKALD-1", "-t", "Renamed"], {
+				MOCK_FORGE_FAIL_WRITE: `issue:${status}`,
+			});
+			expect({ status, edit: edited.exitCode }).toEqual({
+				status,
+				edit: exitCode,
+			});
+		}
+	}, 120_000);
+
 	test(`${name}: ttt status --set in-review swaps the mapped labels and keeps the others`, async () => {
 		const ws = workspace(
 			{ "1": { labels: ["bug", LABEL] } },

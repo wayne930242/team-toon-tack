@@ -7,7 +7,12 @@ import type {
 } from "./lib/adapters/types.js";
 import { recordSourceRead } from "./lib/cycle-cache.js";
 import { ticketData } from "./lib/machine/data.js";
-import { fail, reportError, result } from "./lib/machine/index.js";
+import {
+	fail,
+	reportError,
+	result,
+	writeErrorCode,
+} from "./lib/machine/index.js";
 import { checkbox, input, select } from "./lib/machine/prompt.js";
 import { refuseWithout } from "./lib/source-writes.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
@@ -138,7 +143,7 @@ async function addRelations(
 		);
 		if (!related.success) {
 			fail(
-				"refused",
+				writeErrorCode(related),
 				`Failed to relate ${taskId} to ${other.id}: ${related.error}`,
 			);
 		}
@@ -352,7 +357,9 @@ Examples:
 	if (hasChanges) {
 		const updated = await adapter.updateIssue(sourceId, fields);
 		if (!updated.success) {
-			fail("refused", `Failed: ${updated.error}`, { id: task.id });
+			fail(writeErrorCode(updated), `Failed: ${updated.error}`, {
+				id: task.id,
+			});
 		}
 	}
 	await addRelations(adapter, task.id, sourceId, parsed.relations);

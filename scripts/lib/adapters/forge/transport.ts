@@ -5,7 +5,11 @@
  * a request that got no HTTP answer (CLI missing, not logged in) throws.
  */
 import { spawn } from "node:child_process";
-import { type ErrorCode, httpErrorCode } from "../../machine/index.js";
+import {
+	type ErrorCode,
+	httpErrorCode,
+	TttError,
+} from "../../machine/index.js";
 
 export interface ForgeResponse {
 	status: number;
@@ -211,19 +215,26 @@ class CliTransport implements ForgeTransport {
 		);
 		const login = `${command} auth login --hostname ${this.host}`;
 		if (run.missing) {
-			throw new Error(
+			// The CLI holds the token: without it there is no credential
+			throw new TttError(
+				"auth",
 				`${this.forge} CLI (${command}) is not installed or not on PATH. Install it from ${this.flavor.install}, then run '${login}'.`,
 			);
 		}
 		const response = parseIncluded(run.stdout);
 		if (this.flavor.loggedOut(run, response)) {
-			throw new Error(
+			throw new TttError(
+				"auth",
 				`${command} is not logged in to ${this.host}: run '${login}'.`,
 			);
 		}
 		if (response) return response;
 		const detail = run.stderr.trim().split("\n")[0] || "no output";
-		throw new Error(`${command} api failed (exit ${run.code}): ${detail}`);
+		// No HTTP answer at all: the request never reached the forge
+		throw new TttError(
+			"network",
+			`${command} api failed (exit ${run.code}): ${detail}`,
+		);
 	}
 }
 

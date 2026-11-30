@@ -13,7 +13,13 @@ import type {
 } from "./lib/adapters/types.js";
 import { recordSourceRead } from "./lib/cycle-cache.js";
 import { ticketData } from "./lib/machine/data.js";
-import { exitAs, fail, reportError, result } from "./lib/machine/index.js";
+import {
+	exitAs,
+	fail,
+	reportError,
+	result,
+	writeErrorCode,
+} from "./lib/machine/index.js";
 import { input, select } from "./lib/machine/prompt.js";
 import { refuseWithout } from "./lib/source-writes.js";
 import {
@@ -380,7 +386,7 @@ Examples:
 
 	const created = await adapter.createIssue(options);
 	if (!created.success || !created.issue) {
-		fail("refused", `Failed to create issue: ${created.error}`);
+		fail(writeErrorCode(created), `Failed to create issue: ${created.error}`);
 	}
 
 	const issue = created.issue;

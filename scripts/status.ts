@@ -271,7 +271,7 @@ Examples:
 					: target;
 				if (!moved.ok) {
 					fail(
-						"refused",
+						moved.errorCode ?? "refused",
 						`❌ ${sourceName}: ${task.id} not moved to ${targetStateName} (${moved.reason}). Nothing changed.`,
 						{ id: task.id, status: targetStateName },
 					);

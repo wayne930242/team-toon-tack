@@ -11,6 +11,7 @@ import {
 } from "@linear/sdk";
 import { createLinearClient } from "../linear-auth.js";
 import { fetchIssuesPaged, MAX_FETCHED_ISSUES } from "../linear-paging.js";
+import { failedWrite } from "../machine/index.js";
 import type {
 	CreateIssueOptions,
 	GetIssuesOptions,
@@ -24,6 +25,7 @@ import type {
 	SourceStatus,
 	SourceTeam,
 	SourceUser,
+	SourceWrite,
 	TaskSourceAdapter,
 	UpdateIssueFields,
 } from "./types.js";
@@ -294,7 +296,7 @@ export class LinearAdapter implements TaskSourceAdapter {
 	async updateIssueStatus(
 		sourceId: string,
 		statusId: string,
-	): Promise<{ success: boolean; error?: string }> {
+	): Promise<SourceWrite> {
 		try {
 			const payload = await this.client.updateIssue(sourceId, {
 				stateId: statusId,
@@ -307,31 +309,22 @@ export class LinearAdapter implements TaskSourceAdapter {
 			}
 			return { success: true };
 		} catch (e) {
-			return {
-				success: false,
-				error: e instanceof Error ? e.message : "Unknown error",
-			};
+			return failedWrite(e);
 		}
 	}
 
-	async addComment(
-		sourceId: string,
-		body: string,
-	): Promise<{ success: boolean; error?: string }> {
+	async addComment(sourceId: string, body: string): Promise<SourceWrite> {
 		try {
 			await this.client.createComment({ issueId: sourceId, body });
 			return { success: true };
 		} catch (e) {
-			return {
-				success: false,
-				error: e instanceof Error ? e.message : "Unknown error",
-			};
+			return failedWrite(e);
 		}
 	}
 
 	async createIssue(
 		options: CreateIssueOptions,
-	): Promise<{ success: boolean; issue?: SourceIssue; error?: string }> {
+	): Promise<SourceWrite & { issue?: SourceIssue }> {
 		try {
 			const payload = await this.client.createIssue({
 				teamId: options.teamId,
@@ -361,17 +354,14 @@ export class LinearAdapter implements TaskSourceAdapter {
 			}
 			return { success: true, issue };
 		} catch (e) {
-			return {
-				success: false,
-				error: e instanceof Error ? e.message : "Unknown error",
-			};
+			return failedWrite(e);
 		}
 	}
 
 	async updateIssue(
 		sourceId: string,
 		fields: UpdateIssueFields,
-	): Promise<{ success: boolean; error?: string }> {
+	): Promise<SourceWrite> {
 		try {
 			const input: Record<string, unknown> = {};
 			if (fields.title !== undefined) input.title = fields.title;
@@ -394,10 +384,7 @@ export class LinearAdapter implements TaskSourceAdapter {
 			}
 			return { success: true };
 		} catch (e) {
-			return {
-				success: false,
-				error: e instanceof Error ? e.message : "Unknown error",
-			};
+			return failedWrite(e);
 		}
 	}
 
@@ -405,7 +392,7 @@ export class LinearAdapter implements TaskSourceAdapter {
 		sourceId: string,
 		type: SourceRelationType,
 		relatedSourceId: string,
-	): Promise<{ success: boolean; error?: string }> {
+	): Promise<SourceWrite> {
 		try {
 			// Linear stores one "blocks" relation; blocked_by is its other side
 			const [issueId, relatedIssueId] =
@@ -427,16 +414,11 @@ export class LinearAdapter implements TaskSourceAdapter {
 						error: "Linear createIssueRelation returned success=false",
 					};
 		} catch (e) {
-			return {
-				success: false,
-				error: e instanceof Error ? e.message : "Unknown error",
-			};
+			return failedWrite(e);
 		}
 	}
 
-	async cancelIssue(
-		sourceId: string,
-	): Promise<{ success: boolean; error?: string }> {
+	async cancelIssue(sourceId: string): Promise<SourceWrite> {
 		try {
 			// Resolve by statusType, not display name -- teams name this state
 			// "Canceled", "Cancelled", "Done - Cancelled", etc.
@@ -469,10 +451,7 @@ export class LinearAdapter implements TaskSourceAdapter {
 			}
 			return { success: true };
 		} catch (e) {
-			return {
-				success: false,
-				error: e instanceof Error ? e.message : "Unknown error",
-			};
+			return failedWrite(e);
 		}
 	}
 

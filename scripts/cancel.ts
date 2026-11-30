@@ -6,6 +6,7 @@ import {
 	exitAs,
 	fail,
 	result,
+	writeErrorCode,
 } from "./lib/machine/index.js";
 import { confirm } from "./lib/machine/prompt.js";
 import { refuseWithout } from "./lib/source-writes.js";
@@ -90,7 +91,9 @@ Examples:
 	console.log(`Cancelling ${displayId}...`);
 	const canceled = await adapter.cancelIssue(sourceId);
 	if (!canceled.success) {
-		fail("refused", `Failed: ${canceled.error}`, { id: displayId });
+		fail(writeErrorCode(canceled), `Failed: ${canceled.error}`, {
+			id: displayId,
+		});
 	}
 
 	console.log(`\n✅ ${displayId} cancelled.`);

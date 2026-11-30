@@ -30,7 +30,7 @@ import {
 	verifyPullRequest,
 	verifyTests,
 } from "./lib/handoff/verify.js";
-import { reportError, result } from "./lib/machine/index.js";
+import { reportError, result, writeErrorCode } from "./lib/machine/index.js";
 import { holdingOrder } from "./lib/order/holding.js";
 import { findOrder } from "./lib/order/store.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
@@ -262,6 +262,7 @@ async function release(
 	if (outcome.kind === "refused") {
 		throw new HandoffRefusal(
 			`release of ${issue.id} refused: ${outcome.reason}`,
+			outcome.errorCode ?? "refused",
 		);
 	}
 	const left =
@@ -375,7 +376,7 @@ async function handoff(): Promise<void> {
 			args.release
 				? `released; handoff not posted: preview again without --release (${posted.error})`
 				: `posting the handoff failed: ${posted.error}`,
-			"refused",
+			writeErrorCode(posted),
 		);
 	}
 	console.error(`${ticket}: handoff posted.`);

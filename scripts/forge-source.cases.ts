@@ -231,7 +231,7 @@ export function forgeSourceCases(fx: ForgeFixture): void {
 	test(`${name}: ${fx.cli} not logged in names '${fx.cli} auth login --hostname <host>'`, async () => {
 		const ws = fx.workspace(ISSUES);
 		const run = await runCli(ws, "sync.ts", [], fx.loggedOut);
-		expect(run.exitCode).toBe(1);
+		expect(run.exitCode).toBe(EXIT_CODES.auth);
 		expect(run.stderr).toContain(fx.loggedOutMessage);
 	});
 
@@ -245,7 +245,7 @@ export function forgeSourceCases(fx: ForgeFixture): void {
 		symlinkSync(git, path.join(bin, "git"));
 		try {
 			const run = await runCli(ws, "sync.ts", [], { PATH: bin });
-			expect(run.exitCode).toBe(1);
+			expect(run.exitCode).toBe(EXIT_CODES.auth);
 			expect(run.stderr).toContain(`(${fx.cli}) is not installed`);
 			expect(run.stderr).toContain(
 				`${fx.cli} auth login --hostname ${fx.host}`,

@@ -1,5 +1,9 @@
 /** What the GitLab REST API (v4) answers, as far as the adapter reads it. */
-import { expectOk, type ForgeResponse } from "./forge/transport.js";
+import {
+	expectOk,
+	ForgeHttpError,
+	type ForgeResponse,
+} from "./forge/transport.js";
 
 export interface GlUser {
 	id: number;
@@ -52,7 +56,8 @@ export function assigneeLogins(issue: GlIssue): string[] {
 export function gitlabOk(response: ForgeResponse, what: string): unknown {
 	const body = response.body as { error?: unknown; scope?: unknown } | null;
 	if (response.status === 403 && body?.error === "insufficient_scope") {
-		throw new Error(
+		throw new ForgeHttpError(
+			403,
 			`GitLab refused ${what}: the token lacks the ${typeof body.scope === "string" ? body.scope : "api"} scope. Log in again with a token that has it ('glab auth login'), or set one in the environment.`,
 		);
 	}

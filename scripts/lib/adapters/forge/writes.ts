@@ -5,11 +5,12 @@
  * config user's login, and the label a status stands for.
  */
 import type { UserConfig } from "../../../utils.js";
-import type { SourceLabel } from "../types.js";
+import { failedWrite, TttError } from "../../machine/index.js";
+import type { SourceLabel, SourceWrite } from "../types.js";
 import type { ForgeLabels } from "./status-map.js";
 import type { ForgeRepo } from "./ticket-ref.js";
 
-export type WriteResult = { success: boolean; error?: string };
+export type WriteResult = SourceWrite;
 
 /** What every forge write reads from its adapter. */
 export interface ForgeWriteBase {
@@ -43,7 +44,7 @@ export async function guarded<T extends WriteResult>(
 	try {
 		return await run();
 	} catch (error) {
-		return { success: false, error: reasonOf(error) };
+		return failedWrite(error);
 	}
 }
 
@@ -69,7 +70,8 @@ export async function existingLabels(
 		const found = repoLabels.find((label) => same(label.name, name));
 		if (!found) {
 			const list = repoLabels.map((l) => `"${l.name}"`).join(", ") || "none";
-			throw new Error(
+			throw new TttError(
+				"refused",
 				`${what} "${name}" is not a label of ${ctx.repo.project}, and ticket commands do not create labels. Its labels: ${list}.`,
 			);
 		}
@@ -118,7 +120,8 @@ export function statusLabel(
 	const key = statusId === "not_planned" ? "canceled" : statusId;
 	const label = ctx.labels[key as keyof ForgeLabels];
 	if (!label) {
-		throw new Error(
+		throw new TttError(
+			"refused",
 			`no label stands for ${STATUS_WORDS[statusId]}: set ${configKeyOf(ctx.repo)}.labels.${key} in config.toon to one of the repo's labels`,
 		);
 	}

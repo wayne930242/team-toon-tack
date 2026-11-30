@@ -23,6 +23,7 @@ import type {
 	LocalRelationType,
 	LocalStatusDef,
 } from "../local/types.js";
+import { failedWrite } from "../machine/index.js";
 import { getPaths } from "../paths.js";
 import type {
 	CreateIssueOptions,
@@ -35,11 +36,12 @@ import type {
 	SourceStatus,
 	SourceTeam,
 	SourceUser,
+	SourceWrite,
 	TaskSourceAdapter,
 	UpdateIssueFields,
 } from "./types.js";
 
-type Result = { success: boolean; error?: string };
+type Result = SourceWrite;
 
 const OPPOSITE: Record<LocalRelationType, LocalRelationType> = {
 	blocks: "blocked_by",
@@ -48,10 +50,7 @@ const OPPOSITE: Record<LocalRelationType, LocalRelationType> = {
 };
 
 function errorResult(error: unknown): Result {
-	return {
-		success: false,
-		error: error instanceof Error ? error.message : String(error),
-	};
+	return failedWrite(error);
 }
 
 /** Linear-style branch name: `mp-3-fix-login-flow`. */
@@ -387,7 +386,7 @@ export class LocalAdapter implements TaskSourceAdapter {
 
 	async createIssue(
 		options: CreateIssueOptions,
-	): Promise<{ success: boolean; issue?: SourceIssue; error?: string }> {
+	): Promise<SourceWrite & { issue?: SourceIssue }> {
 		try {
 			const actor = await this.getActor();
 			if (options.assigneeId) this.checkUser(options.assigneeId);

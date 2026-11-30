@@ -2,7 +2,13 @@
 
 import { createAdapter } from "./lib/adapters/index.js";
 import { writeTickets } from "./lib/cycle-cache.js";
-import { exitAs, fail, reportError, result } from "./lib/machine/index.js";
+import {
+	exitAs,
+	fail,
+	reportError,
+	result,
+	writeErrorCode,
+} from "./lib/machine/index.js";
 import { select } from "./lib/machine/prompt.js";
 import { assigneeFields } from "./lib/remote-task.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
@@ -138,7 +144,7 @@ Examples:
 	const adapter = createAdapter(config);
 	const updated = await adapter.updateIssue(sourceId, { assigneeId: user.id });
 	if (!updated.success) {
-		fail("refused", `Failed: ${updated.error}`, { id: task.id });
+		fail(writeErrorCode(updated), `Failed: ${updated.error}`, { id: task.id });
 	}
 
 	console.log(`\n✅ ${task.id} assigned to ${user.displayName}`);

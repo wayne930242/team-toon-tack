@@ -239,7 +239,7 @@ test("GitLab: a token without the api scope is named in the error", async () => 
 	const run = await runCli(ws, "comment.ts", ["1", "-m", "x"], {
 		MOCK_GITLAB_SCOPE: "read_api",
 	});
-	expect(run.exitCode).toBe(EXIT_CODES.refused);
+	expect(run.exitCode).toBe(EXIT_CODES.auth);
 	expect(run.stderr).toContain("lacks the api scope");
 	expect(readForge(ws).issues["1"].comments ?? []).toEqual([]);
 });

@@ -137,13 +137,36 @@ export function exitAs(
 	process.exit(EXIT_CODES[code]);
 }
 
-/** What an HTTP status from a tracker's API means in the table. */
+/**
+ * What an HTTP status from a tracker's API means in the table: 6 only for a
+ * rate limit, a timeout, or a server error; any other 4xx the tracker
+ * answered is a refusal.
+ */
 export function httpErrorCode(status: number, absent = false): ErrorCode {
 	if (status === 401 || status === 403) return "auth";
-	if (status === 404 || absent) return "not_found";
+	if (status === 404 || status === 410 || absent) return "not_found";
 	if (status === 409 || status === 412) return "conflict";
-	if (status === 400 || status === 422) return "refused";
-	return "network";
+	if (status === 408 || status === 429 || status >= 500 || status < 400)
+		return "network";
+	return "refused";
+}
+
+/** A write that failed: its message, and what the error means in the table. */
+export interface FailedWrite {
+	success: false;
+	error: string;
+	errorCode: ErrorCode;
+}
+
+/** The result of a write that threw `error`, keeping its code. */
+export function failedWrite(error: unknown): FailedWrite {
+	const { code, message } = classify(error);
+	return { success: false, error: message, errorCode: code };
+}
+
+/** The code of a write result that failed: its own, else a refusal. */
+export function writeErrorCode(write: { errorCode?: ErrorCode }): ErrorCode {
+	return write.errorCode ?? "refused";
 }
 
 function errorCodeOf(error: unknown): ErrorCode | undefined {

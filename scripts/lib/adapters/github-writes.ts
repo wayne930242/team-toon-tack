@@ -7,6 +7,8 @@
  * where sub-issues are unavailable. An issue closed as not planned is
  * never reopened.
  */
+
+import { classify, TttError } from "../machine/index.js";
 import { claimOnForge, type ForgeClaimIssue } from "./forge/claim.js";
 import {
 	expectOk,
@@ -33,6 +35,7 @@ import type {
 	CreateIssueOptions,
 	PullRequestState,
 	SourceIssue,
+	SourceWrite,
 	UpdateIssueFields,
 } from "./types.js";
 
@@ -62,7 +65,8 @@ async function requireAssignable(
 		`${base(ctx)}/assignees/${encodeURIComponent(login)}`,
 	);
 	if (response.status === 404) {
-		throw new Error(
+		throw new TttError(
+			"refused",
 			`${login} cannot be assigned in ${ctx.repo.project}: GitHub assigns only users with access to the repo, and drops anyone else silently.`,
 		);
 	}
@@ -86,7 +90,7 @@ async function subIssuesAvailable(
 export function createIssue(
 	ctx: GitHubWriteContext,
 	options: CreateIssueOptions,
-): Promise<{ success: boolean; issue?: SourceIssue; error?: string }> {
+): Promise<SourceWrite & { issue?: SourceIssue }> {
 	return guarded(async () => {
 		if (options.priority)
 			return { success: false, error: noPriority(ctx.repo) };
@@ -403,7 +407,11 @@ export async function claimIssue(
 			pastLabels: ctx.labels.in_review ? [ctx.labels.in_review] : [],
 		});
 	} catch (error) {
-		return { kind: "refused", reason: reasonOf(error) };
+		return {
+			kind: "refused",
+			reason: reasonOf(error),
+			errorCode: classify(error).code,
+		};
 	}
 }
 

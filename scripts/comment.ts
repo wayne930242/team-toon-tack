@@ -2,7 +2,12 @@
 
 import { readFileSync } from "node:fs";
 import { createAdapter } from "./lib/adapters/index.js";
-import { fail, reportError, result } from "./lib/machine/index.js";
+import {
+	fail,
+	reportError,
+	result,
+	writeErrorCode,
+} from "./lib/machine/index.js";
 import { assigneeFields } from "./lib/remote-task.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
@@ -170,7 +175,9 @@ Examples:
 		console.log(`${sourceName}: Comment added to ${issueId}`);
 		result({ id: issueId, sourceId, commented: true, length: message.length });
 	} else {
-		fail("refused", `Failed to add comment: ${added.error}`, { id: issueId });
+		fail(writeErrorCode(added), `Failed to add comment: ${added.error}`, {
+			id: issueId,
+		});
 	}
 }
 

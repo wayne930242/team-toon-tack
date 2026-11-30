@@ -3,7 +3,7 @@
 import { NO_CLAIMER } from "../lib/adapters/types.js";
 import { type TicketWrite, writeTickets } from "../lib/cycle-cache.js";
 import { applyLocalStatus } from "../lib/local-status.js";
-import { classify, fail } from "../lib/machine/index.js";
+import { classify, type ErrorCode, fail } from "../lib/machine/index.js";
 import { assigneeFields } from "../lib/remote-task.js";
 import {
 	type Outcome,
@@ -26,6 +26,9 @@ import { localStatusOfType } from "./resolve.js";
 
 /** Tickets another claimer took between the read and the write: exit 8. */
 export const contested = new Set<string>();
+
+/** What each refused write's failure means in the table (a refusal when absent). */
+export const failedCodes = new Map<string, ErrorCode>();
 
 /**
  * Push one ticket to the in-progress status at the source. One refused
@@ -50,6 +53,7 @@ export async function pushRemoteStatus(
 	}
 	const moved: Outcome<void> = await writeSourceStatus(remote, sourceId);
 	if (!moved.ok) {
+		if (moved.errorCode) failedCodes.set(task.id, moved.errorCode);
 		console.error(`❌ ${sourceName}: ${task.id} 未更新 (${moved.reason})`);
 		return false;
 	}
@@ -113,6 +117,7 @@ async function claimAtSource(
 			);
 			return false;
 		case "refused":
+			if (outcome.errorCode) failedCodes.set(task.id, outcome.errorCode);
 			console.error(`❌ ${sourceName}: ${task.id} 未更新 (${outcome.reason})`);
 			return false;
 		default: {

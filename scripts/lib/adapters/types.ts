@@ -3,6 +3,7 @@
  * Supports Linear, Trello, and future integrations
  */
 
+import type { ErrorCode } from "../machine/index.js";
 import type { ForgeClaimIssue } from "./forge/claim.js";
 
 export type TaskSourceType =
@@ -167,11 +168,21 @@ export interface PullRequestState {
 	sameRepo: boolean;
 }
 
+/**
+ * A write's result: `errorCode` says what a failure means in the exit-code
+ * table (a missing one is a refusal).
+ */
+export type SourceWrite = {
+	success: boolean;
+	error?: string;
+	errorCode?: ErrorCode;
+};
+
 export type ClaimOutcome =
 	| { kind: "claimed"; assignees: string[] }
 	| { kind: "reclaimed"; assignees: string[] }
 	| { kind: "contested"; by: string }
-	| { kind: "refused"; reason: string };
+	| { kind: "refused"; reason: string; errorCode?: ErrorCode };
 
 /** Why a source with its own claim write (claimIssue) cannot claim without a user. */
 export const NO_CLAIMER =
@@ -308,25 +319,19 @@ export interface TaskSourceAdapter {
 	/**
 	 * Update issue status (move to different workflow state/list)
 	 */
-	updateIssueStatus(
-		sourceId: string,
-		statusId: string,
-	): Promise<{ success: boolean; error?: string }>;
+	updateIssueStatus(sourceId: string, statusId: string): Promise<SourceWrite>;
 
 	/**
 	 * Add a comment to an issue
 	 */
-	addComment(
-		sourceId: string,
-		body: string,
-	): Promise<{ success: boolean; error?: string }>;
+	addComment(sourceId: string, body: string): Promise<SourceWrite>;
 
 	/**
 	 * Create a new issue/card
 	 */
 	createIssue(
 		options: CreateIssueOptions,
-	): Promise<{ success: boolean; issue?: SourceIssue; error?: string }>;
+	): Promise<SourceWrite & { issue?: SourceIssue }>;
 
 	/**
 	 * Update issue fields (title, description, assignee, priority, labels, etc.)
@@ -334,12 +339,12 @@ export interface TaskSourceAdapter {
 	updateIssue(
 		sourceId: string,
 		fields: UpdateIssueFields,
-	): Promise<{ success: boolean; error?: string }>;
+	): Promise<SourceWrite>;
 
 	/**
 	 * Cancel/archive an issue
 	 */
-	cancelIssue(sourceId: string): Promise<{ success: boolean; error?: string }>;
+	cancelIssue(sourceId: string): Promise<SourceWrite>;
 
 	/**
 	 * Get all initialization data in a single call (optimization)
@@ -354,7 +359,7 @@ export interface TaskSourceAdapter {
 		sourceId: string,
 		type: SourceRelationType,
 		relatedSourceId: string,
-	): Promise<{ success: boolean; error?: string }>;
+	): Promise<SourceWrite>;
 
 	/**
 	 * Claim the ticket for `me` (an owner identity) where a status write

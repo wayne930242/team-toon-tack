@@ -47,6 +47,7 @@ import type {
 	SourceStatus,
 	SourceTeam,
 	SourceUser,
+	SourceWrite,
 	TaskSourceAdapter,
 	UpdateIssueFields,
 } from "./types.js";
@@ -244,30 +245,24 @@ export class GitHubAdapter implements TaskSourceAdapter {
 		return { teams, users, labels, statuses: forgeStatuses(this.labels) };
 	}
 
-	updateIssueStatus(
-		sourceId: string,
-		statusId: string,
-	): Promise<{ success: boolean; error?: string }> {
+	updateIssueStatus(sourceId: string, statusId: string): Promise<SourceWrite> {
 		return writes.updateIssueStatus(this.writeContext, sourceId, statusId);
 	}
 
-	addComment(
-		sourceId: string,
-		body: string,
-	): Promise<{ success: boolean; error?: string }> {
+	addComment(sourceId: string, body: string): Promise<SourceWrite> {
 		return writes.addComment(this.writeContext, sourceId, body);
 	}
 
 	createIssue(
 		options: CreateIssueOptions,
-	): Promise<{ success: boolean; issue?: SourceIssue; error?: string }> {
+	): Promise<SourceWrite & { issue?: SourceIssue }> {
 		return writes.createIssue(this.writeContext, options);
 	}
 
 	updateIssue(
 		sourceId: string,
 		fields: UpdateIssueFields,
-	): Promise<{ success: boolean; error?: string }> {
+	): Promise<SourceWrite> {
 		return writes.updateIssue(this.writeContext, sourceId, fields);
 	}
 
@@ -297,7 +292,7 @@ export class GitHubAdapter implements TaskSourceAdapter {
 		return writes.writePullBody(this.writeContext, number, body);
 	}
 
-	cancelIssue(sourceId: string): Promise<{ success: boolean; error?: string }> {
+	cancelIssue(sourceId: string): Promise<SourceWrite> {
 		return writes.cancelIssue(this.writeContext, sourceId);
 	}
 

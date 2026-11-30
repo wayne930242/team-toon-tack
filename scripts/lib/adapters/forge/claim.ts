@@ -13,6 +13,8 @@
  * With reads that see completed writes, two claimers that interleave both
  * see each other and both back off, or the later one sees the earlier one.
  */
+
+import { classify } from "../../machine/index.js";
 import type { ClaimOutcome } from "../types.js";
 
 /** The issue as the claim reads it. */
@@ -114,7 +116,12 @@ export async function claimOnForge(
 		labelled = true;
 		if (!mine) await issue.addAssignee(me);
 	} catch (error) {
-		if (!labelled) return { kind: "refused", reason: reasonOf(error) };
+		if (!labelled)
+			return {
+				kind: "refused",
+				reason: reasonOf(error),
+				errorCode: classify(error).code,
+			};
 		return refuse(reasonOf(error), await issue.read().catch(() => null));
 	}
 
