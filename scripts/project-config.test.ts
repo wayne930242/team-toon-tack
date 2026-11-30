@@ -358,6 +358,33 @@ test("legacy personal re-init keeps cycle history, label filters and additional 
 	);
 });
 
+test("CLI checks legacy personal files before network access, regardless of command", async () => {
+	const ws = makeGitHubWorkspace({}),
+		f = fixture(ws);
+	for (const name of ["config.toon", "local.toon"])
+		writeFileSync(f.file(name), readFileSync(path.join(ws.dir, name)));
+	writeFileSync(f.file(".env"), "FIXTURE_ONLY=yes\n");
+	for (const name of ["config.toon", "local.toon", ".env"]) {
+		expect(f.git("add", `.ttt/${name}`).status).toBe(0);
+		for (const args of [
+			["sync"],
+			["show", "--remote", "1"],
+			["label", "list"],
+			["handoff", "1"],
+			["done", "1"],
+		]) {
+			const r = await f.cli(args);
+			expect(r.stderr).toMatch(/tracked.*legacy personal/i);
+			expect(r.exitCode).toBe(1);
+			expect(r.requests).toEqual([]);
+		}
+		expect(f.git("rm", "--cached", `.ttt/${name}`).status).toBe(0);
+	}
+	const r = await f.cli(["label", "list"]);
+	expect(r.exitCode, r.stderr).toBe(0);
+	expect(r.requests.length).toBeGreaterThan(0);
+}, 30000);
+
 test("project share: migrate an actual legacy workspace without contacting its tracker or publishing its users", async () => {
 	const ws = makeTrelloWorkspace({});
 	const f = fixture(ws);

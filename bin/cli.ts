@@ -251,9 +251,10 @@ async function main() {
 	// env — otherwise we'd mirror the previously-saved key over LINEAR_API_KEY
 	// and the user's shell-level key would appear to point to the saved
 	// workspace.
+	const pathsOnly = command === "config" && commandArgs[0] === "paths";
+	if (dir !== null && !pathsOnly) checkLegacyPersonal(getPaths());
 	const offlineResume =
 		command === "migrate" && Boolean(verifiedPlan(readMarkerSync()));
-	const pathsOnly = command === "config" && commandArgs[0] === "paths";
 	if (dir !== null && !offlineResume && !pathsOnly) {
 		const paths = getPaths();
 		if (
@@ -268,8 +269,6 @@ async function main() {
 				process.exit(1);
 			}
 		}
-		if (command === "init" && !isResolveInit(command, commandArgs))
-			checkLegacyPersonal(paths);
 		await loadDotEnv(paths.envPath);
 		if (command !== "init") {
 			await resolveLinearApiKey(paths.localPath);

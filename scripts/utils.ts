@@ -16,6 +16,7 @@ import type {
 	TicketRef,
 } from "./lib/adapters/types.js";
 import { fieldsOf, WRITERS, writeTickets } from "./lib/cycle-cache.js";
+import { checkLegacyPersonal } from "./lib/legacy-personal.js";
 import {
 	authMode,
 	createLinearClient,
@@ -299,6 +300,7 @@ function reportSearchRange(search: AncestorSearch | null): void {
 
 export async function loadConfig(): Promise<Config> {
 	const paths = getPaths();
+	checkLegacyPersonal(paths);
 	const { configPath, search } = paths;
 	let config: Config;
 	try {
@@ -325,6 +327,7 @@ export async function loadConfig(): Promise<Config> {
 
 export async function loadLocalConfig(): Promise<LocalConfig> {
 	const paths = getPaths();
+	checkLegacyPersonal(paths);
 	const { localPath, search } = paths;
 	try {
 		const fileContent = await fs.readFile(localPath, "utf-8");

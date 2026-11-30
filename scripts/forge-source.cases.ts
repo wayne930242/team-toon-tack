@@ -234,6 +234,10 @@ export function forgeSourceCases(fx: ForgeFixture): void {
 		const ws = fx.workspace(ISSUES);
 		const bin = mkdtempSync(path.join(tmpdir(), "ttt-nocli-"));
 		symlinkSync(process.execPath, path.join(bin, "bun"));
+		// Isolate the missing forge CLI, not git: legacy settings require an index check.
+		const git = Bun.which("git");
+		if (!git) throw new Error("git is required for this fixture");
+		symlinkSync(git, path.join(bin, "git"));
 		try {
 			const run = await runCli(ws, "sync.ts", [], { PATH: bin });
 			expect(run.exitCode).toBe(1);
