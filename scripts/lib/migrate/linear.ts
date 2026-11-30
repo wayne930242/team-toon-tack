@@ -51,6 +51,12 @@ import {
 	writeMapping,
 } from "./mapping.js";
 import {
+	checkDestination,
+	planFile,
+	savePersonalPlan,
+	verifiedPlan,
+} from "./personal-plan.js";
+import {
 	createIssues,
 	createLabels,
 	createRelations,
@@ -131,7 +137,7 @@ export async function migrateToLinear(request: MigrateRequest): Promise<void> {
  */
 async function withInterruptCleanup(run: () => Promise<void>): Promise<void> {
 	const onSignal = (signal: NodeJS.Signals) => {
-		if (!readMarkerSync()?.switch) rmSync(markerPath(), { force: true });
+		if (!readMarkerSync()?.plan_id) rmSync(markerPath(), { force: true });
 		process.exit(signal === "SIGINT" ? 130 : 143);
 	};
 	process.on("SIGINT", onSignal);
@@ -154,7 +160,7 @@ async function runMarkedRun(request: MigrateRequest): Promise<void> {
 	// One an earlier run left without a plan wrote nothing of the switch:
 	// this run starts over under its own
 	const earlier = await readMarker();
-	const plan = earlier?.switch;
+	const plan = verifiedPlan(earlier);
 	if (!plan) {
 		await writeMarker({
 			to: "linear",
@@ -180,7 +186,7 @@ async function runMarkedRun(request: MigrateRequest): Promise<void> {
 	} catch (error) {
 		// Its switch unplanned, or refused before its first write: nothing
 		// of the switch was written, so writing commands may run again
-		if (!(await readMarker())?.switch || error instanceof SwitchRefusedError) {
+		if (!(await readMarker())?.plan_id || error instanceof SwitchRefusedError) {
 			await removeMarker();
 		}
 		throw error;
@@ -217,6 +223,7 @@ async function resumeSwitch(
 	request.log(
 		`Finishing the switch to Linear team ${plan.team} that an earlier run planned at ${plan.planned_at}.`,
 	);
+	checkDestination(plan, mapping, request.team);
 	await applySwitch(plan, request, false);
 	await finishSwitch(mapping);
 }
@@ -226,6 +233,7 @@ async function finishSwitch(mapping: MigrationFile): Promise<void> {
 	mapping.finished_at = new Date().toISOString();
 	await writeMapping(mapping);
 	await removeMarker();
+	await fs.rm(planFile(), { force: true });
 }
 
 async function runMigration(options: MigrateOptions): Promise<void> {
@@ -326,8 +334,10 @@ async function runMigration(options: MigrateOptions): Promise<void> {
 	if (!marker) {
 		throw new MigrateError(`${markerPath()} is gone; rerun to migrate.`);
 	}
-	await writeMarker({ ...marker, switch: plan });
-	const stored = (await readMarker())?.switch;
+	checkDestination(plan, mapping);
+	const plan_id = await savePersonalPlan(plan, config, options.localConfig);
+	await writeMarker({ ...marker, plan_id });
+	const stored = verifiedPlan(await readMarker());
 	if (!stored) {
 		throw new MigrateError(`${markerPath()} lost its plan; rerun to migrate.`);
 	}

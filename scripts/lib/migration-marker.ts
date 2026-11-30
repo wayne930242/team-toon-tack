@@ -69,7 +69,8 @@ export interface MigrationMarker {
 	pid?: number;
 	host?: string;
 	/** Absent until the run has planned its switch */
-	switch?: SwitchPlan;
+	switch?: SwitchPlan; // Legacy repo-carried plans are not trusted.
+	plan_id?: string;
 }
 
 /** The marker of the `.ttt` at `baseDir` (default: the one commands use). */
@@ -155,7 +156,7 @@ export async function refuseDuringMigration(
  */
 export function migrationInProgressMessage(file: string): string {
 	const marker = readMarkerSync(file);
-	if (marker?.switch) {
+	if (marker?.plan_id || marker?.switch) {
 		return `A migration to Linear did not finish its switch (${file}): until it does, work orders, cycle.toon, and the local board may name one ticket by two ids, so nothing is written. If no 'ttt migrate' runs, run 'ttt migrate --to linear' to finish it; do not remove the file.`;
 	}
 	const here = marker?.pid !== undefined && marker.host === os.hostname();

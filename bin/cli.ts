@@ -6,6 +6,7 @@ import { enterCommand, isResolveInit } from "../scripts/lib/command-entry.js";
 import { loadDotEnv, resolveLinearApiKey } from "../scripts/lib/env.js";
 import { checkLegacyPersonal } from "../scripts/lib/legacy-personal.js";
 import { prepareLinearAuth } from "../scripts/lib/linear-auth.js";
+import { verifiedPlan } from "../scripts/lib/migrate/personal-plan.js";
 import { readMarkerSync } from "../scripts/lib/migration-marker.js";
 import { checkedProject } from "../scripts/lib/project-store.js";
 import { findAncestorWithTtt, getPaths } from "../scripts/utils.js";
@@ -251,7 +252,7 @@ async function main() {
 	// and the user's shell-level key would appear to point to the saved
 	// workspace.
 	const offlineResume =
-		command === "migrate" && Boolean(readMarkerSync()?.switch);
+		command === "migrate" && Boolean(verifiedPlan(readMarkerSync()));
 	const pathsOnly = command === "config" && commandArgs[0] === "paths";
 	if (dir !== null && !offlineResume && !pathsOnly) {
 		const paths = getPaths();

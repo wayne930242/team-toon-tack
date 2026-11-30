@@ -782,6 +782,18 @@ describe("ttt migrate --to linear", () => {
 		expect(config.source.type).toBe("linear");
 		const marker = path.join(ws.dir, "migration.toon");
 		expect(existsSync(marker)).toBe(true);
+		const privatePlan = path.join(
+			path.dirname(fixtureConfig(ws.dir)),
+			"migration.json",
+		);
+		expect(existsSync(privatePlan)).toBe(true);
+		const savedPlan = readFileSync(privatePlan);
+		rmSync(privatePlan);
+		const refused = await migrate(ws, []);
+		expect(refused.exitCode).toBe(1);
+		expect(refused.requests).toEqual([]);
+		writeFileSync(privatePlan, savedPlan, { mode: 0o600 });
+		expect(readFileSync(marker, "utf8")).not.toContain("current_user");
 		const linear = { LINEAR_API_KEY: "test-key" };
 		const estimate = await runLocal(ws, "estimate.ts", ["ENG-1", "2"], linear);
 		expect(estimate.exitCode).not.toBe(0);

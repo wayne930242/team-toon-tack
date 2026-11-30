@@ -120,7 +120,7 @@ async function migrate(): Promise<void> {
 	} catch (error) {
 		if (!parsed.dryRun && !(error instanceof MigrateBusyError)) {
 			console.error(
-				(await readMarker())?.switch
+				(await readMarker())?.plan_id
 					? "The switch to Linear is unfinished: commands that write refuse until a rerun of the same command finishes it. Nothing is lost."
 					: "The source is still local. Nothing is lost: rerun the same command to continue where it stopped.",
 			);
