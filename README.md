@@ -2,7 +2,7 @@
 
 [繁體中文](./README.zh-TW.md) | English
 
-`ttt` is a task CLI for Linear, Trello, a local board, GitHub issues, or GitLab issues (in preview), built for coding agents such as Claude Code and Codex.
+`ttt` is a task CLI for Linear, Trello, a local board, GitHub issues, or GitLab issues, built for coding agents such as Claude Code and Codex.
 Agents can read cycle data from a local TOON cache instead of making repeated API or MCP calls.
 
 ## Why ttt
@@ -180,11 +180,10 @@ It refuses in two ways after writing, and takes back its own part each time:
 The proof has limits, since GitHub has no compare-and-set. It tells two claimers apart only when they are different logins and neither was assigned before the claim. When one of them was already assigned, or the same login claims from two machines, that claim adds no assignee for the other to see, and both can exit 0. In those cases a GitHub claim is no safer than a Linear one, which reads the ticket first and can still race.
 A short window also remains in which a partial claim's undo can remove the label of a claimer who was assigned after the undo's last read.
 
-### GitLab (preview)
+### GitLab
 
 A GitLab workspace works on the plain issues of one project through the logged-in [GitLab CLI](https://gitlab.com/gitlab-org/cli); ttt runs `glab api` and never reads the token.
 The token needs the `api` scope; with `read_api` only, reads work and every write fails naming the scope.
-GitLab support is a preview until its live check has run against a real GitLab.
 
 ```bash
 glab auth login --hostname gitlab.com
@@ -650,7 +649,7 @@ Keep `.ttt` out of Git.
 
 ### Linear, Trello, local board, GitHub, and GitLab concepts
 
-| Concept | Linear | Trello | Local board | GitHub | GitLab (preview) |
+| Concept | Linear | Trello | Local board | GitHub | GitLab |
 | --- | --- | --- | --- | --- | --- |
 | Container | Team | Board | Team key in `board.toon` | One repository | One project |
 | Task | Issue | Card | `issues/<KEY>-<n>.toon` | Issue (`<KEY>-<number>`; pull requests refused) | Plain issue (`<KEY>-<IID>`; merge requests, incidents, and work items refused) |

@@ -6,7 +6,7 @@ description: GitHub and GitLab issues (source github, gitlab): init through gh o
 
 A workspace whose `config.toon` has `source: { type: github }` works on the issues of one repository through the logged-in GitHub CLI; one with `source: { type: gitlab }` works on the plain issues of one project through the logged-in GitLab CLI.
 ttt runs `gh api` or `glab api`; it never reads or prints the token.
-Everything below is GitHub's; [GitLab](#gitlab-preview) lists what differs there.
+Everything below is GitHub's; [GitLab](#gitlab) lists what differs there.
 
 ## Setup
 
@@ -83,9 +83,7 @@ A partial claim's undo can, in a short window, remove the label of a claimer ass
 - A repo this login cannot read fails the command naming the repo; it is never reported as "not found".
 - 401, 403, 429, and 5xx answers fail the command (`GitHub API error (<status>)`); only a 404 on an issue reads as "not found".
 
-## GitLab (preview)
-
-GitLab is a preview until its live check has run against a real GitLab; tell the user so when they set it up.
+## GitLab
 
 ```bash
 glab auth login --hostname gitlab.com   # once; the token needs the api scope

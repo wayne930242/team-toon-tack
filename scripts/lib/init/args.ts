@@ -251,7 +251,7 @@ GITHUB SOURCE (statuses from labels the repo already has; ttt never creates one)
   Without --repo, the repo of 'git remote get-url origin' on that host.
   Init never creates labels.
 
-GITLAB SOURCE (preview; plain issues of one project, statuses from its labels):
+GITLAB SOURCE (plain issues of one project, statuses from its labels):
   --project <path>      The project path, nested groups too (group/sub/name)
   --host <host>         GitLab host (default: gitlab.com)
   --key <KEY>           Ticket key (default: the project name upper-cased)

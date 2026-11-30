@@ -2,7 +2,7 @@
 
 繁體中文 | [English](./README.md)
 
-`ttt` 是給 Claude Code、Codex 等程式開發代理使用的任務指令工具，支援 Linear、Trello、本機看板、GitHub issue 和 GitLab issue（預覽）。
+`ttt` 是給 Claude Code、Codex 等程式開發代理使用的任務指令工具，支援 Linear、Trello、本機看板、GitHub issue 和 GitLab issue。
 代理可以直接從本機的 TOON 快取讀取週期資料，不必反覆呼叫 API 或 MCP。
 
 ## 為什麼用 ttt
@@ -180,11 +180,10 @@ GitHub issue 沒有優先度或估點欄位，所以 `--priority` 和 `--estimat
 GitHub 沒有比較後寫入（compare-and-set），這個驗證因此有其限度。它只分得出兩個不同帳號、而且領票前都還沒被指派的領票者。若其中一方先前已被指派，或同一個帳號從兩台機器領票，該次領票不會新增負責人，另一方看不到它，兩邊都可能以 0 結束。這些情況下，GitHub 的領票不比 Linear 安全：Linear 會先讀票，仍可能撞上。
 另外還留有一個短暫的空檔：只寫成一半的領票在收回時，可能拿掉另一位領票者的標籤，只要對方是在收回前最後一次讀取之後才被指派。
 
-### GitLab（預覽）
+### GitLab
 
 GitLab 工作區透過已登入的 [GitLab CLI](https://gitlab.com/gitlab-org/cli) 處理單一專案的一般 issue；ttt 執行 `glab api`，從不讀取權杖。
 權杖需要 `api` 範圍；只有 `read_api` 時，讀取可以用，每個寫入都會失敗並指出缺少的範圍。
-GitLab 支援在對真正的 GitLab 跑過實機檢查之前，都屬於預覽。
 
 ```bash
 glab auth login --hostname gitlab.com
@@ -650,7 +649,7 @@ ttt capabilities --toon   # 同樣內容，輸出為一份 TOON 文件
 
 ### Linear、Trello、本機看板、GitHub 與 GitLab 用語對照
 
-| 概念 | Linear | Trello | 本機看板 | GitHub | GitLab（預覽） |
+| 概念 | Linear | Trello | 本機看板 | GitHub | GitLab |
 | --- | --- | --- | --- | --- | --- |
 | 任務集合 | 團隊 | 看板 | `board.toon` 內的團隊代碼 | 單一儲存庫 | 單一專案 |
 | 任務 | Issue | 卡片 | `issues/<KEY>-<n>.toon` | Issue（`<KEY>-<編號>`；拒絕 pull request） | 一般 issue（`<KEY>-<IID>`；拒絕 merge request、incident 和 work item） |
