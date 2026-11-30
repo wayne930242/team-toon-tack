@@ -370,6 +370,7 @@ ttt done                                     # Complete the sole in-progress tas
 ttt done MP-123 MP-124 --message 'Merged'    # Use one message for both tickets
 ttt done MP-123 --from-remote                 # Bypass the cache or complete directly from Todo
 ttt done MP-123 --commit 1a2b3c4 --repo ~/projects/app  # Record an earlier commit in another checkout
+ttt done MP-123 --force                       # Complete a ticket a work order still holds
 ```
 
 Without `--from-remote`, tickets must be in progress unless they qualify for a skip; `--from-remote` can complete a Todo ticket without an intermediate In Progress transition.
@@ -381,6 +382,7 @@ Tickets already done, or already at the testing status under `strict_review`, ar
 Each ticket gets a result line; after validation, a failing ticket does not stop the rest, and any failure gives a nonzero exit code.
 With `--message`, exit 0 means the completion comment exists at the source; if the status moved but the comment failed, `done` reports `the completion comment is missing` and exits 1, and a rerun posts the comment once.
 Use [`ttt order`](#ttt-order) to close an entire train batch after merge.
+A ticket that a work order on this machine still holds (in progress or in review, the order not closed, a handed-off copy included) is refused before anything moves: the order's writer closes it after the merge with `ttt order close`. `--force` completes it anyway, with a warning.
 
 ### `ttt status`
 
@@ -527,10 +529,10 @@ ttt order set app/2026-11-11-a MP-1 --branch feat/mp-1 --mr '!812' --head 1a2b3c
 ttt order review app/2026-11-11-a MP-1
 ttt order train app/2026-11-11-a --branch agent-train/2026-11-11-a --mr '!900'
 ttt order seal app/2026-11-11-a --gated-head 5d6e7f8
-ttt order export app/2026-11-11-a --handoff
+ttt order export app/2026-11-11-a --handoff --to-pr 900   # into the train MR's description
 
 # Integrator: import before closing the merged batch
-glab mr view 900 | ttt order import -
+ttt order import --from-pr 900
 ttt order close app/2026-11-11-a --merged 9a8b7c6 --version v1.2.0 --dry-run
 ttt order close app/2026-11-11-a --merged 9a8b7c6 --version v1.2.0
 ```
@@ -548,11 +550,12 @@ ttt order close app/2026-11-11-a --merged 9a8b7c6 --version v1.2.0
 | `rework` | Send a ticket back to in-progress within the order. |
 | `return` | Hand tickets back with their history. |
 | `carry` | Bring tickets and their history into another order (`--to`, `--from`, `--text`). |
-| `export` | Print a transferable block; `--handoff` makes the local copy read-only. |
-| `import` | Read a handed-off order or a return notice (`--id`, `--force`, `--returns`, `--order`). |
+| `export` | Print a transferable block; `--handoff` makes the local copy read-only; `--to-pr <n>` (GitHub, GitLab) also writes it into that pull or merge request's description. |
+| `import` | Read a handed-off order or a return notice (`--id`, `--force`, `--returns`, `--order`); `--from-pr <n>` reads the order from a pull or merge request's description. |
 | `reclaim` | Take back the pen if the order came back without an export. |
 | `close` | Complete the batch after merge. |
 
+A train ticket is closed by the order's current writer after the merge (`ttt order close`); the coordinator only confirms it closed, and `ttt done` refuses it while the order holds it.
 See [Work orders](./docs/work-orders.md) for the full rules and command arguments.
 
 ### `ttt migrate`

@@ -10,7 +10,7 @@ Importing it makes you the order's one writer; the coordinator's copy is read-on
 
 ## At receipt
 
-1. Import from the checkout that holds `.ttt`: `glab mr view <n> -R <repo> | ttt order import -` (GitHub: `gh pr view <n> -R <repo> --json body -q .body | ttt order import -`; a saved file: `ttt order import <file>`). Import takes only a block exported with `--handoff`; a plain export is refused, so ask the coordinator for the handoff block.
+1. Import from the checkout that holds `.ttt`: on a GitHub or GitLab workspace, `ttt order import --from-pr <n>`; else `glab mr view <n> -R <repo> | ttt order import -` (GitHub: `gh pr view <n> -R <repo> --json body -q .body | ttt order import -`; a saved file: `ttt order import <file>`). Import takes only a block exported with `--handoff`; a plain export is refused, so ask the coordinator for the handoff block.
 2. `ttt order show <order>`: check the ticket list against what you were told rides the train, the gated head against the train's head, and each ticket's review and test runs. A review marked `stale` was given on an older head. While the gated head is the head you merge, reuse the recorded runs instead of running them again.
 
 ## While integrating
@@ -22,7 +22,7 @@ Importing it makes you the order's one writer; the coordinator's copy is read-on
 | A ticket is void (canceled, duplicate) | `ttt order drop <order> <ticket> --reason "<why>"` |
 | A ticket is pulled out of the batch by a revert or a cut | `ttt order drop <order> <ticket> --reason "<why>" --notice`, and send the printed notice block to the coordinator |
 | A ticket was dropped from an order that has since closed | `ttt order return <order> <ticket>...`: nothing changes, and the printed notice block goes to the coordinator |
-| The whole train goes back | `ttt order export <order> --handoff` into the return message; the coordinator imports it |
+| The whole train goes back | `ttt order export <order> --handoff --to-pr <n>` (or `--handoff` alone, into the return message); the coordinator imports it |
 
 `return` moves the ticket to in-progress at the source with the assignee unchanged, and the notice carries the ticket's whole record, so the coordinator's `carry` takes branch, MR, head, review, and test runs into its next order.
 For a ticket that will ride a later train use `return`, not `drop`: the coordinator's copy is read-only and learns of a drop only when the order itself comes back.
@@ -38,6 +38,9 @@ Repeating `return` prints the notice again and changes nothing.
 3. Exit code 1 means a ticket failed and the order stays `merged`: fix the cause named on that ticket's line and rerun the same command. Done tickets are skipped, and no comment is posted twice. One close of an order runs at a time; a second waits for the first. With `status_source: local`, close still completes the tickets at the source.
 
 `close` is what records the merge on each ticket, so a train's tickets are never closed one by one with `ttt done`.
+
+When the car's tickets ride a work order, the order's current writer closes them after the merge (`ttt order close`), and the coordinator only confirms on the notice that they are closed. A ticket outside any order is closed by the coordinator. The todo panel and the board never close tickets.
+Send the coordinator the "landed" notice after `close` exits 0.
 
 | `close` says | Do |
 |--------------|----|

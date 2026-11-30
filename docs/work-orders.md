@@ -87,6 +87,30 @@ Keeping it changes the batch, so a sealed imported copy reopens and loses its ga
 When the input contains both an order block and a return notice, use `--order` or `--returns` to select which to import.
 Write commands refuse on a handed-off copy: import the returned order, or use `reclaim` if it was returned without an export.
 
+## Orders on pull and merge requests
+
+On a GitHub or GitLab workspace the order can travel in the train's pull or merge request description of the workspace's repo.
+`export <id> --handoff --to-pr <n>` hands the copy off, writes the block between `<!-- ttt-order:start -->` and `<!-- ttt-order:end -->`, keeps the rest of the description byte for byte, and reads it back; a description without the markers gets them appended after its text.
+`import --from-pr <n>` reads only between the markers, with the same checks as any import.
+`<n>` is `42`, `#42` or `!42`, `<repo>#42`, or the pull or merge request URL; an issue, another repo, or another host is refused.
+`export --to-pr` without `--handoff` keeps the PR's block current while this copy stays the writer.
+
+`export --to-pr` refuses from a handed-off copy, and over the PR's block of another order or of a newer revision, so a stale copy never replaces the handoff the receiver waits for.
+If the description cannot be written after the handoff, the command exits 1: take the copy back with `reclaim` and export again.
+Other sources refuse `--to-pr` and `--from-pr`; paste the printed block instead.
+
+```bash
+ttt order export app/2026-11-11-a --handoff --to-pr 900   # coordinator
+ttt order import --from-pr 900                           # integrator
+```
+
+## Who closes a ticket
+
+When the car's tickets ride a work order, the order's current writer closes them after the merge (`ttt order close`), and the coordinator only confirms on the notice that they are closed. A ticket outside any order is closed by the coordinator. The todo panel and the board never close tickets.
+
+`ttt done` refuses a ticket that an order on this machine still holds in progress or in review while the order is not closed, a handed-off copy included, and names the order's close; `--force` completes it anyway, with a warning.
+On the integrator's "landed" notice, the coordinator confirms with `ttt show <ticket> --remote` that the order closed it.
+
 ## Close after merge
 
 Run `close --merged <sha>` after the train has merged; `--dry-run` previews without writing.
@@ -116,8 +140,8 @@ Rerun after resolving the failures; tickets already done are skipped and not com
 | `rework` | `<id> <ticket> --reason <text>` |
 | `return` | `<id> <ticket>... --reason <text>` (reason optional on closed orders) |
 | `carry` | `<ticket>... --to <id\|auto> [--project <p>] [--from <id> \| --text <file\|->]` |
-| `export` | `<id> [--handoff]` |
-| `import` | `<file\|-> [--id <id>] [--force] [--returns \| --order]` |
+| `export` | `<id> [--handoff] [--to-pr <n>]` |
+| `import` | `<file\|-> \| --from-pr <n> [--id <id>] [--force] [--returns \| --order]` |
 | `reclaim` | `<id>` |
 | `close` | `<id> --merged <sha> [--version <v>] [--dry-run]` |
 

@@ -87,6 +87,30 @@ ttt order carry MP-2 --to auto --project app --text notice.md
 輸入同時有工單區塊和退回通知時，用 `--order` 或 `--returns` 指定要匯入哪一種。
 已交接的副本會拒絕寫入指令：請匯入退回的工單；若對方退回卻沒有匯出，則用 `reclaim` 取回寫入權。
 
+## 放在 pull request 與 merge request 的工單
+
+GitHub 或 GitLab 工作區的工單，可以放在該工作區儲存庫裡列車 pull request 或 merge request 的說明中。
+`export <id> --handoff --to-pr <n>` 會交出本機副本，把區塊寫在 `<!-- ttt-order:start -->` 與 `<!-- ttt-order:end -->` 之間，說明的其餘內容一個位元組也不改，寫完再讀回確認；說明裡沒有這兩個標記時，會接在原文之後補上。
+`import --from-pr <n>` 只讀標記之間的內容，檢查與一般匯入相同。
+`<n>` 可以是 `42`、`#42` 或 `!42`、`<repo>#42`，或 pull request、merge request 的網址；issue、其他儲存庫或其他主機一律拒絕。
+不加 `--handoff` 的 `export --to-pr` 用來更新 PR 上的區塊，本機副本仍是寫入者。
+
+`export --to-pr` 會拒絕從已交接的副本匯出，也拒絕覆蓋 PR 上屬於別張工單或版本較新的區塊，所以舊副本不會蓋掉接收方等著匯入的交接。
+交接後若寫不進說明，指令以 1 結束：用 `reclaim` 取回副本再匯出一次。
+其他任務來源會拒絕 `--to-pr` 與 `--from-pr`；請改貼印出的區塊。
+
+```bash
+ttt order export app/2026-11-11-a --handoff --to-pr 900   # 協調者
+ttt order import --from-pr 900                           # 整合者
+```
+
+## 誰來結案
+
+車上的票跟著工單走時，由工單目前的寫入者在合併後結案（`ttt order close`），協調者只在收到通知時確認票已結案。不在任何工單上的票由協調者結案。todo 面板和看板從不結案。
+
+本機工單仍持有的票（工單未結案，票在進行中或審查中，已交接的副本也算），`ttt done` 會拒絕並指出該工單的結案指令；`--force` 會照樣完成，並印出警告。
+收到整合者「已合併」的通知時，協調者用 `ttt show <ticket> --remote` 確認工單已把票結案。
+
 ## 合併後結案
 
 列車合併後執行 `close --merged <sha>`；`--dry-run` 只預覽，不寫入。
@@ -116,8 +140,8 @@ ttt order carry MP-2 --to auto --project app --text notice.md
 | `rework` | `<id> <ticket> --reason <text>` |
 | `return` | `<id> <ticket>... --reason <text>`（工單已結案時可省略原因） |
 | `carry` | `<ticket>... --to <id\|auto> [--project <p>] [--from <id> \| --text <file\|->]` |
-| `export` | `<id> [--handoff]` |
-| `import` | `<file\|-> [--id <id>] [--force] [--returns \| --order]` |
+| `export` | `<id> [--handoff] [--to-pr <n>]` |
+| `import` | `<file\|-> \| --from-pr <n> [--id <id>] [--force] [--returns \| --order]` |
 | `reclaim` | `<id>` |
 | `close` | `<id> --merged <sha> [--version <v>] [--dry-run]` |
 

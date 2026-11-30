@@ -18,7 +18,7 @@ From a checkout that has no `.ttt` above it (a worktree outside the project), ad
 1. Claim before dispatch: `ttt claim <ticket> --order auto --project <repo dir name>`. `auto` is the project's open order; after a seal it opens the next one.
 2. When the worker reports, record it: `ttt order set <order> <ticket> --branch <b> --mr <!n> --head <sha> --review "<verdict>"`, plus one `--tests "<command with filter> @ <sha> = <result>"` per run. The train and the integrator reuse recorded runs instead of running them again.
 3. When its merge request is open and its review is clean: `ttt order review <order> <ticket>` moves it to the testing status and keeps the assignee.
-4. A ticket that rides a train is Done when the train merges: the integrator's `ttt order close` completes the whole order then. `ttt done` on it earlier reports work that is not on the integration branch.
+4. A ticket that rides a train is Done when the train merges: the order's writer closes it with `ttt order close`. On the integrator's "landed" notice, confirm with `ttt show <ticket> --remote` that the order closed it; never run `ttt done` on it. `ttt done` refuses a ticket an unclosed order on this machine holds, your handed-off copy included; its `--force` is only for a ticket that truly left the train.
 
 A review is bound to the head it was recorded on.
 When the head moves afterwards, `show` marks it `stale: reviewed <old>, head now <new>`: get the new head reviewed and record the verdict with `set --review`, or the integrator receives a stale review.
@@ -44,11 +44,15 @@ On a sealed order it also reopens the order and clears the gated head, because t
 
 1. Link the train: `ttt order train <order> --branch <train branch> --mr <!n>`. A train rebuilt under a new name is recorded the same way; the order's code need not match the train's name.
 2. When the train's closing gate is green, seal on the gated head: `ttt order seal <order> --gated-head <sha>`. Every ticket must be in review, dropped, or returned, so first drop the ones still in progress (first row above). Each ticket in review needs a head and a review recorded on it (`ttt order set <order> <ticket> --head <sha> --review "<verdict>"`); seal refuses a missing head or a missing or stale review. `--force` seals over it only when whoever owns the train accepts the gap.
-3. `ttt order export <order> --handoff`, and put the printed block in the train's merge request description under `Work order`. Your copy is read-only from here. A plain `export` (without `--handoff`) is for reading: `import` refuses it, because you could still write.
+3. On GitHub or GitLab: `ttt order export <order> --handoff --to-pr <n>` writes the block into the train's pull or merge request description and keeps the rest of it. Elsewhere: `ttt order export <order> --handoff`, and put the printed block in the train's merge request description under `Work order`. Your copy is read-only from here, and `--to-pr` refuses to write it over the integrator's newer block. A plain `export` (without `--handoff`) is for reading: `import` refuses it, because you could still write.
 
 ## After the handoff
 
 - **A return notice** (a `toon ttt-return` block from the integrator): `ttt order carry <tickets> --to auto --project <p> --text <file|->` takes the tickets on and records the notice on your copy. To record it without carrying: `ttt order import <file|->`. A text that holds both the order block and a notice needs `--returns`.
 - **The whole train comes back**: `ttt order import <file|->` of the integrator's `export --handoff` block makes you the writer again; your own block from the MR description does not (import refuses it as not newer); when no block came back, `ttt order reclaim <order>`. Then `rework` the tickets that need fixing, record the fixes, seal with the new gated head, and export again.
+
+## Who closes
+
+When the car's tickets ride a work order, the order's current writer closes them after the merge (`ttt order close`), and the coordinator only confirms on the notice that they are closed. A ticket outside any order is closed by the coordinator. The todo panel and the board never close tickets.
 
 `ttt order show <order>` prints every ticket's state and history and the order's log; `ttt order --help` lists every command.

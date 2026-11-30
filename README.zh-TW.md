@@ -370,6 +370,7 @@ ttt done                                     # 完成唯一一張進行中的票
 ttt done MP-123 MP-124 --message 'Merged'    # 兩張票共用一則說明
 ttt done MP-123 --from-remote                 # 略過快取，或直接從 Todo 完成
 ttt done MP-123 --commit 1a2b3c4 --repo ~/projects/app  # 記下另一個工作副本裡較早的 commit
+ttt done MP-123 --force                       # 完成仍在工單上的票
 ```
 
 不用 `--from-remote` 時，除非票已符合略過條件，否則必須在進行中；用 `--from-remote` 可以直接完成 Todo 的票，不必先轉為 In Progress。
@@ -381,6 +382,7 @@ ttt done MP-123 --commit 1a2b3c4 --repo ~/projects/app  # 記下另一個工作�
 每張票都有一行結果；驗證通過後，單張票的失敗不會中斷其餘票，但只要有失敗，結束代碼就不為零。
 加上 `--message` 時，結束代碼為 0 代表來源上已有完成留言；若狀態已移動但留言失敗，`done` 會回報 `the completion comment is missing` 並以 1 結束，重跑時只會補貼一次留言。
 列車合併後若要整批結案，請用 [`ttt order`](#ttt-order)。
+本機工單仍持有的票（工單未結案，票在進行中或審查中，已交接的唯讀副本也算）會在任何變更前被拒絕：這種票由工單的寫入者在合併後用 `ttt order close` 結案。`--force` 會照樣完成，並印出警告。
 
 ### `ttt status`
 
@@ -527,10 +529,10 @@ ttt order set app/2026-11-11-a MP-1 --branch feat/mp-1 --mr '!812' --head 1a2b3c
 ttt order review app/2026-11-11-a MP-1
 ttt order train app/2026-11-11-a --branch agent-train/2026-11-11-a --mr '!900'
 ttt order seal app/2026-11-11-a --gated-head 5d6e7f8
-ttt order export app/2026-11-11-a --handoff
+ttt order export app/2026-11-11-a --handoff --to-pr 900   # 寫進列車 MR 的說明
 
 # 整合者：先匯入，合併後再整批結案
-glab mr view 900 | ttt order import -
+ttt order import --from-pr 900
 ttt order close app/2026-11-11-a --merged 9a8b7c6 --version v1.2.0 --dry-run
 ttt order close app/2026-11-11-a --merged 9a8b7c6 --version v1.2.0
 ```
@@ -548,11 +550,12 @@ ttt order close app/2026-11-11-a --merged 9a8b7c6 --version v1.2.0
 | `rework` | 在同一張工單把票送回進行中。 |
 | `return` | 把票連同紀錄退回。 |
 | `carry` | 把票連同紀錄帶到另一張工單（`--to`、`--from`、`--text`）。 |
-| `export` | 印出可交接的區塊；`--handoff` 會將本機副本改為唯讀。 |
-| `import` | 讀取已交接的工單或退回通知（`--id`、`--force`、`--returns`、`--order`）。 |
+| `export` | 印出可交接的區塊；`--handoff` 會將本機副本改為唯讀；`--to-pr <n>`（GitHub、GitLab）同時寫進該 pull request 或 merge request 的說明。 |
+| `import` | 讀取已交接的工單或退回通知（`--id`、`--force`、`--returns`、`--order`）；`--from-pr <n>` 從 pull request 或 merge request 的說明讀取工單。 |
 | `reclaim` | 對方退回工單卻未匯出時，取回寫入權。 |
 | `close` | 合併後整批結案。 |
 
+列車上的票由工單目前的寫入者在合併後結案（`ttt order close`）；協調者只確認票已結案，工單仍持有票時 `ttt done` 會拒絕。
 完整規則與指令參數請見 [工單](./docs/work-orders.zh-TW.md)。
 
 ### `ttt migrate`

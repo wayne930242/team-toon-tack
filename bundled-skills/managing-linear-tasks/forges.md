@@ -109,3 +109,9 @@ Claims follow the same proof. GitLab's assignee write replaces the whole list, s
 | `GitLab kept one assignee ... set source.gitlab.multi_assignee to false` | The config says several, the project keeps one; the claim took its label back | Set the key to `false`, then claim again |
 | `cannot be assigned in <project>` | You are no member of the project | Ask the user for membership |
 | `glab is not logged in to <host>` | No token, or one GitLab refused | Ask the user to run `glab auth login --hostname <host>` |
+
+## Work orders on pull and merge requests
+
+A train's work order can live in its pull or merge request description: `ttt order export <id> --handoff --to-pr <n>` (coordinator) and `ttt order import --from-pr <n>` (integrator); see `ttt skill managing-linear-tasks orders-coordinator` and `orders-integrator`.
+A PR number is taken here because it names a pull request, not a ticket; an issue, another repo, or another host is refused.
+`export --to-pr` refuses from a handed-off copy and over the PR's block of another order or a newer revision: import that block, or ask its writer.
