@@ -168,6 +168,32 @@ test("sync (Linear): --update pushes a local claim to In Progress and a local co
 	assert.deepEqual(readLocalStatuses(ws), { "MP-1": "in-progress" });
 });
 
+test("sync (Linear): F006 a malformed ticket id exits 2 before any write, never a bulk sync", async () => {
+	const ws = makeLinearWorkspace(
+		{ "MP-1": { state: "s-todo" }, "MP-2": { state: "s-progress" } },
+		{ localConfig: { status_source: "local" } },
+	);
+	editCycle(ws, (d) => {
+		d.tasks[0].localStatus = "in-progress";
+		d.tasks[1].localStatus = "completed";
+	});
+	const before = readFileSync(path.join(ws.dir, "cycle.toon"), "utf8");
+	for (const args of [
+		["MP_1", "--update"],
+		["--update", "not an id"],
+		["MP-1", "MP-2", "--update"],
+	]) {
+		const run = await runCli(ws, "sync.ts", args);
+		assert.equal(run.exitCode, EXIT_CODES.usage, `${args}: ${run.stderr}`);
+		assert.deepEqual(run.requests, [], `${args} sent requests`);
+		assert.equal(readFileSync(path.join(ws.dir, "cycle.toon"), "utf8"), before);
+	}
+	assert.deepEqual(
+		[readRemote(ws)["MP-1"].status, readRemote(ws)["MP-2"].status],
+		["Todo", "In Progress"],
+	);
+});
+
 // --- Trello ---------------------------------------------------------------
 
 const CARDS = {

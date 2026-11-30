@@ -1,5 +1,5 @@
 import { sourceOf } from "./lib/adapters/registry.js";
-import { reportError, result } from "./lib/machine/index.js";
+import { fail, reportError, result } from "./lib/machine/index.js";
 import { lastPush } from "./lib/sync/push.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
@@ -27,7 +27,9 @@ Arguments:
               GitLab group/project#42; a pull or merge request is
               refused). A ticket the
               source does not have (exit 7), or a failed lookup, exits
-              nonzero and changes nothing. With --update, only this ticket is pushed.
+              nonzero and changes nothing; a malformed id, or a second
+              one, exits 2 before any request. With --update, only this
+              ticket is pushed.
 
 Options:
   --all       Sync all issues regardless of status (default: only Todo/In Progress)
@@ -74,10 +76,24 @@ Examples:
 	const { outputPath } = getPaths();
 	const source = sourceOf(config);
 
-	// Parse issue ID argument (if provided)
-	const singleArg = args.find(
-		(arg) => !arg.startsWith("-") && source.singleIssueId.test(arg),
-	);
+	// The one positional is a ticket id: a malformed one, or a second one,
+	// is a usage error before any read or write, never a full sync
+	const positionals = args.filter((arg) => !arg.startsWith("-"));
+	if (positionals.length > 1) {
+		fail(
+			"usage",
+			`ttt sync takes one ticket id; got ${positionals.join(", ")}. Nothing synced.`,
+			{ ids: positionals },
+		);
+	}
+	const singleArg = positionals[0];
+	if (singleArg !== undefined && !source.singleIssueId.test(singleArg)) {
+		fail(
+			"usage",
+			`"${singleArg}" is not a ticket id of this source (e.g. MP-123). Nothing synced.`,
+			{ input: singleArg },
+		);
+	}
 	const singleIssueId =
 		singleArg === undefined ? undefined : resolveTicketInput(config, singleArg);
 
