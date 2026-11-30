@@ -277,10 +277,14 @@ export function classify(error: unknown): MachineError {
 	const links = chain(error);
 	const absent = links.some((link) => link.absent === true);
 	const status = statusOf(links);
-	const type = (error as { type?: unknown } | null)?.type;
+	// Only a type the answer named (a GraphQL error's extensions.type): the
+	// Linear SDK guesses one from the status when there is none, which the
+	// status table decides better
+	const named = (error as { errors?: { type?: unknown }[] } | null)?.errors?.[0]
+		?.type;
 	const linearType =
-		typeof type === "string" && Object.hasOwn(LINEAR_TYPES, type)
-			? LINEAR_TYPES[type]
+		typeof named === "string" && Object.hasOwn(LINEAR_TYPES, named)
+			? LINEAR_TYPES[named]
 			: undefined;
 	// A GraphQL error comes as 400 or 200: its type says more than the status
 	if (status !== undefined && !(status === 400 && linearType)) {

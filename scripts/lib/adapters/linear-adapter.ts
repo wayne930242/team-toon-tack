@@ -46,15 +46,9 @@ export class LinearAdapter implements TaskSourceAdapter {
 	}
 
 	/** Only proves the credential works: `viewer` is the app under an OAuth app actor, and nothing here treats it as "me". */
-	async validateConnection(): Promise<boolean> {
-		try {
-			await this.client.viewer;
-			return true;
-		} catch (error) {
-			// Refused is false; a failure to ask (429, 5xx, network) is thrown
-			if (error instanceof AuthenticationLinearError) return false;
-			throw error;
-		}
+	async validateConnection(): Promise<void> {
+		// A refusal throws as any failure does: its status says which
+		await this.client.viewer;
 	}
 
 	async getTeams(): Promise<SourceTeam[]> {

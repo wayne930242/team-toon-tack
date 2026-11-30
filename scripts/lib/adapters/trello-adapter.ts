@@ -44,8 +44,8 @@ export class TrelloAdapter implements TaskSourceAdapter {
 		this.client = new TrelloClient(apiKey, token);
 	}
 
-	async validateConnection(): Promise<boolean> {
-		return this.client.validateCredentials();
+	async validateConnection(): Promise<void> {
+		await this.client.checkCredentials();
 	}
 
 	async getTeams(): Promise<SourceTeam[]> {

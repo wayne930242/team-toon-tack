@@ -101,9 +101,8 @@ export class GitLabAdapter implements TaskSourceAdapter {
 	 * True when the login can read the project. A project it cannot read
 	 * throws, naming it: it is never reported as "not found".
 	 */
-	async validateConnection(): Promise<boolean> {
+	async validateConnection(): Promise<void> {
 		await this.readProject();
-		return true;
 	}
 
 	/** The user the transport is authenticated as. */

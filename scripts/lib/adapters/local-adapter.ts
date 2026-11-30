@@ -23,7 +23,7 @@ import type {
 	LocalRelationType,
 	LocalStatusDef,
 } from "../local/types.js";
-import { failedWrite } from "../machine/index.js";
+import { failedWrite, TttError } from "../machine/index.js";
 import { getPaths } from "../paths.js";
 import type {
 	CreateIssueOptions,
@@ -232,8 +232,13 @@ export class LocalAdapter implements TaskSourceAdapter {
 		}
 	}
 
-	async validateConnection(): Promise<boolean> {
-		return boardExists();
+	async validateConnection(): Promise<void> {
+		if (!(await boardExists())) {
+			throw new TttError(
+				"not_found",
+				"No local board under .ttt/local: run 'ttt init --source local'.",
+			);
+		}
 	}
 
 	async getTeams(): Promise<SourceTeam[]> {

@@ -113,13 +113,12 @@ export class GitHubAdapter implements TaskSourceAdapter {
 	 * True when the login can read the repo. A repo it cannot read throws,
 	 * naming the repo: it is never reported as "not found".
 	 */
-	async validateConnection(): Promise<boolean> {
+	async validateConnection(): Promise<void> {
 		const response = await this.transport.request("GET", this.base);
 		ok(
 			response,
 			`reading ${this.repo.project} on ${this.repo.host} (does this login have access?)`,
 		);
-		return true;
 	}
 
 	/** The login the transport is authenticated as. */

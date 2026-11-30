@@ -271,9 +271,10 @@ export interface TaskSourceAdapter {
 	readonly type: TaskSourceType;
 
 	/**
-	 * Validate connection and credentials
+	 * Prove the connection and credentials work: resolves, or throws the
+	 * error that refused them (its status says why: 401, 403, 5xx, ...).
 	 */
-	validateConnection(): Promise<boolean>;
+	validateConnection(): Promise<void>;
 
 	/**
 	 * Get all teams/boards accessible to the user

@@ -14,7 +14,7 @@
  * see each other and both back off, or the later one sees the earlier one.
  */
 
-import { classify } from "../../machine/index.js";
+import { classify, type ErrorCode } from "../../machine/index.js";
 import type { ClaimOutcome } from "../types.js";
 
 /** The issue as the claim reads it. */
@@ -98,16 +98,24 @@ export async function claimOnForge(
 			await issue.removeAssignee(me);
 		}
 	};
-	const refuse = async (reason: string, current: ClaimRead | null) => {
+	// The refusal keeps the class of the failure that caused it, through
+	// the rollback, whether or not the rollback works
+	const refuse = async (
+		reason: string,
+		current: ClaimRead | null,
+		errorCode?: ErrorCode,
+	) => {
+		const code = errorCode ? { errorCode } : {};
 		try {
 			await undo(current);
 		} catch (error) {
 			return {
 				kind: "refused" as const,
 				reason: `${reason}; taking the claim back failed too (${reasonOf(error)}): check the issue's label and assignees`,
+				...code,
 			};
 		}
-		return { kind: "refused" as const, reason };
+		return { kind: "refused" as const, reason, ...code };
 	};
 
 	let labelled = false;
@@ -122,7 +130,11 @@ export async function claimOnForge(
 				reason: reasonOf(error),
 				errorCode: classify(error).code,
 			};
-		return refuse(reasonOf(error), await issue.read().catch(() => null));
+		return refuse(
+			reasonOf(error),
+			await issue.read().catch(() => null),
+			classify(error).code,
+		);
 	}
 
 	const after = await issue.read();

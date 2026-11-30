@@ -18,7 +18,7 @@ import { createAdapter, type SourceIssue } from "../adapters/index.js";
 import { NO_CLAIMER } from "../adapters/types.js";
 import { clearAllOutput, clearIssueImages, ensureOutputDir } from "../files.js";
 import { MAX_FETCHED_ISSUES } from "../linear-paging.js";
-import { exitAs, fail } from "../machine/index.js";
+import { classify, exitAs, fail } from "../machine/index.js";
 import { assigneeFields } from "../remote-task.js";
 import { getSyncStatuses, mapRemoteToLocalStatus } from "../status-helpers.js";
 import {
@@ -92,11 +92,14 @@ export async function syncThroughAdapter(
 	const adapter = createAdapter(config);
 
 	// Validate connection
-	const isConnected = await adapter.validateConnection();
-	if (!isConnected) {
-		console.error(`Error: Failed to connect to ${sourceName}.`);
+	try {
+		await adapter.validateConnection();
+	} catch (error) {
+		// The refusal's own code: 401/403 are credentials, 5xx the source
+		const { code, message } = classify(error);
+		console.error(`Error: Failed to connect to ${sourceName}: ${message}`);
 		for (const line of hooks.connectionHelp) console.error(line);
-		exitAs("network", `Failed to connect to ${sourceName}.`);
+		exitAs(code, `Failed to connect to ${sourceName}: ${message}`);
 	}
 
 	// Ensure output directory exists

@@ -40,8 +40,10 @@ describe("classify", () => {
 			[new TrelloApiError(400, "invalid id"), "not_found"],
 			[new TrelloApiError(429, "rate limited"), "network"],
 			[
+				// A GraphQL answer that names its type (extensions.type)
 				Object.assign(new Error("Authentication required"), {
 					type: "AuthenticationError",
+					errors: [{ type: "AuthenticationError" }],
 				}),
 				"auth",
 			],

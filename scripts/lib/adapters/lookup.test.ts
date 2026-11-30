@@ -5,6 +5,7 @@
  * failure instead of "not found".
  */
 import { afterEach, expect, test } from "bun:test";
+import { classify } from "../machine/index.js";
 import { LinearAdapter } from "./linear-adapter.js";
 import { TrelloAdapter } from "./trello-adapter.js";
 
@@ -45,7 +46,7 @@ test("Linear: a lookup that fails throws instead of reading as absent", async ()
 	await expect(adapter.searchIssue("MP-1")).rejects.toThrow();
 });
 
-test("Linear: validateConnection is false for a refused credential, throws when it cannot tell", async () => {
+test("Linear: validateConnection throws the refusal, auth for a refused credential", async () => {
 	linearAnswers(() =>
 		respond(
 			401,
@@ -55,7 +56,10 @@ test("Linear: validateConnection is false for a refused credential, throws when 
 			),
 		),
 	);
-	expect(await new LinearAdapter().validateConnection()).toBe(false);
+	const refused = await new LinearAdapter()
+		.validateConnection()
+		.catch((error: unknown) => error);
+	expect(classify(refused).code).toBe("auth");
 	linearAnswers(() => respond(400, gqlError("Bad query", "graphql error")));
 	await expect(new LinearAdapter().validateConnection()).rejects.toThrow();
 });
@@ -83,11 +87,12 @@ test("Trello: a lookup that fails throws instead of reading as absent", async ()
 	await expect(adapter.searchIssue("abc12345")).rejects.toThrow(/429/);
 });
 
-test("Trello: validateConnection is false for a refused token, throws when it cannot tell", async () => {
+test("Trello: validateConnection throws the refusal, auth for a refused token", async () => {
 	trello(() => respond(401, "invalid token"));
-	expect(await new TrelloAdapter("key", "token").validateConnection()).toBe(
-		false,
-	);
+	const refused = await new TrelloAdapter("key", "token")
+		.validateConnection()
+		.catch((error: unknown) => error);
+	expect(classify(refused).code).toBe("auth");
 	trello(() => respond(503, "unavailable"));
 	await expect(
 		new TrelloAdapter("key", "token").validateConnection(),

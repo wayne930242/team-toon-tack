@@ -195,6 +195,11 @@ export class TrelloClient {
 		return clean;
 	}
 
+	/** Read the token's member: throws the answer that refused it. */
+	async checkCredentials(): Promise<void> {
+		await this.request<TrelloMember>("GET", "/members/me");
+	}
+
 	/**
 	 * Validate the API credentials
 	 */

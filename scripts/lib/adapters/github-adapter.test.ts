@@ -164,7 +164,7 @@ test("absent is not failed: 404 is null, 401, 403, and 429 throw", async () => {
 
 test("a repo the login cannot read throws at validateConnection, naming it", async () => {
 	const { adapter } = github({});
-	expect(await adapter.validateConnection()).toBe(true);
+	await adapter.validateConnection();
 	process.env.MOCK_FORGE_FAIL_REPO = "404";
 	await expect(adapter.validateConnection()).rejects.toThrow(
 		"GitHub API error (404) reading wayne930242/skald on github.com",
