@@ -266,6 +266,7 @@ export async function gitlabSliceThree(): Promise<void> {
 			"-y",
 		);
 		check(run.status === 0, `workspace B: ttt init as ${OUTSIDER}`, run);
+		check(b.ttt("sync").status === 0, "workspace B: ttt sync");
 		mark = lineCount(guard.log);
 		run = b.ttt("claim", String(seeded));
 		check(

@@ -79,27 +79,45 @@ export function createSandbox(slice: string): Sandbox {
  * refused.
  */
 export function deleteSandbox(sandbox: Sandbox, login = owner()): void {
-	const prefix = `${login}/ttt-live-`;
-	if (
-		!sandbox.path.startsWith(prefix) ||
-		sandbox.path.slice(prefix.length).includes("/")
-	) {
-		throw new Error(
-			`Refusing to delete ${sandbox.path}: not a ${prefix}* sandbox.`,
-		);
+	guard(sandbox.path, login);
+	if (!isMarked(readProject(sandbox.id))) {
+		api("DELETE", `projects/${sandbox.id}`);
 	}
-	api("DELETE", `projects/${sandbox.id}`);
-	// Where GitLab keeps a deleted project for a while, remove it for good
-	const left = glab([
-		"api",
-		"--hostname",
-		GITLAB_HOST,
-		`projects/${sandbox.id}`,
-	]);
-	if (left.status === 0) {
+	// Where GitLab keeps a deleted project for a while, remove it for good.
+	// The first delete renames it to <path>-deletion_scheduled-<id>, and the
+	// permanent delete takes that current path, so read it again
+	const left = readProject(sandbox.id);
+	if (left) {
+		const current = left.path_with_namespace;
+		guard(current, login);
 		api(
 			"DELETE",
-			`projects/${sandbox.id}?permanently_remove=true&full_path=${encode(sandbox.path)}`,
+			`projects/${sandbox.id}?permanently_remove=true&full_path=${encode(current)}`,
+		);
+	}
+}
+
+/** The project as GitLab has it now; null when it is gone. */
+function readProject(id: number): ProjectRow | null {
+	const run = glab(["api", "--hostname", GITLAB_HOST, `projects/${id}`]);
+	return run.status === 0 ? (JSON.parse(run.stdout) as ProjectRow) : null;
+}
+
+const isMarked = (row: ProjectRow | null) =>
+	!!row && (!!row.marked_for_deletion_on || !!row.marked_for_deletion_at);
+
+/**
+ * Refuse any path outside <login>/ttt-live-, one level deep; a sandbox
+ * GitLab renamed for deletion (<path>-deletion_scheduled-<id>) still fits.
+ */
+function guard(projectPath: string, login: string): void {
+	const prefix = `${login}/ttt-live-`;
+	if (
+		!projectPath.startsWith(prefix) ||
+		projectPath.slice(prefix.length).includes("/")
+	) {
+		throw new Error(
+			`Refusing to delete ${projectPath}: not a ${prefix}* sandbox.`,
 		);
 	}
 }
@@ -112,26 +130,26 @@ interface ProjectRow {
 	marked_for_deletion_at?: string | null;
 }
 
-/** The owner's ttt-live-* projects still on GitLab, not marked for deletion. */
+/**
+ * The owner's ttt-live-* projects still on GitLab, those marked for
+ * deletion (renamed <path>-deletion_scheduled-<id>) too.
+ */
 export function liveProjects(login = owner()): ProjectRow[] {
 	const rows = api(
 		"GET",
 		"projects?owned=true&search=ttt-live-&per_page=100",
 	) as ProjectRow[];
-	return rows.filter(
-		(row) =>
-			row.path_with_namespace.startsWith(`${login}/ttt-live-`) &&
-			!row.marked_for_deletion_on &&
-			!row.marked_for_deletion_at,
+	return rows.filter((row) =>
+		row.path_with_namespace.startsWith(`${login}/ttt-live-`),
 	);
 }
 
-/** Delete ttt-live-* projects older than one day. */
+/** Delete ttt-live-* projects older than one day, and any marked for deletion. */
 export function sweep(): string[] {
 	const login = owner();
 	const cutoff = Date.now() - 24 * 60 * 60 * 1000;
 	const old = liveProjects(login).filter(
-		(row) => Date.parse(row.created_at) < cutoff,
+		(row) => isMarked(row) || Date.parse(row.created_at) < cutoff,
 	);
 	for (const row of old) {
 		deleteSandbox({ id: row.id, path: row.path_with_namespace }, login);
