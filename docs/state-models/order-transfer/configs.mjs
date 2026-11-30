@@ -9,11 +9,15 @@ export const base = {
 	SelfImport: "TRUE",
 	Reclaims: "FALSE",
 	Force: "FALSE",
+	PrBody: "FALSE",
 	MaxWrites: "2",
 	MaxExports: "3",
 	Fixes: "{}",
 	Mutations: "{}",
 };
+
+/** The PR description configs also check that a handoff there stays takable. */
+const PR_INVARIANTS = [...invariants, "TakeoverPossible"];
 
 export const configs = [
 	{
@@ -73,5 +77,23 @@ export const configs = [
 		note: "Wrong code: import accepts an older revision.",
 		constants: { Fixes: '{"W1", "W2"}', Mutations: '{"import-ignores-rev"}' },
 		expect: "breaks NoLostWrite",
+	},
+	{
+		name: "pr-body",
+		note: "Every transfer goes through one PR description (export --to-pr, import --from-pr), plain exports too; W1, W2, P1.",
+		constants: {
+			PrBody: "TRUE",
+			PlainImport: "TRUE",
+			Fixes: '{"W1", "W2", "P1"}',
+		},
+		invariants: PR_INVARIANTS,
+		expect: "holds",
+	},
+	{
+		name: "without/P1",
+		note: "A handed-off copy's export --to-pr replaces the receiver's newer handoff in the PR.",
+		constants: { PrBody: "TRUE", PlainImport: "TRUE", Fixes: '{"W1", "W2"}' },
+		invariants: PR_INVARIANTS,
+		expect: "breaks TakeoverPossible",
 	},
 ];

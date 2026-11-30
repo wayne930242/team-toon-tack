@@ -3,4 +3,4 @@
 TLC reached 633 states, more than the chart budget of 500, so the command wrote no chart.mmd.
 
 ## Rules that hold
-TypeOK, DoneInOrderIsDoneAtSource, OneOrderComment, ReturnedUntouched, CleanRunCloses
+TypeOK, DoneInOrderIsDoneAtSource, OneOrderComment, ReturnedUntouched, CleanRunCloses, OnlyWriterCloses

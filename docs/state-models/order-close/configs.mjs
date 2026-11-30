@@ -7,6 +7,7 @@ export const invariants = [
 	"OneOrderComment",
 	"ReturnedUntouched",
 	"CleanRunCloses",
+	"OnlyWriterCloses",
 ];
 
 export const base = {
@@ -17,6 +18,7 @@ export const base = {
 	Failures: "FALSE",
 	Crashes: "FALSE",
 	Others: "FALSE",
+	DoneCmd: "FALSE",
 	Fixes: "{}",
 	Mutations: "{}",
 };
@@ -67,6 +69,12 @@ export const configs = [
 		expect: "holds",
 	},
 	{
+		name: "done-on-order-ticket",
+		note: "D1: ttt done refuses t1 while the unclosed order holds it; the close completes it.",
+		constants: { DoneCmd: "TRUE", Fixes: '{"K1", "K2", "D1"}' },
+		expect: "holds",
+	},
+	{
 		name: "without/K1",
 		constants: { Runs: '{"r1", "r2"}', Fixes: '{"K2"}' },
 		expect: "breaks OneOrderComment",
@@ -75,6 +83,12 @@ export const configs = [
 		name: "without/K2",
 		constants: { LocalMode: "TRUE", Fixes: '{"K1"}' },
 		expect: "breaks DoneInOrderIsDoneAtSource",
+	},
+	{
+		name: "without/D1",
+		note: "ttt done completes t1 while the order holds it.",
+		constants: { DoneCmd: "TRUE", Fixes: ALL },
+		expect: "breaks OnlyWriterCloses",
 	},
 	{
 		name: "mutation/no-marker-check",

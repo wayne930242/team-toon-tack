@@ -11,8 +11,8 @@ TLA+ models of the flows in `ttt` where two actors, a retry, or a failed request
 | `auth/` | `AuthToken.tla` | The Linear OAuth client_credentials token: the cache file, refresh on a 401, two processes, two scopes | `scripts/lib/linear-auth.ts` |
 | `order-claim/` | `OrderClaim.tla` | `ttt claim --order` while another session seals the order | `scripts/claim.ts`, `lib/order/store.ts` |
 | `order-seal/` | `OrderSeal.tla` | One order from claim to close: heads, reviews, seal, drop, return, rework, merge | `lib/order/model/*`, `scripts/order/*` |
-| `order-transfer/` | `OrderTransfer.tla` | Who may write an order: export, `--handoff`, import, `--force`, reclaim, across two machines | `scripts/order/transfer.ts`, `lib/order/model/handoff.ts`, `lib/order/store.ts` |
-| `order-close/` | `OrderClose.tla` | `ttt order close --merged`: per-ticket completion, the marker comment, crashes, reruns, overlapping runs, local mode | `scripts/order/close.ts` `cmdClose`, `lib/order/close.ts` |
+| `order-transfer/` | `OrderTransfer.tla` | Who may write an order: export, `--handoff`, import, `--force`, reclaim, across two machines, and the one block a PR or MR description holds (`--to-pr`, `--from-pr`) | `scripts/order/transfer.ts`, `scripts/order/pr.ts`, `lib/order/model/handoff.ts`, `lib/order/store.ts`, `lib/order/pr-store.ts` |
+| `order-close/` | `OrderClose.tla` | `ttt order close --merged`: per-ticket completion, the marker comment, crashes, reruns, overlapping runs, local mode, and `ttt done` on a ticket the order holds | `scripts/order/close.ts` `cmdClose`, `lib/order/close.ts`, `scripts/done-job.ts`, `lib/order/holding.ts` |
 | `sync-merge/` | `SyncMerge.tla` | One ticket through one `ttt sync`: the cache as the sync read it, another command writing during it, someone moving the ticket at the source, the filter, a refused push. `Fixes = {}` is the merge at `dfcd627`, not main | `scripts/lib/sync/merge.ts`, `push.ts`, `linear.ts`, `trello.ts`; design in [docs/specs/2026-11-29-sync-merge.md](../specs/2026-11-29-sync-merge.md) |
 
 Each directory holds the spec, `configs.mjs` (every config's constants and the verdict it must give), `view.mjs` (the words the chart and the report use), the generated `cfg/*.cfg`, and `results/<config>/{chart.mmd,report.md}` with `results/SUMMARY.md`. `results/small/chart.mmd` is the chart to confirm: one of everything, no failures.
@@ -58,10 +58,12 @@ Every rule is *agreed*: the rules the code or the docs already promised, and tho
 | order-seal | `MergeMatchesTickets` | agreed (since 11/29) | A ticket the order closes is Done for the head the merge carried, and the merge carried only tickets it closes or returned. |
 | order-transfer | `SingleWriter` | agreed | Only one copy of an order accepts writes at a time. |
 | order-transfer | `NoLostWrite` | agreed | An import never drops a write the replaced copy held. |
+| order-transfer | `TakeoverPossible` | agreed (since 11/30) | Once every copy is read-only, the PR description holds a block some machine may import: a handoff there is never replaced by a block nobody can take. Checked by the PR configs only. |
 | order-close | `DoneInOrderIsDoneAtSource` | agreed | A ticket the order marks done is Done at the source. |
 | order-close | `OneOrderComment` | agreed | Each completed ticket gets one order comment. |
 | order-close | `ReturnedUntouched` | agreed | Dropped and returned tickets are untouched by close. |
 | order-close | `CleanRunCloses` | agreed | A close run that ends with no failed ticket leaves the order closed. |
+| order-close | `OnlyWriterCloses` | agreed (since 11/30) | No ticket an unclosed order holds is completed outside its close: the order's writer closes train tickets after the merge. |
 | sync-merge | `NoLostLocalWrite` | agreed (since 11/29) | A field another command wrote to `cycle.toon` while a sync ran is still there after the sync writes. |
 | sync-merge | `IntentKept` | agreed (since 11/29) | A sync keeps a local change that waits for `--update`, and its ticket, unless the source it read shows the change applied or the ticket closed. It replaces the "unless someone moved the ticket" carve-out of `LocalModeKeepsUnpushed` in `ticket`. |
 | sync-merge | `ClosedStaysClosed` | agreed (since 11/29) | A sync's push never moves a ticket closed at the source back to work: a closed ticket ends local intent on every path. |
@@ -98,6 +100,8 @@ Each fix is a member of the model's `Fixes` constant, and each landed on `fix/au
 | W2 | order-transfer | A handed-off copy is replaced only by a strictly newer block (the code also requires the block to carry this copy's handoff in its log). | `SingleWriter`, `NoLostWrite` | 65e72fd |
 | K1 | order-close | `close` holds a process lock for the order. | `OneOrderComment` | 6194c17 |
 | K2 | order-close | `close` completes tickets at the source in local mode too. | `DoneInOrderIsDoneAtSource` | a5918ad |
+| D1 | order-close | `ttt done` refuses a ticket an unclosed order on this machine holds in progress or in review (`--force` overrides, outside the model; `scripts/done-order.test.ts`). | `OnlyWriterCloses` | 9f9d410 |
+| P1 | order-transfer | `export --to-pr` refuses from a handed-off copy, and over the PR's block of another order or of a newer revision (`scripts/order-pr.test.ts`, `scripts/lib/order/pr-store.test.ts`). | `TakeoverPossible` | d975e50 |
 | M1 | sync-merge | The merge is three-way by field owner: a ticket the sync did not fetch stays when another command changed any of its fields during the sync, and a fetched ticket takes its local-only fields from the cache at the write. | `NoLostLocalWrite` | `fix(sync): the merge is three-way by field owner` |
 | M2 | sync-merge | Local intent stays over a source read until the source shows it applied or the ticket closed. | `IntentKept` | `fix(sync): the merge is three-way by field owner` |
 | M3 | sync-merge | `sync --update` reads each ticket at the source before it pushes and decides from that read; a ticket closed there is not pushed. | `ClosedStaysClosed` | `fix(sync): the push decides from the source's state, and a closed ticket ends intent (A-F014)` |
@@ -166,8 +170,10 @@ Generated by `node docs/state-models/run.mjs`; every verdict below is the one it
 | order-close | local | 13 | breaks | DoneInOrderIsDoneAtSource |
 | order-close | fixed-overlap | 633 | holds | - |
 | order-close | fixed-local | 15 | holds | - |
+| order-close | done-on-order-ticket | 11 | holds | - |
 | order-close | without/K1 | 291 | breaks | OneOrderComment |
 | order-close | without/K2 | 13 | breaks | DoneInOrderIsDoneAtSource |
+| order-close | without/D1 | 22 | breaks | OnlyWriterCloses |
 | order-close | mutation/no-marker-check | 519 | breaks | OneOrderComment |
 | order-close | mutation/finish-keeps-merged | 21 | breaks | CleanRunCloses |
 | order-close | mutation/close-takes-returned | 11 | breaks | ReturnedUntouched |
@@ -188,6 +194,8 @@ Generated by `node docs/state-models/run.mjs`; every verdict below is the one it
 | order-transfer | fixed-plain-export | 260 | holds | - |
 | order-transfer | mutation/import-ignores-handoff | 260 | holds | - |
 | order-transfer | mutation/import-ignores-rev | 1,175 | breaks | SingleWriter, NoLostWrite |
+| order-transfer | pr-body | 114 | holds | - |
+| order-transfer | without/P1 | 120 | breaks | TakeoverPossible |
 | sync-merge | small | 5 | holds | - |
 | sync-merge | estimate-unfetched | 14 | breaks | NoLostLocalWrite |
 | sync-merge | clear-estimate | 15 | breaks | NoLostLocalWrite |

@@ -1,0 +1,78 @@
+---
+title: "ttt order close --merged"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: sealed
+    lg1: merged
+    lg2: closed
+    lg3: Breaks OnlyWriterCloses
+    lg4: Breaks OnlyWriterCloses in some cases
+    lg5: Path to the OnlyWriterCloses bug
+  }
+  class lg0 orange
+  class lg1 purple
+  class lg2 teal
+  class lg3 breaks
+  class lg4 mayBreak
+  class lg5 bugPath
+  s0: sealed: t1 in review in the order, Review at the source#59; t2 in review in the order, Review at the source
+  s1: merged: t1 in review in the order, Review at the source#59; t2 in review in the order, Review at the source#59; r1 at lookup t1
+  s2: sealed: t1 in review in the order, Done at the source#59; t2 in review in the order, Review at the source
+  s3: merged: t1 in review in the order, Review at the source#59; t2 in review in the order, Review at the source#59; r1 at complete t1
+  s4: merged: t1 in review in the order, Done at the source#59; t2 in review in the order, Review at the source#59; r1 at lookup t1
+  s5: merged: t1 in review in the order, Done at the source#59; t2 in review in the order, Review at the source#59; r1 at comment t1
+  s6: merged: t1 in review in the order, Done at the source#59; t2 in review in the order, Review at the source#59; r1 at complete t1
+  s7: merged: t1 in review in the order, Done at the source, 1 comment#59; t2 in review in the order, Review at the source#59; r1 at mark t1
+  s8: merged: t1 done in the order, Done at the source, 1 comment#59; t2 in review in the order, Review at the source#59; r1 at lookup t2
+  s9: merged: t1 done in the order, Done at the source, 1 comment#59; t2 in review in the order, Review at the source#59; r1 at complete t2
+  s10: merged: t1 done in the order, Done at the source, 1 comment#59; t2 in review in the order, Done at the source#59; r1 at comment t2
+  s11: merged: t1 done in the order, Done at the source, 1 comment#59; t2 in review in the order, Done at the source, 1 comment#59; r1 at mark t2
+  s12: merged: t1 done in the order, Done at the source, 1 comment#59; t2 done in the order, Done at the source, 1 comment#59; r1 at finish
+  s13: closed: t1 done in the order, Done at the source, 1 comment#59; t2 done in the order, Done at the source, 1 comment
+  [*] --> s0
+  s0 --> s1: r1 starts: close --merged
+  s0 --> s2: someone runs ttt done t1
+  s1 --> s3: r1 reads t1 at the source
+  s1 --> s4: someone runs ttt done t1
+  s2 --> s4: r1 starts: close --merged
+  s3 --> s5: r1 completes t1
+  s3 --> s6: someone runs ttt done t1
+  s4 --> s6: r1 reads t1 at the source
+  s5 --> s7: r1 comments on t1
+  s6 --> s5: r1 completes t1
+  s7 --> s8: r1 marks t1 done in the order
+  s8 --> s9: r1 reads t2 at the source
+  s9 --> s10: r1 completes t2
+  s10 --> s11: r1 comments on t2
+  s11 --> s12: r1 marks t2 done in the order
+  s12 --> s13: r1 finishes
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  classDef mayBreak fill:#fff3e6,stroke:#e8730c,stroke-width:2.5px,color:#b85a06
+  class s0 orange
+  class s0 bugPath
+  class s1 purple
+  class s2 orange
+  class s2 breaks
+  class s2 bugPath
+  class s3 purple
+  class s4 purple
+  class s4 breaks
+  class s5 purple
+  class s5 mayBreak
+  class s6 purple
+  class s6 breaks
+  class s7 purple
+  class s7 mayBreak
+  class s8 purple
+  class s8 mayBreak
+  class s9 purple
+  class s9 mayBreak
+  class s10 purple
+  class s10 mayBreak
+  class s11 purple
+  class s11 mayBreak
+  class s12 purple
+  class s12 mayBreak
+  class s13 teal
+  class s13 mayBreak

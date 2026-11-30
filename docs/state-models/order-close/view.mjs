@@ -53,6 +53,8 @@ export const step = (action, from, to) => {
 			return "ttt sync --update";
 		case "OthersMove":
 			return "someone moves t1 back to In Progress";
+		case "DoneOutside":
+			return "someone runs ttt done t1";
 		default:
 			return action;
 	}

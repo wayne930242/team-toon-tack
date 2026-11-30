@@ -1,0 +1,197 @@
+---
+title: "Who writes the work order"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks TakeoverPossible
+    lg1: Path to the TakeoverPossible bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: A writes / B has no copy
+  s1: A writes holding w1 / B has no copy
+  s2: A writes / B has no copy / PR: A's rev 0
+  s3: A read-only / B has no copy / PR: A's rev 1 handoff
+  s4: A writes holding w1+w2 / B has no copy
+  s5: A writes holding w1 / B has no copy / PR: A's rev 0
+  s6: A writes holding w1 / B has no copy / PR: A's rev 1
+  s7: A read-only holding w1 / B has no copy / PR: A's rev 2 handoff
+  s8: A read-only / B writes / PR: A's rev 1 handoff
+  s9: A writes holding w1+w2 / B has no copy / PR: A's rev 0
+  s10: A writes holding w1+w2 / B has no copy / PR: A's rev 1
+  s11: A writes holding w1+w2 / B has no copy / PR: A's rev 2
+  s12: A read-only holding w1+w2 / B has no copy / PR: A's rev 3 handoff
+  s13: A read-only holding w1 / B writes holding w1 / PR: A's rev 2 handoff
+  s14: A read-only / B writes holding w1 / PR: A's rev 1 handoff
+  s15: A read-only / B writes / PR: B's rev 2
+  s16: A read-only / B read-only / PR: B's rev 3 handoff
+  s17: A read-only holding w1+w2 / B writes holding w1+w2 / PR: A's rev 3 handoff
+  s18: A read-only holding w1 / B writes holding w1+w2 / PR: A's rev 2 handoff
+  s19: A read-only holding w1 / B writes holding w1 / PR: B's rev 3
+  s20: A read-only holding w1 / B read-only holding w1 / PR: B's rev 4 handoff
+  s21: A read-only / B writes holding w1+w2 / PR: A's rev 1 handoff
+  s22: A read-only / B writes holding w1 / PR: B's rev 2
+  s23: A read-only / B writes holding w1 / PR: B's rev 3
+  s24: A read-only / B read-only holding w1 / PR: B's rev 4 handoff
+  s25: A writes / B read-only / PR: B's rev 3 handoff
+  s26: A read-only / B read-only / PR: A's rev 1 handoff
+  s27: A read-only holding w1+w2 / B writes holding w1+w2 / PR: B's rev 4
+  s28: A read-only holding w1+w2 / B read-only holding w1+w2 / PR: B's rev 5 handoff
+  s29: A read-only holding w1 / B writes holding w1+w2 / PR: B's rev 3
+  s30: A read-only holding w1 / B writes holding w1+w2 / PR: B's rev 4
+  s31: A read-only holding w1 / B read-only holding w1+w2 / PR: B's rev 5 handoff
+  s32: A writes holding w1 / B read-only holding w1 / PR: B's rev 4 handoff
+  s33: A read-only holding w1 / B read-only holding w1 / PR: A's rev 2 handoff
+  s34: A writes holding w1 / B read-only / PR: B's rev 3 handoff
+  s35: A read-only / B writes holding w1+w2 / PR: B's rev 2
+  s36: A read-only / B writes holding w1+w2 / PR: B's rev 3
+  s37: A read-only / B writes holding w1+w2 / PR: B's rev 4
+  s38: A read-only / B read-only holding w1+w2 / PR: B's rev 5 handoff
+  s39: A read-only / B read-only holding w1 / PR: A's rev 1 handoff
+  s40: A writes / B read-only / PR: A's rev 4
+  s41: A read-only / B read-only / PR: A's rev 5 handoff
+  s42: A writes holding w1+w2 / B read-only holding w1+w2 / PR: B's rev 5 handoff
+  s43: A read-only holding w1+w2 / B read-only holding w1+w2 / PR: A's rev 3 handoff
+  s44: A writes holding w1+w2 / B read-only holding w1 / PR: B's rev 4 handoff
+  s45: A writes holding w1+w2 / B read-only / PR: B's rev 3 handoff
+  s46: A read-only holding w1 / B read-only holding w1+w2 / PR: A's rev 2 handoff
+  s47: A writes holding w1 / B read-only holding w1 / PR: A's rev 5
+  s48: A read-only holding w1 / B read-only holding w1 / PR: A's rev 6 handoff
+  s49: A writes holding w1 / B read-only / PR: A's rev 4
+  s50: A writes holding w1 / B read-only / PR: A's rev 5
+  s51: A read-only holding w1 / B read-only / PR: A's rev 6 handoff
+  s52: A read-only / B read-only holding w1+w2 / PR: A's rev 1 handoff
+  s53: A read-only / B writes / PR: A's rev 5 handoff
+  s54: A writes holding w1+w2 / B read-only holding w1+w2 / PR: A's rev 6
+  s55: A read-only holding w1+w2 / B read-only holding w1+w2 / PR: A's rev 7 handoff
+  s56: A writes holding w1+w2 / B read-only holding w1 / PR: A's rev 5
+  s57: A writes holding w1+w2 / B read-only holding w1 / PR: A's rev 6
+  s58: A read-only holding w1+w2 / B read-only holding w1 / PR: A's rev 7 handoff
+  s59: A writes holding w1+w2 / B read-only / PR: A's rev 4
+  s60: A writes holding w1+w2 / B read-only / PR: A's rev 5
+  s61: A writes holding w1+w2 / B read-only / PR: A's rev 6
+  s62: A read-only holding w1+w2 / B read-only / PR: A's rev 7 handoff
+  s63: A read-only holding w1 / B writes holding w1 / PR: A's rev 6 handoff
+  s64: A read-only / B writes holding w1 / PR: A's rev 5 handoff
+  s65: A read-only holding w1+w2 / B writes holding w1+w2 / PR: A's rev 7 handoff
+  s66: A read-only holding w1 / B writes holding w1+w2 / PR: A's rev 6 handoff
+  s67: A read-only / B writes holding w1+w2 / PR: A's rev 5 handoff
+  [*] --> s0
+  s0 --> s1: A changes the order
+  s0 --> s2: A exports --to-pr (no --handoff)
+  s0 --> s3: A exports --handoff --to-pr
+  s1 --> s4: A changes the order
+  s1 --> s6: A exports --to-pr (no --handoff)
+  s1 --> s7: A exports --handoff --to-pr
+  s2 --> s5: A changes the order
+  s2 --> s3: A exports --handoff --to-pr
+  s3 --> s8: B imports --from-pr
+  s4 --> s11: A exports --to-pr (no --handoff)
+  s4 --> s12: A exports --handoff --to-pr
+  s5 --> s9: A changes the order
+  s5 --> s6: A exports --to-pr (no --handoff)
+  s5 --> s7: A exports --handoff --to-pr
+  s6 --> s10: A changes the order
+  s6 --> s7: A exports --handoff --to-pr
+  s7 --> s13: B imports --from-pr
+  s8 --> s14: B changes the order
+  s8 --> s15: B exports --to-pr (no --handoff)
+  s8 --> s16: B exports --handoff --to-pr
+  s9 --> s11: A exports --to-pr (no --handoff)
+  s9 --> s12: A exports --handoff --to-pr
+  s10 --> s11: A exports --to-pr (no --handoff)
+  s10 --> s12: A exports --handoff --to-pr
+  s11 --> s12: A exports --handoff --to-pr
+  s12 --> s17: B imports --from-pr
+  s13 --> s18: B changes the order
+  s13 --> s19: B exports --to-pr (no --handoff)
+  s13 --> s20: B exports --handoff --to-pr
+  s14 --> s21: B changes the order
+  s14 --> s23: B exports --to-pr (no --handoff)
+  s14 --> s24: B exports --handoff --to-pr
+  s15 --> s22: B changes the order
+  s15 --> s8: A exports --to-pr (no --handoff)
+  s15 --> s16: B exports --handoff --to-pr
+  s16 --> s25: A imports --from-pr
+  s16 --> s26: A exports --to-pr (no --handoff)
+  s17 --> s27: B exports --to-pr (no --handoff)
+  s17 --> s28: B exports --handoff --to-pr
+  s18 --> s30: B exports --to-pr (no --handoff)
+  s18 --> s31: B exports --handoff --to-pr
+  s19 --> s29: B changes the order
+  s19 --> s13: A exports --to-pr (no --handoff)
+  s19 --> s20: B exports --handoff --to-pr
+  s20 --> s32: A imports --from-pr
+  s20 --> s33: A exports --to-pr (no --handoff)
+  s21 --> s37: B exports --to-pr (no --handoff)
+  s21 --> s38: B exports --handoff --to-pr
+  s22 --> s35: B changes the order
+  s22 --> s23: B exports --to-pr (no --handoff)
+  s22 --> s14: A exports --to-pr (no --handoff)
+  s22 --> s24: B exports --handoff --to-pr
+  s23 --> s36: B changes the order
+  s23 --> s14: A exports --to-pr (no --handoff)
+  s23 --> s24: B exports --handoff --to-pr
+  s24 --> s32: A imports --from-pr
+  s24 --> s39: A exports --to-pr (no --handoff)
+  s25 --> s34: A changes the order
+  s25 --> s40: A exports --to-pr (no --handoff)
+  s25 --> s41: A exports --handoff --to-pr
+  s27 --> s17: A exports --to-pr (no --handoff)
+  s27 --> s28: B exports --handoff --to-pr
+  s28 --> s42: A imports --from-pr
+  s28 --> s43: A exports --to-pr (no --handoff)
+  s29 --> s30: B exports --to-pr (no --handoff)
+  s29 --> s18: A exports --to-pr (no --handoff)
+  s29 --> s31: B exports --handoff --to-pr
+  s30 --> s18: A exports --to-pr (no --handoff)
+  s30 --> s31: B exports --handoff --to-pr
+  s31 --> s42: A imports --from-pr
+  s31 --> s46: A exports --to-pr (no --handoff)
+  s32 --> s44: A changes the order
+  s32 --> s47: A exports --to-pr (no --handoff)
+  s32 --> s48: A exports --handoff --to-pr
+  s34 --> s45: A changes the order
+  s34 --> s50: A exports --to-pr (no --handoff)
+  s34 --> s51: A exports --handoff --to-pr
+  s35 --> s37: B exports --to-pr (no --handoff)
+  s35 --> s21: A exports --to-pr (no --handoff)
+  s35 --> s38: B exports --handoff --to-pr
+  s36 --> s37: B exports --to-pr (no --handoff)
+  s36 --> s21: A exports --to-pr (no --handoff)
+  s36 --> s38: B exports --handoff --to-pr
+  s37 --> s21: A exports --to-pr (no --handoff)
+  s37 --> s38: B exports --handoff --to-pr
+  s38 --> s42: A imports --from-pr
+  s38 --> s52: A exports --to-pr (no --handoff)
+  s40 --> s49: A changes the order
+  s41 --> s53: B imports --from-pr
+  s42 --> s54: A exports --to-pr (no --handoff)
+  s42 --> s55: A exports --handoff --to-pr
+  s44 --> s57: A exports --to-pr (no --handoff)
+  s44 --> s58: A exports --handoff --to-pr
+  s45 --> s61: A exports --to-pr (no --handoff)
+  s45 --> s62: A exports --handoff --to-pr
+  s47 --> s56: A changes the order
+  s48 --> s63: B imports --from-pr
+  s49 --> s59: A changes the order
+  s50 --> s60: A changes the order
+  s51 --> s63: B imports --from-pr
+  s53 --> s64: B changes the order
+  s55 --> s65: B imports --from-pr
+  s58 --> s65: B imports --from-pr
+  s62 --> s65: B imports --from-pr
+  s63 --> s66: B changes the order
+  s64 --> s67: B changes the order
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s3 bugPath
+  class s8 bugPath
+  class s16 bugPath
+  class s26 breaks
+  class s26 bugPath
+  class s33 breaks
+  class s39 breaks
+  class s43 breaks
+  class s46 breaks
+  class s52 breaks

@@ -10,4 +10,4 @@ The shortest path has 3 steps:
 3. r1 marks t1 done in the order: merged: t1 done in the order, In Progress at the source; t2 in review in the order, In Progress at the source; r1 at lookup t2
 
 ## Rules that hold
-TypeOK, OneOrderComment, ReturnedUntouched, CleanRunCloses
+TypeOK, OneOrderComment, ReturnedUntouched, CleanRunCloses, OnlyWriterCloses

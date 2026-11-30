@@ -9,7 +9,12 @@ const copy = (v, c) => {
 
 export const title = "Who writes the work order";
 
-export const state = (v) => `${copy(v, "A")} / ${copy(v, "B")}`;
+const prBlock = (v) =>
+	v.pr.from === "none"
+		? ""
+		: ` / PR: ${v.pr.from}'s rev ${v.pr.rev}${v.pr.handedOff ? " handoff" : ""}`;
+
+export const state = (v) => `${copy(v, "A")} / ${copy(v, "B")}${prBlock(v)}`;
 
 const who = (from, to) =>
 	["A", "B"].find(
@@ -26,7 +31,12 @@ const exporter = (from, to) =>
 	)?.from ?? "";
 
 export const step = (action, from, to) => {
-	const c = action === "ExportPlain" ? exporter(from, to) : who(from, to);
+	const c =
+		action === "ExportPlain"
+			? exporter(from, to)
+			: action === "PrExportPlain"
+				? to.pr.from
+				: who(from, to);
 	switch (action) {
 		case "Write":
 			return `${c} changes the order`;
@@ -40,6 +50,14 @@ export const step = (action, from, to) => {
 			return `${c} imports a block with --force`;
 		case "Reclaim":
 			return `${c} reclaims`;
+		case "PrExportHandoff":
+			return `${c} exports --handoff --to-pr`;
+		case "PrExportPlain":
+			return `${c} exports --to-pr (no --handoff)`;
+		case "PrImport":
+			return `${c} imports --from-pr`;
+		case "PrImportForced":
+			return `${c} imports --from-pr --force`;
 		default:
 			return action;
 	}

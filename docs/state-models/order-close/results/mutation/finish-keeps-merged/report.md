@@ -18,4 +18,4 @@ The shortest path has 10 steps:
 10. r1 finishes: merged: t1 done in the order, Done at the source, 1 comment; t2 done in the order, Done at the source, 1 comment
 
 ## Rules that hold
-TypeOK, DoneInOrderIsDoneAtSource, OneOrderComment, ReturnedUntouched
+TypeOK, DoneInOrderIsDoneAtSource, OneOrderComment, ReturnedUntouched, OnlyWriterCloses

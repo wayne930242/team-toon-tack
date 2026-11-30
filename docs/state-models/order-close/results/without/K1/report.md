@@ -15,4 +15,4 @@ The shortest path has 8 steps:
 8. r1 comments on t1: merged: t1 in review in the order, Done at the source, 2 comments; t2 in review in the order, Review at the source; r1 at mark t1, r2 at mark t1
 
 ## Rules that hold
-TypeOK, DoneInOrderIsDoneAtSource, ReturnedUntouched, CleanRunCloses
+TypeOK, DoneInOrderIsDoneAtSource, ReturnedUntouched, CleanRunCloses, OnlyWriterCloses

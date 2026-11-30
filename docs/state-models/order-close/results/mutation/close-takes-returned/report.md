@@ -14,4 +14,4 @@ The shortest path has 7 steps:
 7. r1 completes t2: merged: t1 done in the order, Done at the source, 1 comment; t2 returned in the order, Done at the source; r1 at comment t2
 
 ## Rules that hold
-TypeOK, DoneInOrderIsDoneAtSource, OneOrderComment, CleanRunCloses
+TypeOK, DoneInOrderIsDoneAtSource, OneOrderComment, CleanRunCloses, OnlyWriterCloses

@@ -7,7 +7,8 @@
 \*
 \* A run can die between any two steps and be run again; two runs can
 \* overlap (a second terminal, a retrying agent); someone can move a ticket
-\* at the source before it is closed.
+\* at the source before it is closed; someone (the coordinator) can run
+\* `ttt done` on a ticket the order still holds (scripts/done-job.ts).
 EXTENDS Naturals, Sequences
 
 CONSTANTS
@@ -18,8 +19,10 @@ CONSTANTS
   Failures,      \* BOOLEAN: a status write or the comment can fail
   Crashes,       \* BOOLEAN: a run can die between steps
   Others,        \* BOOLEAN: someone moves t1 back to In Progress once
+  DoneCmd,       \* BOOLEAN: someone runs `ttt done t1` outside the close
   Fixes,         \* {} today; "K1": close holds a process lock for the order;
-                 \* "K2": close completes at the source in local mode too
+                 \* "K2": close completes at the source in local mode too;
+                 \* "D1": ttt done refuses a ticket an unclosed local order holds
   Mutations      \* {} normally; wrong code to show a rule is checked:
                  \* "no-marker-check", "close-takes-returned" (treats a returned
                  \* ticket as in review, skipping its moved-back check),
@@ -39,9 +42,11 @@ VARIABLES
   failed,     \* per run: a ticket failed in this run
   lock,       \* the run holding the order's process lock (K1), or "none"
   starts,     \* runs started (bounded)
-  moved       \* the other actor has moved t1
+  moved,      \* the other actor has moved t1
+  doneRun,    \* ttt done ran on t1
+  stray       \* ttt done completed t1 while an unclosed order held it
 
-vars == <<stage, ostate, remote, comments, pc, at, sawMarker, failed, lock, starts, moved>>
+vars == <<stage, ostate, remote, comments, pc, at, sawMarker, failed, lock, starts, moved, doneRun, stray>>
 
 TypeOK ==
   /\ stage \in {"sealed", "merged", "closed"}
@@ -62,6 +67,8 @@ Init ==
   /\ lock = "none"
   /\ starts = 0
   /\ moved = FALSE
+  /\ doneRun = FALSE
+  /\ stray = FALSE
 
 Tk(r) == Order[at[r]]
 WritesSource == ~LocalMode \/ "K2" \in Fixes
@@ -80,7 +87,7 @@ Start(r) ==
   /\ stage' = IF stage = "sealed" THEN "merged" ELSE stage
   /\ at' = [at EXCEPT ![r] = 1]
   /\ starts' = starts + 1
-  /\ UNCHANGED <<ostate, remote, comments, sawMarker, moved>>
+  /\ UNCHANGED <<ostate, remote, comments, sawMarker, moved, doneRun, stray>>
 
 Advance(r) ==
   IF at[r] = Len(Order) THEN /\ pc' = [pc EXCEPT ![r] = "finish"] /\ UNCHANGED at
@@ -99,7 +106,7 @@ Lookup(r) ==
          ELSE /\ sawMarker' = [sawMarker EXCEPT ![r] = comments[t] > 0 /\ "no-marker-check" \notin Mutations]
               /\ pc' = [pc EXCEPT ![r] = IF WritesSource THEN "complete" ELSE "mark"]
               /\ UNCHANGED <<at, failed>>
-  /\ UNCHANGED <<stage, ostate, remote, comments, lock, starts, moved>>
+  /\ UNCHANGED <<stage, ostate, remote, comments, lock, starts, moved, doneRun, stray>>
 
 \* handleCompletion, skipped when the source already shows Done. Strict stops
 \* at Testing and fails the ticket (the order stays merged).
@@ -115,13 +122,13 @@ Complete(r) ==
          ELSE /\ remote' = [remote EXCEPT ![t] = "Done"]
               /\ pc' = [pc EXCEPT ![r] = "comment"]
               /\ UNCHANGED <<at, failed>>
-  /\ UNCHANGED <<stage, ostate, comments, sawMarker, lock, starts, moved>>
+  /\ UNCHANGED <<stage, ostate, comments, sawMarker, lock, starts, moved, doneRun, stray>>
 
 CompleteFails(r) ==
   /\ Failures /\ pc[r] = "complete" /\ Locked(r) /\ remote[Tk(r)] # "Done"
   /\ failed' = [failed EXCEPT ![r] = TRUE]
   /\ Advance(r)
-  /\ UNCHANGED <<stage, ostate, remote, comments, sawMarker, lock, starts, moved>>
+  /\ UNCHANGED <<stage, ostate, remote, comments, sawMarker, lock, starts, moved, doneRun, stray>>
 
 \* addComment unless the lookup saw the marker.
 Comment(r) ==
@@ -129,13 +136,13 @@ Comment(r) ==
   /\ pc[r] = "comment" /\ Locked(r)
   /\ comments' = IF sawMarker[r] THEN comments ELSE [comments EXCEPT ![t] = @ + 1]
   /\ pc' = [pc EXCEPT ![r] = "mark"]
-  /\ UNCHANGED <<stage, ostate, remote, at, sawMarker, failed, lock, starts, moved>>
+  /\ UNCHANGED <<stage, ostate, remote, at, sawMarker, failed, lock, starts, moved, doneRun, stray>>
 
 CommentFails(r) ==
   /\ Failures /\ pc[r] = "comment" /\ Locked(r) /\ ~sawMarker[r]
   /\ failed' = [failed EXCEPT ![r] = TRUE]
   /\ Advance(r)
-  /\ UNCHANGED <<stage, ostate, remote, comments, sawMarker, lock, starts, moved>>
+  /\ UNCHANGED <<stage, ostate, remote, comments, sawMarker, lock, starts, moved, doneRun, stray>>
 
 \* updateOrder(markTicketDone), ticket by ticket.
 Mark(r) ==
@@ -143,7 +150,7 @@ Mark(r) ==
   /\ pc[r] = "mark" /\ Locked(r)
   /\ ostate' = [ostate EXCEPT ![t] = "done"]
   /\ Advance(r)
-  /\ UNCHANGED <<stage, remote, comments, sawMarker, failed, lock, starts, moved>>
+  /\ UNCHANGED <<stage, remote, comments, sawMarker, failed, lock, starts, moved, doneRun, stray>>
 
 \* closeIfComplete, then exit (1 when a ticket failed).
 Finish(r) ==
@@ -153,7 +160,7 @@ Finish(r) ==
               THEN "closed" ELSE stage
   /\ pc' = [pc EXCEPT ![r] = "exited"]
   /\ lock' = IF lock = r THEN "none" ELSE lock
-  /\ UNCHANGED <<ostate, remote, comments, at, sawMarker, failed, starts, moved>>
+  /\ UNCHANGED <<ostate, remote, comments, at, sawMarker, failed, starts, moved, doneRun, stray>>
 
 \* The run dies between steps; it can be started again. A process lock is
 \* stale once its holder is gone (withProcessLock).
@@ -161,13 +168,13 @@ Crash(r) ==
   /\ Crashes /\ pc[r] \in {"lookup", "complete", "comment", "mark", "finish"}
   /\ pc' = [pc EXCEPT ![r] = "idle"]
   /\ lock' = IF lock = r THEN "none" ELSE lock
-  /\ UNCHANGED <<stage, ostate, remote, comments, at, sawMarker, failed, starts, moved>>
+  /\ UNCHANGED <<stage, ostate, remote, comments, at, sawMarker, failed, starts, moved, doneRun, stray>>
 
 \* Rerun after an exit.
 Rerun(r) ==
   /\ pc[r] = "exited" /\ stage # "closed" /\ starts < 3
   /\ pc' = [pc EXCEPT ![r] = "idle"]
-  /\ UNCHANGED <<stage, ostate, remote, comments, at, sawMarker, failed, lock, starts, moved>>
+  /\ UNCHANGED <<stage, ostate, remote, comments, at, sawMarker, failed, lock, starts, moved, doneRun, stray>>
 
 \* status_source local: ttt sync --update later pushes completed tickets
 \* (Linear: to Testing, sync.ts:231-239).
@@ -175,14 +182,25 @@ SyncUpdate ==
   /\ LocalMode /\ \E t \in T : ostate[t] = "done" /\ remote[t] \notin {"Done", "Testing"}
   /\ remote' = [t \in T |-> IF ostate[t] = "done" /\ remote[t] \notin {"Done", "Testing"}
                               THEN "Testing" ELSE remote[t]]
-  /\ UNCHANGED <<stage, ostate, comments, pc, at, sawMarker, failed, lock, starts, moved>>
+  /\ UNCHANGED <<stage, ostate, comments, pc, at, sawMarker, failed, lock, starts, moved, doneRun, stray>>
 
 \* Someone sends t1 back to In Progress at the source before close completes it.
 OthersMove ==
   /\ Others /\ ~moved /\ ostate["t1"] = "in-review" /\ remote["t1"] = "Review"
   /\ remote' = [remote EXCEPT !["t1"] = "InProgress"]
   /\ moved' = TRUE
-  /\ UNCHANGED <<stage, ostate, comments, pc, at, sawMarker, failed, lock, starts>>
+  /\ UNCHANGED <<stage, ostate, comments, pc, at, sawMarker, failed, lock, starts, doneRun, stray>>
+
+\* ttt done t1 outside the close (done-job.ts). D1: refused while an
+\* unclosed order holds t1 in review; --force (not modelled) overrides.
+Held(t) == stage # "closed" /\ ostate[t] = "in-review"
+DoneOutside ==
+  /\ DoneCmd /\ ~doneRun /\ remote["t1"] # "Done"
+  /\ ("D1" \in Fixes => ~Held("t1"))
+  /\ remote' = [remote EXCEPT !["t1"] = "Done"]
+  /\ doneRun' = TRUE
+  /\ stray' = (stray \/ Held("t1"))
+  /\ UNCHANGED <<stage, ostate, comments, pc, at, sawMarker, failed, lock, starts, moved>>
 
 Next ==
   \/ \E r \in Runs : Start(r)
@@ -197,6 +215,7 @@ Next ==
   \/ \E r \in Runs : Rerun(r)
   \/ SyncUpdate
   \/ OthersMove
+  \/ DoneOutside
 
 Spec == Init /\ [][Next]_vars
 
@@ -215,4 +234,8 @@ ReturnedUntouched ==
 \* "Rerun after resolving the failures"). A run that ends with no failed
 \* ticket leaves the order closed.
 CleanRunCloses == \A r \in Runs : (pc[r] = "exited" /\ ~failed[r]) => stage = "closed"
+\* Agreed (boss, 2026-11-30: a ticket on a train is closed by the order's
+\* writer, after the merge). No ticket an unclosed order holds is completed
+\* outside its close.
+OnlyWriterCloses == ~stray
 ====
