@@ -101,12 +101,8 @@ export function personalDir(base: string, home = configHome()) {
 	);
 	const destinations = [canonical(home), canonical(dir)];
 	const root = path.basename(base) === ".ttt" ? path.dirname(base) : base;
-	const candidates = [
-		canonical(root),
-		checkout(root),
-		checkout(process.cwd()),
-		checkout(key),
-	];
+	// A plain directory (including $HOME) is not a Git worktree boundary.
+	const candidates = [checkout(root), checkout(process.cwd()), checkout(key)];
 	for (const boundary of new Set(candidates)) {
 		if (!boundary) continue;
 		for (const dest of destinations) {

@@ -290,6 +290,36 @@ test("personal project key: registered linked checkout reuses the main key; unre
 	}
 });
 
+test("non-git home can resolve the default personal config without writing a workspace", async () => {
+	const home = mkdtempSync(path.join(tmpdir(), "ttt-plain-home-"));
+	const ws = makeGitHubWorkspace({}, { bare: true });
+	const r = await runCli(
+		ws,
+		"../bin/cli.ts",
+		["config", "paths", "--json"],
+		{
+			HOME: home,
+			USERPROFILE: home,
+			APPDATA: "",
+			TTT_CONFIG_HOME: "",
+			XDG_CONFIG_HOME: "",
+			TOON_DIR: "",
+			LINEAR_TOON_DIR: "",
+		},
+		undefined,
+		home,
+	);
+	expect(r.exitCode, r.stderr).toBe(0);
+	const paths = JSON.parse(r.stdout);
+	const configRoot = configHome(process.platform, {}, home);
+	expect(path.relative(configRoot, paths.config)).toMatch(
+		/^projects[\\/][a-f0-9]{64}[\\/]config\.toon$/,
+	);
+	expect(r.requests).toEqual([]);
+	expect(existsSync(path.join(home, ".ttt"))).toBe(false);
+	expect(existsSync(configRoot)).toBe(false);
+});
+
 test("rejects a platform config root inside the checkout without an explicit ttt override", async () => {
 	const f = fixture();
 	const inside = path.join(f.root, "user-settings");
