@@ -10,6 +10,7 @@ import {
 } from "./lib/machine/index.js";
 import { confirm } from "./lib/machine/prompt.js";
 import { refuseWithout } from "./lib/source-writes.js";
+import { checkArgs } from "./lib/strict-args.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
 	findTaskByIssueId,
@@ -40,7 +41,10 @@ Examples:
 		process.exit(0);
 	}
 
-	const issueArg = args.find((a) => !a.startsWith("-"));
+	const [issueArg] = checkArgs("cancel", args, {
+		switches: ["-y", "--yes"],
+		maxPositionals: 1,
+	});
 	const skipConfirm = args.includes("-y") || args.includes("--yes");
 
 	if (!issueArg) {

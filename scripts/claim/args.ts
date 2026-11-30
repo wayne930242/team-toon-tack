@@ -4,6 +4,7 @@ import { PRIORITY_LABELS } from "../lib/display.js";
 import { fail, result, TttError } from "../lib/machine/index.js";
 import { checkbox } from "../lib/machine/prompt.js";
 import type { ClaimTarget } from "../lib/order/store.js";
+import { checkArgs } from "../lib/strict-args.js";
 import type { Task } from "../utils.js";
 
 export const NEXT_ALIASES = ["next", "下一個", "下一個工作"];
@@ -115,6 +116,10 @@ export interface ClaimArgs {
 }
 
 export function parseClaimArgs(args: string[]): ClaimArgs {
+	checkArgs("claim", args, {
+		switches: ["--dry-run"],
+		values: ["--order", "--project"],
+	});
 	const positional: string[] = [];
 	let dryRun = false;
 	let order: string | undefined;

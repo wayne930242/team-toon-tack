@@ -11,6 +11,7 @@ import {
 } from "./lib/machine/index.js";
 import { select } from "./lib/machine/prompt.js";
 import { assigneeFields } from "./lib/remote-task.js";
+import { checkArgs } from "./lib/strict-args.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
 	type Config,
@@ -23,6 +24,10 @@ import {
 } from "./utils.js";
 
 function parseArgs(args: string[]): { issueId?: string; assignee?: string } {
+	checkArgs("assign", args, {
+		values: ["-a", "--assignee"],
+		maxPositionals: 1,
+	});
 	let issueId: string | undefined;
 	let assignee: string | undefined;
 

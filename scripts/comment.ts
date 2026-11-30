@@ -9,6 +9,7 @@ import {
 	writeErrorCode,
 } from "./lib/machine/index.js";
 import { assigneeFields } from "./lib/remote-task.js";
+import { checkArgs } from "./lib/strict-args.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
 	type Config,
@@ -25,6 +26,10 @@ function parseArgs(args: string[]): {
 	message?: string;
 	file?: string;
 } {
+	checkArgs("comment", args, {
+		values: ["-m", "--message", "--file"],
+		maxPositionals: 1,
+	});
 	let issueId: string | undefined;
 	let message: string | undefined;
 	let file: string | undefined;

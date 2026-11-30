@@ -3,9 +3,14 @@
  */
 
 import { TttError } from "../machine/index.js";
+import { checkArgs } from "../strict-args.js";
 import type { DoneArgs } from "./types.js";
 
 export function parseArgs(args: string[]): DoneArgs {
+	checkArgs("done", args, {
+		switches: ["--force", "--from-remote", "-r"],
+		values: ["-m", "--message", "--commit", "--repo"],
+	});
 	const issueIds: string[] = [];
 	let message: string | undefined;
 	let fromRemote = false;

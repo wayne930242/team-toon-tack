@@ -2,6 +2,7 @@
 import { writeTickets } from "./lib/cycle-cache.js";
 import { canPrompt, fail, reportError, result } from "./lib/machine/index.js";
 import { input, select } from "./lib/machine/prompt.js";
+import { checkArgs } from "./lib/strict-args.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
 	findTaskByIssueId,
@@ -34,6 +35,11 @@ interface EstimateArgs {
 const NUMBER = /^\d+(\.\d+)?$/;
 
 function parseEstimateArgs(args: string[]): EstimateArgs {
+	checkArgs("estimate", args, {
+		switches: ["--clear"],
+		values: ["--note", "-n"],
+		maxPositionals: 2,
+	});
 	const parsed: EstimateArgs = { clear: false };
 	// Two numbers are a ticket and its hours (`ttt estimate 42 3`), and so
 	// is a number with --clear, which takes no hours; one number alone is

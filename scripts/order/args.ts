@@ -29,7 +29,8 @@ export function parseFlags(
 	};
 	for (let i = 0; i < args.length; i++) {
 		const arg = args[i];
-		if (!arg.startsWith("--")) {
+		// Only `-` alone (stdin) is a positional that starts with a dash
+		if (arg === "-" || !arg.startsWith("-")) {
 			parsed.positional.push(arg);
 			continue;
 		}

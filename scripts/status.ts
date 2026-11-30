@@ -18,6 +18,7 @@ import {
 	getStatusTransitions,
 	targetStatusOf,
 } from "./lib/status-helpers.js";
+import { checkArgs } from "./lib/strict-args.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
 	type Config,
@@ -31,6 +32,7 @@ import {
 } from "./utils.js";
 
 function parseArgs(args: string[]): { issueId?: string; setStatus?: string } {
+	checkArgs("status", args, { values: ["--set", "-s"], maxPositionals: 1 });
 	let issueId: string | undefined;
 	let setStatus: string | undefined;
 

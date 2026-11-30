@@ -15,6 +15,7 @@ import {
 } from "./lib/machine/index.js";
 import { checkbox, input, select } from "./lib/machine/prompt.js";
 import { refuseWithout } from "./lib/source-writes.js";
+import { checkArgs } from "./lib/strict-args.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
 	findTaskByIssueId,
@@ -53,6 +54,24 @@ function parseEstimate(value: string | undefined): number {
 }
 
 function parseArgs(args: string[]): EditArgs {
+	checkArgs("edit", args, {
+		switches: ["--no-interactive"],
+		values: [
+			"-t",
+			"--title",
+			"-d",
+			"--description",
+			"-p",
+			"--priority",
+			"-l",
+			"--label",
+			"--estimate",
+			"--blocks",
+			"--blocked-by",
+			"--related",
+		],
+		maxPositionals: 1,
+	});
 	const result: EditArgs = { interactive: true, relations: [] };
 
 	for (let i = 0; i < args.length; i++) {

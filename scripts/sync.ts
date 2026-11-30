@@ -1,5 +1,6 @@
 import { sourceOf } from "./lib/adapters/registry.js";
 import { fail, reportError, result } from "./lib/machine/index.js";
+import { checkArgs } from "./lib/strict-args.js";
 import { lastPush } from "./lib/sync/push.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
@@ -67,7 +68,12 @@ Examples:
 		process.exit(0);
 	}
 
-	// Check for flags
+	// Only sync's own options, and one ticket id at most: anything else is a
+	// usage error before any read or write, never a full sync
+	const positionals = checkArgs("sync", args, {
+		switches: ["--update", "--all"],
+		maxPositionals: 1,
+	});
 	const shouldUpdate = args.includes("--update");
 	const syncAll = args.includes("--all");
 
@@ -76,16 +82,7 @@ Examples:
 	const { outputPath } = getPaths();
 	const source = sourceOf(config);
 
-	// The one positional is a ticket id: a malformed one, or a second one,
-	// is a usage error before any read or write, never a full sync
-	const positionals = args.filter((arg) => !arg.startsWith("-"));
-	if (positionals.length > 1) {
-		fail(
-			"usage",
-			`ttt sync takes one ticket id; got ${positionals.join(", ")}. Nothing synced.`,
-			{ ids: positionals },
-		);
-	}
+	// The positional is a ticket id of this source, or a usage error
 	const singleArg = positionals[0];
 	if (singleArg !== undefined && !source.singleIssueId.test(singleArg)) {
 		fail(
