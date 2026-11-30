@@ -184,6 +184,19 @@ function keyedTicketInput(input: string): TicketInput {
 	return { ok: true, id: TEAM_KEY_ID.test(id) ? id.toUpperCase() : id };
 }
 
+/**
+ * The local board numbers its issues `<KEY>-<n>` under its one team, so a
+ * bare `n` or `#n` names `<KEY>-n`; anything else reads as a team key does.
+ */
+function localTicketInput(input: string, config: Config): TicketInput {
+	const number = /^#?(\d+)$/.exec(input.trim())?.[1];
+	const teams = Object.values(config.teams ?? {});
+	if (number && teams.length === 1 && teams[0].id) {
+		return { ok: true, id: `${teams[0].id.toUpperCase()}-${number}` };
+	}
+	return keyedTicketInput(input);
+}
+
 /** A Trello card id is case-sensitive: it is taken as typed. */
 const asTyped = (input: string): TicketInput => ({
 	ok: true,
@@ -264,7 +277,7 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 				"Issues kept as TOON files in .ttt/local; move them to Linear later with 'ttt migrate'",
 		},
 		singleIssueId: TEAM_KEY_ID,
-		parseTicketInput: keyedTicketInput,
+		parseTicketInput: localTicketInput,
 		capabilitiesOf: () => ({
 			cycles: true,
 			parents: true,

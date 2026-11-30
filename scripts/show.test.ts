@@ -5,7 +5,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { decode, encode } from "@toon-format/toon";
 import { makeGitHubWorkspace } from "./test-support/github-workspace.js";
-import { runCli } from "./test-support/linear-workspace.js";
+import {
+	makeLinearWorkspace,
+	runCli,
+} from "./test-support/linear-workspace.js";
+import {
+	makeLocalWorkspace,
+	runLocal,
+} from "./test-support/local-workspace.js";
 
 test("ttt show <id> prints the Status line", async () => {
 	const dir = mkdtempSync(path.join(tmpdir(), "ttt-show-test-"));
@@ -296,5 +303,31 @@ test("ttt show --toon needs --remote and one ticket", async () => {
 	const run = await runCli(ws, "show.ts", ["SKALD-3", "--toon"]);
 	assert.equal(run.exitCode, 1);
 	assert.match(run.stderr, /--toon needs --remote and one ticket/);
+	assert.equal(run.stdout, "");
+});
+
+test("ttt show <n> --remote --toon on the local board reads <KEY>-<n>", async () => {
+	const ws = await makeLocalWorkspace();
+	const created = await runLocal(ws, "create.ts", ["-t", "First"]);
+	assert.equal(created.exitCode, 0, created.stderr);
+	for (const input of ["1", "#1"]) {
+		const run = await runLocal(ws, "show.ts", [input, "--remote", "--toon"]);
+		assert.equal(run.exitCode, 0, run.stderr);
+		const out = decode(run.stdout) as { ticket: Record<string, unknown> };
+		assert.equal(out.ticket.id, "MP-1");
+		assert.equal(out.ticket.title, "First");
+	}
+	const plain = await runLocal(ws, "show.ts", ["1", "--remote"]);
+	assert.equal(plain.exitCode, 0, plain.stderr);
+	assert.match(plain.stdout, /MP-1/);
+});
+
+test("ttt show <n> --remote --toon names the team key a bare number lacks, not --toon", async () => {
+	const ws = makeLinearWorkspace({ "MP-42": { state: "s-todo" } });
+	const run = await runCli(ws, "show.ts", ["42", "--remote", "--toon"]);
+	assert.equal(run.exitCode, 1);
+	assert.doesNotMatch(run.stderr, /--toon needs/);
+	assert.match(run.stderr, /42 is a bare number/);
+	assert.match(run.stderr, /<KEY>-42/);
 	assert.equal(run.stdout, "");
 });

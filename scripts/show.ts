@@ -137,6 +137,9 @@ function matchesAssignee(task: Task, scope: AssigneeScope): boolean {
 	}
 }
 
+/** A ticket number without its key: `42` or `#42`. */
+const BARE_NUMBER = /^#?\d+$/;
+
 /** Shared by both search paths so local and --remote filter identically. */
 function applyFilters(
 	tasks: Task[],
@@ -361,12 +364,25 @@ Examples:
 			!arg.startsWith("-") &&
 			(arg.match(/^[A-Z]+-\d+$/i) ||
 				arg.match(/^[A-Za-z0-9]{8,}$/) ||
+				BARE_NUMBER.test(arg) ||
 				sourceOf(showConfig).singleIssueId.test(arg)),
 	);
 	const issueId =
 		issueArg === undefined
 			? undefined
-			: resolveTicketInput(showConfig, issueArg);
+			: resolveTicketInput(showConfig, issueArg).replace(/^#(?=\d+$)/, "");
+	// cycle.toon resolves a bare number by its suffix; the source needs the id
+	if (
+		useRemote &&
+		issueId !== undefined &&
+		BARE_NUMBER.test(issueId) &&
+		!sourceOf(showConfig).singleIssueId.test(issueId)
+	) {
+		console.error(
+			`${issueId} is a bare number, and ${getSourceName(showConfig)} reads a ticket by its full id: ttt show <KEY>-${issueId} --remote${asToon ? " --toon" : ""}`,
+		);
+		process.exit(1);
+	}
 
 	const remoteOnlyFlag = filters.creator
 		? "--creator"
