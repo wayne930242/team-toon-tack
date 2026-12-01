@@ -12,7 +12,7 @@ import { type Config, getSourceType, type LocalConfig } from "../../utils.js";
 import { hasMarker } from "../done/comment.js";
 import { handleCompletion } from "../done/index.js";
 import { applyLocalStatus } from "../local-status.js";
-import { classify, type ErrorCode } from "../machine/index.js";
+import { classify, type ErrorCode, writeErrorCode } from "../machine/index.js";
 import { sourceIssueToTask } from "../remote-task.js";
 import { getStatusTransitions } from "../status-helpers.js";
 import type { OrderRemote, TicketResult } from "./remote.js";
@@ -170,8 +170,10 @@ export async function closeTicket(
 				buildOrderComment(order, ticket),
 			);
 			if (!posted.success) {
+				// The status moved: the comment's own failure decides the code
 				return fail(
 					`is ${status}, but the comment failed (${posted.error ?? "unknown error"}); rerun to post it`,
+					writeErrorCode(posted),
 				);
 			}
 		}

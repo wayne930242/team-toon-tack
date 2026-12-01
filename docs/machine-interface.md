@@ -148,7 +148,7 @@ These commands printed JSON before the envelope existed. On success they print t
 
 **WorkOrder**: the stored order: `id`, `owner`, `reviewer`?, `stage`, `rev`, `handed_off`?, `train` (`branch`, `mr`, `gated_head`, `merged_commit`, `version`), `tickets` (`id`, `state`, `branch`, `mr`, `head`, `review`, `tests`, ...), and `log`. See [work orders](./work-orders.md).
 
-**TicketResult**: `{ "id", "ok", "detail", "unchanged"?, "status"? }`.
+**TicketResult**: `{ "id", "ok", "detail", "unchanged"?, "status"?, "code"? }`; `code` (an error code) on a failed ticket.
 
 ## Commands
 
@@ -298,7 +298,7 @@ A digest that does not match the preview exits 8.
 | `order`, `order help` | `{ "help" }` |
 
 `block` is the fenced text to send to the other side. `notice` is the return notice it holds.
-An order that stays open after `close`, or a ticket `review` or `return` could not move, exits 3.
+An order that stays open after `close`, or a ticket `review`, `rework`, or `return` could not move, fails with each ticket's code in `details.items`; the exit follows the batch precedence. Each ticket's code is its own failure's: not found at the source 7, a rule 3, a failed status write or a failed `close` comment after the status moved by its HTTP status (401 gives 5, 502 gives 6).
 
 ### `migrate`
 

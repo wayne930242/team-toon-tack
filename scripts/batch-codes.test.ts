@@ -155,3 +155,43 @@ test("R4-F003: order review alone on a 502 exits 6, on a 401 exits 5", async () 
 		expect({ fail, exitCode: run.exitCode }).toEqual({ fail, exitCode: code });
 	}
 }, 60_000);
+
+/** MP-1 and MP-2 in review in a sealed `app` order, ready to close. */
+async function sealedOrder(): Promise<{
+	ws: ReturnType<typeof makeLinearWorkspace>;
+	order: string;
+}> {
+	const { ws, order } = await claimedIntoOrder();
+	const step = async (args: string[]) => {
+		const run = await runCli(ws, CLI, ["order", ...args]);
+		expect(run.exitCode, `${args.join(" ")}\n${run.stderr}`).toBe(0);
+	};
+	await step(["review", order, "MP-1", "MP-2"]);
+	for (const id of ["MP-1", "MP-2"]) {
+		await step(["set", order, id, "--head", "1a2b3c4", "--review", "P0/P1=0"]);
+	}
+	await step(["seal", order, "--gated-head", "5d6e7f8"]);
+	return { ws, order };
+}
+
+test("R5-F003: order close keeps a failed comment's own code after the status moved", async () => {
+	for (const [status, code, name] of [
+		["401", EXIT_CODES.auth, "auth"],
+		["502", EXIT_CODES.network, "network"],
+	] as const) {
+		const { ws, order } = await sealedOrder();
+		const run = await runCli(
+			ws,
+			CLI,
+			["order", "close", order, "--merged", "9a8b7c6", "--json"],
+			{ MOCK_LINEAR_HTTP_FAIL: `createComment@MP-2:${status}` },
+		);
+		expect({ status, exitCode: run.exitCode }).toEqual({
+			status,
+			exitCode: code,
+		});
+		const doc = envelope(run);
+		expect(doc.error?.details?.items).toEqual([{ id: "MP-2", code: name }]);
+		expect(run.stderr).toMatch(/MP-2 is Done, but the comment failed/);
+	}
+}, 120_000);

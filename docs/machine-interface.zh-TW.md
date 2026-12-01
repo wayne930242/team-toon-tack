@@ -148,7 +148,7 @@ stderr 上的錯誤只顯示訊息與代碼；其他物件只顯示種類。
 
 **WorkOrder**：儲存的工單：`id`、`owner`、`reviewer`?、`stage`、`rev`、`handed_off`?、`train`（`branch`、`mr`、`gated_head`、`merged_commit`、`version`）、`tickets`（`id`、`state`、`branch`、`mr`、`head`、`review`、`tests` 等）與 `log`。見[工單](./work-orders.zh-TW.md)。
 
-**TicketResult**：`{ "id", "ok", "detail", "unchanged"?, "status"? }`。
+**TicketResult**：`{ "id", "ok", "detail", "unchanged"?, "status"?, "code"? }`；失敗的票帶 `code`（錯誤代碼）。
 
 ## 各指令
 
@@ -298,7 +298,7 @@ digest 與預覽不符時，結束碼為 8。
 | `order`、`order help` | `{ "help" }` |
 
 `block` 是要交給另一方的圍欄文字，`notice` 是其中的退回通知。
-`close` 之後工單仍未結案，或 `review`、`return` 有票移動失敗時，結束碼為 3。
+`close` 之後工單仍未結案，或 `review`、`rework`、`return` 有票移動失敗時，每張票的代碼列在 `details.items`，結束碼依批次優先順序決定。每張票的代碼依它自己的失敗：來源找不到為 7，規則拒絕為 3，狀態寫入失敗或 `close` 在狀態已移動後留言失敗則依 HTTP 狀態（401 為 5，502 為 6）。
 
 ### `migrate`
 
