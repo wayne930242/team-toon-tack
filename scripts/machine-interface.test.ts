@@ -898,3 +898,39 @@ describe("R5-F001: user text stays; only the secrets ttt holds are masked", () =
 		]).toContain(paths.project);
 	}, 60_000);
 });
+
+describe("R5-F002: config show masks a sensitive key's whole subtree", () => {
+	test("testing → DEPLOY_TOKEN → LINEAR_API_KEY prints no inner key", async () => {
+		const ws = await makeLocalWorkspace();
+		const linearKey = "lin_api_PLANTEDsubtreeKEY0123456789";
+		const paths = parseOne(await ttt(ws, ["config", "paths", "--json"])) as {
+			config: string;
+		};
+		const config = decode(readFileSync(paths.config, "utf8")) as Record<
+			string,
+			unknown
+		>;
+		writeFileSync(
+			paths.config,
+			encode({
+				...config,
+				status_transitions: {
+					...(config.status_transitions as Record<string, unknown>),
+					testing: { DEPLOY_TOKEN: { [linearKey]: "Review" } },
+				},
+			}),
+		);
+		const run = await ttt(ws, ["config", "show", "--json"], {
+			LINEAR_API_KEY: linearKey,
+		});
+		expect(run.exitCode, run.stderr).toBe(0);
+		for (const stream of [run.stdout, run.stderr]) {
+			expect(stream).not.toContain(linearKey);
+			expect(stream).not.toContain("DEPLOY_TOKEN");
+		}
+		const st = (
+			envelope(run).data as { statusTransitions: Record<string, unknown> }
+		).statusTransitions;
+		expect(st.testing).toEqual({ "[redacted]": "[redacted]" });
+	}, 60_000);
+});

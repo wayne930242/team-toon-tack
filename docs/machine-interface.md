@@ -107,8 +107,8 @@ A value shorter than 8 characters is not masked. Any other text comes out as wri
 
 Also masked:
 
-- in a map whose keys come from the user (the values under `statusTransitions`), every key at every depth is checked: one that holds one of these values or names a credential (`*_TOKEN`, `client_secret`, ...) becomes a placeholder no other key of its object has (`[redacted]`, else `[redacted 2]`, ...), and its value is masked; the keys of the documents themselves never change;
-- every value under a key of ttt's documents such as `Authorization`, `Cookie`, `PRIVATE-TOKEN`, `token`, `apiKey`, `accessToken`, `clientSecret`, or `password`, at any depth.
+- in a map whose keys come from the user (the values under `statusTransitions`), every key at every depth is checked: one that holds one of these values or names a credential (`*_TOKEN`, `client_secret`, ...) becomes a placeholder no other key of its object has (`[redacted]`, else `[redacted 2]`, ...), and its whole subtree becomes one `[redacted]`, with no child key kept; the keys of the documents themselves never change;
+- the whole value, subtree included, under a key of ttt's documents such as `Authorization`, `Cookie`, `PRIVATE-TOKEN`, `token`, `apiKey`, `accessToken`, `clientSecret`, or `password`, at any depth.
 
 Each becomes `[redacted]`.
 

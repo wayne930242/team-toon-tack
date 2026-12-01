@@ -400,3 +400,27 @@ describe("R5-F001: only the secrets ttt holds are masked; user text stays", () =
 		expect(redactText("a short7x word")).toBe("a short7x word");
 	});
 });
+
+describe("R5-F002: a sensitive user key masks its whole subtree", () => {
+	test("one placeholder key, one masked value, no child key kept", () => {
+		registerSecret("r5-linear-key-0123456789");
+		const doc = {
+			map: userKeyed({
+				testing: {
+					DEPLOY_TOKEN: { "r5-linear-key-0123456789": "x", plain: "y" },
+					"x r5-linear-key-0123456789": [{ inner: { deeper: "z" } }],
+					keep: { plain: "stays" },
+				},
+			}),
+		};
+		expect(JSON.parse(serializeDocument(doc))).toEqual({
+			map: {
+				testing: {
+					[REDACTED]: REDACTED,
+					"[redacted 2]": REDACTED,
+					keep: { plain: "stays" },
+				},
+			},
+		});
+	});
+});

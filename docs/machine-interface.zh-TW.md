@@ -107,8 +107,8 @@ stderr 上的錯誤只顯示訊息與代碼；其他物件只顯示種類。
 
 另外遮掉：
 
-- 鍵由使用者決定的對照表（`statusTransitions` 底下的值）裡，每一層的每個鍵都檢查：含有上述值或名稱像憑證（`*_TOKEN`、`client_secret` 等）的鍵換成同一物件裡沒有其他鍵使用的佔位字（`[redacted]`，否則 `[redacted 2]` 等），其值遮掉；文件本身的鍵不變；
-- ttt 文件裡任何層級下 `Authorization`、`Cookie`、`PRIVATE-TOKEN`、`token`、`apiKey`、`accessToken`、`clientSecret`、`password` 等鍵的值。
+- 鍵由使用者決定的對照表（`statusTransitions` 底下的值）裡，每一層的每個鍵都檢查：含有上述值或名稱像憑證（`*_TOKEN`、`client_secret` 等）的鍵換成同一物件裡沒有其他鍵使用的佔位字（`[redacted]`，否則 `[redacted 2]` 等），其下整個子樹換成一個 `[redacted]`，不保留任何子鍵；文件本身的鍵不變；
+- ttt 文件裡任何層級下 `Authorization`、`Cookie`、`PRIVATE-TOKEN`、`token`、`apiKey`、`accessToken`、`clientSecret`、`password` 等鍵的整個值，含其子樹。
 
 以上都換成 `[redacted]`。
 

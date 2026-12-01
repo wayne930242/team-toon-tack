@@ -101,19 +101,13 @@ export function redactText(text: string, secrets = secretValues()): string {
 	return out;
 }
 
-/** Every string under a credential key, whatever its shape, redacted. */
+/**
+ * The value under a credential key, its whole subtree included: one
+ * `[redacted]`, so no child key or value of it is printed. An absent value
+ * stays absent.
+ */
 function blank(value: unknown): unknown {
-	if (typeof value === "string") return REDACTED;
-	if (Array.isArray(value)) return value.map(blank);
-	if (value && typeof value === "object") {
-		return Object.fromEntries(
-			Object.entries(value as Record<string, unknown>).map(([k, v]) => [
-				k,
-				blank(v),
-			]),
-		);
-	}
-	return value;
+	return value === null || value === undefined ? value : REDACTED;
 }
 
 /** Marks a map whose keys come from the user, not from ttt's schema. */
@@ -125,7 +119,8 @@ const USER_KEYED = Symbol("ttt.userKeyed");
  * it, at every depth, is checked. A key that holds a known credential or
  * names one (`*_TOKEN`, `client_secret`, ...) is replaced by a placeholder
  * (`[redacted]`, `[redacted 2]`, ...) no other key of its object has, and
- * its value is masked. The keys of ttt's own schema are never touched.
+ * its whole subtree becomes one `[redacted]`. The keys of ttt's own schema
+ * are never touched.
  */
 export function userKeyed<T extends object>(map: T): T;
 export function userKeyed<T extends object>(
@@ -197,7 +192,7 @@ export function redactValue<T>(value: T, secrets = secretValues()): T {
 				return Object.fromEntries(
 					maskUserKeys(entries, secrets).map(({ key, masked, value }) => [
 						key,
-						masked ? (value == null ? value : blank(value)) : walk(value, true),
+						masked ? blank(value) : walk(value, true),
 					]),
 				);
 			}
