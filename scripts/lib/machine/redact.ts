@@ -67,6 +67,7 @@ function encodedForms(value: string): string[] {
 	forms.add(component);
 	forms.add(component.replace(/%[0-9A-F]{2}/g, (h) => h.toLowerCase()));
 	forms.add(component.replace(/%20/g, "+"));
+	forms.add(new URLSearchParams([["", value]]).toString().slice(1));
 	forms.add(encodeURI(value));
 	forms.add(JSON.stringify(value).slice(1, -1));
 	forms.add(JSON.stringify(JSON.stringify(value)).slice(3, -3));

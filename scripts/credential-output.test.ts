@@ -41,6 +41,22 @@ test("init resolve masks flag credentials echoed by Trello", async () => {
 });
 
 const cli = "../bin/cli.ts";
+test("show masks the OAuth client's echoed form body", async () => {
+	const ws = makeLinearWorkspace({});
+	ws.preload = path.join(import.meta.dir, "test-support/oauth-echo.ts");
+	const run = await runCli(ws, cli, ["show", "MP-1", "--remote", "--json"], {
+		LINEAR_API_KEY: "",
+		LINEAR_ACCESS_TOKEN: "",
+		LINEAR_CLIENT_ID: "fixture-id",
+		LINEAR_CLIENT_SECRET: "a test ~!() secret",
+		LINEAR_OAUTH_TOKEN_CACHE: path.join(ws.dir, "oauth.json"),
+		MOCK_ECHO_FORM: "1",
+	});
+	expect(run.exitCode).not.toBe(0);
+	expect(run.stdout + run.stderr).not.toContain("a+test+%7E%21%28%29+secret");
+	expect(run.stdout).toContain("client_secret=[redacted]");
+});
+
 test("show masks the refreshed token echoed by Linear", async () => {
 	const ws = makeLinearWorkspace({});
 	ws.preload = path.join(import.meta.dir, "test-support/oauth-echo.ts");
