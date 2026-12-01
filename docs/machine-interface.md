@@ -94,19 +94,21 @@ Answer with the command's own option and run it again:
 
 ## Secrets
 
-No JSON document holds a credential, and in `--json` mode stderr holds none either.
-In the stdout document only string values are scrubbed, never keys or JSON syntax, so its shape is the same with or without a credential; every stderr write is scrubbed as written.
+No JSON document holds a secret ttt holds, and in `--json` mode stderr holds none either.
+In the stdout document only string values are masked, never the keys of ttt's documents or JSON syntax, so its shape is the same with or without a secret; every stderr write is masked as written.
 An error on stderr shows its message and code only; any other object shows its kind only.
-Scrubbed:
+Masked wherever they appear, in any string value (a title, a description, a comment, a label, a path, an error message, a prompt's message) and on stderr:
 
-- the values of `LINEAR_API_KEY`, `LINEAR_ACCESS_TOKEN`, `LINEAR_CLIENT_SECRET`, `TRELLO_API_KEY`, `TRELLO_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN`, `GITLAB_TOKEN`, and the other token variables `gh` and `glab` read (4 characters or more);
-- the value of every environment variable whose name contains `TOKEN`, `SECRET`, `API_KEY`, `PASSWORD`, `CREDENTIAL`, `PRIVATE_KEY`, or `AUTH` (8 characters or more; not a number, `true`, `false`, `yes`, or `no`);
-- every value in `.ttt/.env`, and every token a transport or the Linear OAuth flow read (4 characters or more);
-- each of these values URL-encoded, form-encoded, and JSON-escaped;
+- the values of `LINEAR_API_KEY`, `LINEAR_ACCESS_TOKEN`, `LINEAR_CLIENT_SECRET`, `TRELLO_API_KEY`, `TRELLO_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN`, `GITLAB_TOKEN`, and the other token variables `gh` and `glab` read;
+- every value in `.ttt/.env`, every token a transport or the Linear OAuth flow read, and the base64 wire form of every Basic credential ttt builds;
+- each of these values URL-encoded, form-encoded, JSON-escaped, and base64-encoded.
+
+A value shorter than 8 characters is not masked. Any other text comes out as written: `Authorization: add unit tests` stays as it is.
+
+Also masked:
+
 - in a map whose keys come from the user (the values under `statusTransitions`), every key at every depth is checked: one that holds one of these values or names a credential (`*_TOKEN`, `client_secret`, ...) becomes a placeholder no other key of its object has (`[redacted]`, else `[redacted 2]`, ...), and its value is masked; the keys of the documents themselves never change;
-- every value under a key such as `Authorization`, `Cookie`, `PRIVATE-TOKEN`, `token`, `apiKey`, `accessToken`, `clientSecret`, or `password`, at any depth;
-- a whole string (a title, a description, a comment, a prompt's message, one stderr write) that holds a credential structure becomes `[redacted]`: a credential field name (`Authorization`, `Proxy-Authorization`, `PRIVATE-TOKEN`, `X-API-Key`, `Cookie`, `token`, `password`, ...) followed by `:` or `=`, quoted or not, JSON-escaped or not, across any line breaks; or a quoted key that names a credential (`"github_token":`, `'client_secret':`, ...) at any depth of an object or array written as text;
-- `Bearer` values, `token` values of 12 characters or more, `access_token`, `private_token`, `token`, `key`, `api_key`, `client_secret`, `secret`, and `password` query parameters, URL passwords, and GitHub, GitLab, and Linear token shapes.
+- every value under a key of ttt's documents such as `Authorization`, `Cookie`, `PRIVATE-TOKEN`, `token`, `apiKey`, `accessToken`, `clientSecret`, or `password`, at any depth.
 
 Each becomes `[redacted]`.
 

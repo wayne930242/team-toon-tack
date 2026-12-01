@@ -1,25 +1,22 @@
 /**
- * Secrets never reach a `--json` document: every string in it is scrubbed
- * of the values of the credential variables, of every value registered at
- * run time (a `.ttt/.env` value, a token a transport read, an OAuth token),
- * and of anything shaped like an Authorization header or a known token.
- * Only string values change: keys and the JSON syntax never do.
+ * The secrets ttt holds never reach a `--json` document or stderr: the
+ * values of its credential variables and every value registered at run
+ * time (a `.ttt/.env` value, a token a transport read, an OAuth token, a
+ * Basic credential ttt built), in their wire forms, are masked wherever
+ * they appear. Text the user wrote is never guessed at: without one of
+ * these values it comes out as it went in. Only string values change:
+ * keys of ttt's documents and the JSON syntax never do.
  */
 import { credentialNames } from "../credential-names.js";
 
 export const REDACTED = "[redacted]";
 
-/** A variable whose name says it holds a credential. */
+/** A user's map key whose name says it holds a credential. */
 const SECRET_NAME =
 	/(TOKEN|SECRET|API_?KEY|PASSWORD|PASSWD|CREDENTIAL|PRIVATE_KEY|AUTH)/i;
 
-/**
- * A known credential (a token variable, a `.ttt/.env` value, a token read at
- * run time) is scrubbed from this length; a variable only named like one,
- * which may hold a flag or a path, from the longer one.
- */
-const MIN_KNOWN = 4;
-const MIN_NAMED = 8;
+/** Shorter known values are not masked: they would hit common words. */
+const MIN_SECRET = 8;
 
 /** A key whose value is a credential whatever it holds. */
 const SECRET_KEYS = new Set([
@@ -46,13 +43,24 @@ const isSecretKey = (key: string) =>
 
 const registered = new Set<string>();
 
-/** Remember a credential value read at run time, so it is scrubbed too. */
+/** Remember a credential value read at run time, so it is masked too. */
 export function registerSecret(value: string | undefined | null): void {
 	const trimmed = value?.trim();
-	if (trimmed && trimmed.length >= MIN_KNOWN) registered.add(trimmed);
+	if (trimmed && trimmed.length >= MIN_SECRET) registered.add(trimmed);
 }
 
-/** The forms a value takes in a URL, a form body, or a JSON string. */
+/**
+ * The `Authorization` value of a Basic credential: its password and its
+ * base64 wire form are registered, so neither reaches the output.
+ */
+export function basicAuthorization(user: string, password: string): string {
+	const wire = Buffer.from(`${user}:${password}`).toString("base64");
+	registerSecret(password);
+	registerSecret(wire);
+	return `Basic ${wire}`;
+}
+
+/** The forms a value takes in a URL, a form body, a JSON string, base64. */
 function encodedForms(value: string): string[] {
 	const forms = new Set([value]);
 	const component = encodeURIComponent(value);
@@ -62,93 +70,34 @@ function encodedForms(value: string): string[] {
 	forms.add(encodeURI(value));
 	forms.add(JSON.stringify(value).slice(1, -1));
 	forms.add(JSON.stringify(JSON.stringify(value)).slice(3, -3));
-	return [...forms].filter((form) => form.length > 0);
+	const base64 = Buffer.from(value).toString("base64");
+	forms.add(base64);
+	forms.add(base64.replace(/=+$/, ""));
+	forms.add(Buffer.from(value).toString("base64url"));
+	return [...forms].filter((form) => form.length >= MIN_SECRET);
 }
 
+/** Every known secret in every wire form, longest first. */
 function secretValues(): string[] {
 	const values = new Set<string>();
-	const add = (value: string | undefined, min: number) => {
+	const add = (value: string | undefined) => {
 		const trimmed = value?.trim();
-		if (!trimmed || trimmed.length < min) return;
+		if (!trimmed || trimmed.length < MIN_SECRET) return;
 		for (const form of encodedForms(trimmed)) values.add(form);
 	};
-	for (const value of registered) add(value, MIN_KNOWN);
-	for (const name of credentialNames()) add(process.env[name], MIN_KNOWN);
-	for (const [name, value] of Object.entries(process.env)) {
-		if (
-			SECRET_NAME.test(name) &&
-			!/^(true|false|yes|no|\d+)$/i.test(value ?? "")
-		)
-			add(value, MIN_NAMED);
-	}
+	for (const value of registered) add(value);
+	for (const name of credentialNames()) add(process.env[name]);
 	// Longest first: a value that contains another is replaced whole
 	return [...values].sort((a, b) => b.length - a.length);
 }
 
-/** Header and field names whose value is a credential, longest first. */
-const SECRET_FIELD =
-	"(?:proxy-)?authorization|private-token|job-token|x-api-key|client[-_]?secret|refresh[-_]?token|access[-_]?token|api[-_]?key|set-cookie|cookie|password|token";
-
 /**
- * A credential field as text: a header name (quoted or not, JSON-escaped
- * or not) followed, across any spaces and line breaks, by `:` or `=`.
- */
-const HEADER_FIELD = new RegExp(
-	`(?<![A-Za-z0-9_-])\\\\?["']?(?:${SECRET_FIELD})\\\\?["']?\\s*[:=]`,
-	"i",
-);
-
-/** A quoted key of a JSON-like object, at any depth, before its colon. */
-const QUOTED_KEY = /\\?["']([^"'\\\n]{1,64})\\?["']\s*[:=]/g;
-
-/** A key whose name says its value is a credential (`github_token`, ...). */
-const isSecretKeyName = (key: string) => {
-	const name = key.toLowerCase().replace(/[-_\s]/g, "");
-	return (
-		SECRET_KEYS.has(name) ||
-		/(token|secret|password|passwd|apikey|authorization)$/.test(name)
-	);
-};
-
-/**
- * Whether `text` holds a credential structure: a header line, or an object
- * or array (any nesting, any line breaks) under a credential-named key.
- * Such a field is replaced whole: no pattern can tell where its value ends.
- */
-function carriesCredential(text: string): boolean {
-	if (HEADER_FIELD.test(text)) return true;
-	for (const match of text.matchAll(QUOTED_KEY)) {
-		if (isSecretKeyName(match[1])) return true;
-	}
-	return false;
-}
-
-const PATTERNS: [RegExp, string][] = [
-	[/\b(bearer)\s+[A-Za-z0-9._~+/=-]+/gi, `$1 ${REDACTED}`],
-	[/\b(token)\s+[A-Za-z0-9._~+/=-]{12,}/gi, `$1 ${REDACTED}`],
-	[
-		/([?&;](?:access_token|refresh_token|private_token|oauth_token|token|key|api_key|apikey|client_secret|secret|password)=)[^&#\s"'\\]+/gi,
-		`$1${REDACTED}`,
-	],
-	[/(\/\/[^/\s:@"']+:)[^/\s@"']+@/g, `$1${REDACTED}@`],
-	[
-		/\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,}|gloas-[A-Za-z0-9_-]{16,}|lin_api_[A-Za-z0-9]{16,}|lin_oauth_[A-Za-z0-9]{16,})/g,
-		REDACTED,
-	],
-];
-
-/**
- * `text` (a field, or one write to stderr) scrubbed: `[redacted]` whole
- * when it holds a credential structure; else every known secret, in any
- * encoding, and every token shape replaced where it stands.
+ * `text` (a field, or one write to stderr) with every known secret, in any
+ * of its wire forms, replaced where it stands. Nothing else changes.
  */
 export function redactText(text: string, secrets = secretValues()): string {
-	if (carriesCredential(text)) return REDACTED;
 	let out = text;
 	for (const secret of secrets) out = out.split(secret).join(REDACTED);
-	for (const [pattern, replacement] of PATTERNS) {
-		out = out.replace(pattern, replacement);
-	}
 	return out;
 }
 

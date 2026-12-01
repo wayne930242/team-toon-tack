@@ -5,7 +5,15 @@
  * holds a credential.
  */
 import { describe, expect, test } from "bun:test";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { decode, encode } from "@toon-format/toon";
 import { type ErrorCode, EXIT_CODES } from "./lib/machine/index.js";
@@ -51,7 +59,13 @@ const PLANTED = {
 	MY_SERVICE_TOKEN: "planted-service-token-0123456789",
 };
 const PLANTED_DOTENV = "planted-dotenv-value-0123456789";
-const SECRETS = [...Object.values(PLANTED), PLANTED_DOTENV];
+/** What ttt holds: MY_SERVICE_TOKEN is not ttt's, so it is not masked. */
+const SECRETS = [
+	...Object.entries(PLANTED)
+		.filter(([name]) => name !== "MY_SERVICE_TOKEN")
+		.map(([, value]) => value),
+	PLANTED_DOTENV,
+];
 
 /** stdout as the one JSON document it must be. */
 function parseOne(result: CliResult): unknown {
@@ -455,7 +469,7 @@ describe("credentials never reach a JSON document", () => {
 			"create",
 		);
 		expect(created).toMatchObject({ ticket: { title: "leak [redacted]" } });
-		const skill = await ttt(ws, ["skill", PLANTED.MY_SERVICE_TOKEN, "--json"]);
+		const skill = await ttt(ws, ["skill", PLANTED.TRELLO_TOKEN, "--json"]);
 		noSecrets(skill);
 		expect(envelope(skill).error?.message).toContain("[redacted]");
 		const header = await ttt(ws, [
@@ -466,10 +480,8 @@ describe("credentials never reach a JSON document", () => {
 			"--json",
 		]);
 		expect(header.exitCode).toBe(0);
-		const shown = await ok(ws, ["show", "MP-1"], "show");
-		expect(JSON.stringify(shown)).not.toContain(
-			"abcdefghijklmnopqrstuvwxyz0123",
-		);
+		// Not a secret ttt holds: the user's comment is not masked
+		expect(header.stdout + header.stderr).not.toContain("[redacted]");
 	});
 });
 
@@ -513,7 +525,7 @@ describe("F001: stderr carries no credential in --json mode", () => {
 	test("skill and cancel echo a planted token on neither stream", async () => {
 		const ws = await makeLocalWorkspace();
 		for (const args of [
-			["skill", PLANTED.MY_SERVICE_TOKEN],
+			["skill", PLANTED.TRELLO_API_KEY],
 			["cancel", PLANTED.GH_TOKEN, "--yes"],
 			["cancel", `MP-${PLANTED.TRELLO_TOKEN}`, "--yes"],
 		]) {
@@ -530,7 +542,7 @@ describe("F001: stderr carries no credential in --json mode", () => {
 });
 
 describe("F002: the final strings of both streams are scrubbed", () => {
-	test("encoded and short known credentials never reach stdout or stderr", async () => {
+	test("encoded known credentials never reach stdout or stderr; one under 8 characters is not masked", async () => {
 		const ws = await makeLocalWorkspace();
 		const encoded = "s3cr/et+v@l=ue#9 &x";
 		const short = "Zq7w";
@@ -550,10 +562,10 @@ describe("F002: the final strings of both streams are scrubbed", () => {
 			envelope(run);
 			for (const stream of [run.stdout, run.stderr]) {
 				expect(stream).not.toContain(encodeURIComponent(encoded));
-				expect(stream).not.toContain(short);
 				expect(stream).not.toContain("s3cr");
 			}
 		}
+		expect(created.stdout).toContain(` ${short} `);
 	});
 });
 
@@ -690,88 +702,6 @@ describe("R2-F002: the pre-3.22 documents keep every byte", () => {
 	}
 });
 
-describe("R2-F001: header-shaped text inside a string is scrubbed", () => {
-	test("create and cancel --json: neither stream nor details.prompt holds the value", async () => {
-		const ws = await makeLocalWorkspace();
-		const unknown = "dXNlcjpzZWNyZXQ9";
-		const titles = [
-			`leak Authorization: ["Basic ${unknown}"]`,
-			`leak Authorization: ["Basic ${PLANTED.GH_TOKEN}"]`,
-			`leak {"PRIVATE-TOKEN":"${unknown}"}`,
-			`leak token=["${unknown}", "x"]`,
-		];
-		for (const title of titles) {
-			const created = await ttt(ws, [
-				"create",
-				"-t",
-				title,
-				"--no-interactive",
-				"--json",
-			]);
-			expect(created.exitCode, created.stderr).toBe(0);
-			const id = (envelope(created).data?.ticket as { id: string }).id;
-			const asked = await ttt(ws, ["cancel", id, "--json"]);
-			expect(asked.exitCode).toBe(EXIT_CODES.needs_confirmation);
-			const prompt = envelope(asked).error?.details?.prompt as {
-				message: string;
-			};
-			expect(prompt.message).toBe("[redacted]");
-			for (const run of [created, asked]) {
-				for (const stream of [run.stdout, run.stderr]) {
-					expect({ title, stream }).not.toEqual(
-						expect.objectContaining({
-							stream: expect.stringContaining(unknown),
-						}),
-					);
-					expect(stream).not.toContain(PLANTED.GH_TOKEN);
-				}
-			}
-		}
-	}, 60_000);
-});
-
-describe("R3-F001: a multi-field auth value is masked whole", () => {
-	test("create and cancel --json: Digest, Bearer, Basic, quoted and bare", async () => {
-		const ws = await makeLocalWorkspace();
-		const titles = [
-			'leak Authorization: Digest username="r3x-1", realm="r3x-2", nonce=r3x-3, response=r3x-4',
-			"leak Authorization: Digest username=r3x-1, nonce=r3x-3",
-			"leak Proxy-Authorization: Bearer r3x-1 r3x-2",
-			"leak Authorization: Basic r3x-1 r3x-2",
-			'leak Authorization: "Digest username=r3x-1, nonce=r3x-2"',
-		];
-		for (const title of titles) {
-			const created = await ttt(ws, [
-				"create",
-				"-t",
-				title,
-				"--no-interactive",
-				"--json",
-			]);
-			expect(created.exitCode, created.stderr).toBe(0);
-			const id = (envelope(created).data?.ticket as { id: string }).id;
-			const asked = await ttt(ws, ["cancel", id, "--json"]);
-			expect(asked.exitCode).toBe(EXIT_CODES.needs_confirmation);
-			const prompt = envelope(asked).error?.details?.prompt as {
-				message: string;
-			};
-			expect(prompt.message).toBe("[redacted]");
-			for (const stream of [
-				created.stdout,
-				created.stderr,
-				asked.stdout,
-				asked.stderr,
-				prompt.message,
-			]) {
-				expect({ title, leaked: /r3x-\d/.test(stream) }).toEqual({
-					title,
-					leaked: false,
-				});
-			}
-		}
-	}, 60_000);
-});
-
 describe("R3-F002: keys of a user-keyed map never carry a credential", () => {
 	test("config show prints only the schema's keys", async () => {
 		const ws = await makeLocalWorkspace();
@@ -812,51 +742,6 @@ describe("R3-F002: keys of a user-keyed map never carry a credential", () => {
 			);
 			// A fixed schema: keys outside it are not printed at all
 			expect(keys.sort()).toEqual(["done", "in_progress", "testing", "todo"]);
-		}
-	}, 60_000);
-});
-
-describe("R4-F001: a free-text field with a credential structure is replaced whole", () => {
-	test("create and cancel --json: multi-line, nested, quoted and unquoted", async () => {
-		const ws = await makeLocalWorkspace();
-		const titles = [
-			'leak {\n  "Authorization": [\n    "Basic r4x-1"\n  ]\n}',
-			`leak {\n  "headers": {\n    "Authorization": [\n      "Basic ${PLANTED.GH_TOKEN}",\n      "r4x-2"\n    ]\n  }\n}`,
-			"leak {Authorization: [\n  'Basic r4x-3'\n]}",
-			"leak\nPRIVATE-TOKEN:\n  r4x-4\nend",
-		];
-		for (const title of titles) {
-			const created = await ttt(ws, [
-				"create",
-				"-t",
-				title,
-				"--no-interactive",
-				"--json",
-			]);
-			expect(created.exitCode, created.stderr).toBe(0);
-			const ticket = envelope(created).data?.ticket as {
-				id: string;
-				title: string;
-			};
-			expect(ticket.title).toBe("[redacted]");
-			const asked = await ttt(ws, ["cancel", ticket.id, "--json"]);
-			expect(asked.exitCode).toBe(EXIT_CODES.needs_confirmation);
-			const prompt = envelope(asked).error?.details?.prompt as {
-				message: string;
-			};
-			expect(prompt.message).toBe("[redacted]");
-			for (const stream of [
-				created.stdout,
-				created.stderr,
-				asked.stdout,
-				asked.stderr,
-			]) {
-				expect({ title, leaked: /r4x-\d/.test(stream) }).toEqual({
-					title,
-					leaked: false,
-				});
-				expect(stream).not.toContain(PLANTED.GH_TOKEN);
-			}
 		}
 	}, 60_000);
 });
@@ -911,5 +796,105 @@ describe("R4-F002: config show --json walks the user's map at every depth", () =
 				list: [{ "[redacted]": "[redacted]" }],
 			},
 		});
+	}, 60_000);
+});
+
+describe("R5-F001: user text stays; only the secrets ttt holds are masked", () => {
+	test("create and cancel --json: a known token is masked, header-like text stays", async () => {
+		const ws = await makeLocalWorkspace();
+		const plain = "Authorization: add unit tests";
+		const created = await ttt(ws, [
+			"create",
+			"-t",
+			plain,
+			"--no-interactive",
+			"--json",
+		]);
+		expect(created.exitCode, created.stderr).toBe(0);
+		const ticket = envelope(created).data?.ticket as {
+			id: string;
+			title: string;
+		};
+		expect(ticket.title).toBe(plain);
+		const asked = await ttt(ws, ["cancel", ticket.id, "--json"]);
+		expect(asked.exitCode).toBe(EXIT_CODES.needs_confirmation);
+		const prompt = envelope(asked).error?.details?.prompt as {
+			message: string;
+		};
+		expect(prompt.message).toContain(plain);
+
+		const leaky = `leak ${PLANTED.GH_TOKEN} and https://x.test/?t=${encodeURIComponent(PLANTED.TRELLO_TOKEN)}`;
+		const second = await ttt(ws, [
+			"create",
+			"-t",
+			leaky,
+			"--no-interactive",
+			"--json",
+		]);
+		expect(second.exitCode, second.stderr).toBe(0);
+		const id = (envelope(second).data?.ticket as { id: string }).id;
+		const asked2 = await ttt(ws, ["cancel", id, "--json"]);
+		const prompt2 = envelope(asked2).error?.details?.prompt as {
+			message: string;
+		};
+		expect(prompt2.message).toContain("leak [redacted]");
+		for (const stream of [
+			second.stdout,
+			second.stderr,
+			asked2.stdout,
+			asked2.stderr,
+		]) {
+			expect(stream).not.toContain(PLANTED.GH_TOKEN);
+			expect(stream).not.toContain(PLANTED.TRELLO_TOKEN);
+		}
+		// An error message that echoes a known token
+		const missing = await ttt(ws, ["status", PLANTED.GH_TOKEN, "--json"]);
+		expect(missing.exitCode).not.toBe(0);
+		expect(envelope(missing).ok).toBe(false);
+		for (const stream of [missing.stdout, missing.stderr]) {
+			expect(stream).not.toContain(PLANTED.GH_TOKEN);
+		}
+	}, 60_000);
+
+	test("a label named like a header comes out unchanged", async () => {
+		const gh = makeGitHubWorkspace(
+			{},
+			{ state: { labels: ["Authorization: review", "bug"] } },
+		);
+		const labels = await runCli(gh, CLI, ["label", "list", "--json"], PLANTED);
+		expect(labels.exitCode, labels.stderr).toBe(0);
+		const names = (parseOne(labels) as { name: string }[]).map((l) => l.name);
+		expect(names).toContain("Authorization: review");
+	}, 60_000);
+
+	test("config paths --json returns a real path that holds 'Authorization:'", async () => {
+		const base = mkdtempSync(path.join(tmpdir(), "ttt-r5-"));
+		const project = path.join(base, "Authorization: Basic dXNlcg==", "proj");
+		mkdirSync(path.join(project, ".ttt"), { recursive: true });
+		const ws: LocalWorkspace = {
+			project,
+			dir: path.join(project, ".ttt"),
+			statePath: path.join(base, "mock-linear.json"),
+			logPath: path.join(base, "requests.jsonl"),
+		};
+		writeFileSync(ws.statePath, JSON.stringify({ issues: {} }));
+		writeFileSync(ws.logPath, "");
+		const init = await runLocal(ws, "init.ts", [
+			"--source",
+			"local",
+			"--team",
+			"MP",
+			"--user",
+			"Alice",
+			"-y",
+		]);
+		expect(init.exitCode, init.stderr).toBe(0);
+		const paths = parseOne(await ttt(ws, ["config", "paths", "--json"])) as {
+			project: string;
+		};
+		expect([
+			path.join(project, ".ttt", "project.toon"),
+			path.join(realpathSync(project), ".ttt", "project.toon"),
+		]).toContain(paths.project);
 	}, 60_000);
 });

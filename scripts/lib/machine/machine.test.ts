@@ -15,6 +15,7 @@ import {
 	TttError,
 } from "./index.js";
 import {
+	basicAuthorization,
 	REDACTED,
 	redactText,
 	redactValue,
@@ -80,34 +81,26 @@ describe("classify", () => {
 });
 
 describe("redact", () => {
-	test("credential variables, registered values, headers, and token shapes", () => {
+	test("credential variables and registered values; nothing guessed", () => {
 		process.env.GH_TOKEN = "gh-planted-value-123456";
 		process.env.SOME_SERVICE_PASSWORD = "planted-password-123456";
 		registerSecret("registered-planted-123456");
-		const text = [
-			"GH gh-planted-value-123456",
+		const guessed = [
 			"pw planted-password-123456",
-			"reg registered-planted-123456",
 			"Authorization: Bearer abc.def.ghi-jkl",
 			'{"authorization":"token xyz123456789"}',
-			"bearer QWERTYUIOPASDFGHJ",
-			"ghp_abcdefghijklmnopqrstuv glpat-abcdefghijklmnopqrst lin_api_abcdefghijklmnopqrstu",
+			"ghp_abcdefghijklmnopqrstuv glpat-abcdefghijklmnopqrst",
+		];
+		const text = [
+			"GH gh-planted-value-123456",
+			"reg registered-planted-123456",
+			...guessed,
 		].join("\n");
 		const out = redactText(text);
-		for (const leak of [
-			"gh-planted-value-123456",
-			"planted-password-123456",
-			"registered-planted-123456",
-			"abc.def.ghi-jkl",
-			"xyz123456789",
-			"QWERTYUIOPASDFGHJ",
-			"ghp_abcdefghijklmnopqrstuv",
-			"glpat-abcdefghijklmnopqrst",
-			"lin_api_abcdefghijklmnopqrstu",
-		]) {
-			expect(out).not.toContain(leak);
-		}
-		expect(out).toContain(REDACTED);
+		expect(out).not.toContain("gh-planted-value-123456");
+		expect(out).not.toContain("registered-planted-123456");
+		// Not a secret ttt holds: user text stays as written
+		for (const line of guessed) expect(out).toContain(line);
 		delete process.env.GH_TOKEN;
 		delete process.env.SOME_SERVICE_PASSWORD;
 	});
@@ -156,7 +149,7 @@ describe("F001: stderr lines", () => {
 describe("F002: scrubbing at the serialization boundary", () => {
 	const ENCODED = "s3cr/et+v@l=ue#9 &x";
 	const SHORT = "Zq7w";
-	test("encoded forms and short values of a known secret are gone", () => {
+	test("encoded forms of a known secret are gone; a value under 8 characters stays", () => {
 		registerSecret(ENCODED);
 		registerSecret(SHORT);
 		const text = [
@@ -171,13 +164,12 @@ describe("F002: scrubbing at the serialization boundary", () => {
 		const out = redactText(text);
 		expect(out).not.toContain("s3cr");
 		expect(out).not.toContain("ue%23");
-		expect(out).not.toContain(SHORT);
+		expect(out).toContain(`id ${SHORT}.`);
 	});
 
-	test("query-string tokens, short bearer tokens, and nested Authorization values", () => {
+	test("values under ttt's credential keys are blanked; other text stays", () => {
 		const doc = {
 			url: "https://api.trello.com/1/cards?key=abc123&token=xyz789",
-			gitlab: "https://gitlab.com/api/v4/x?private_token=pq12",
 			header: "Bearer k1",
 			request: {
 				headers: {
@@ -191,26 +183,30 @@ describe("F002: scrubbing at the serialization boundary", () => {
 			flag: true,
 		};
 		const line = serializeDocument(doc);
-		for (const leaked of [
-			"abc123",
-			"xyz789",
-			"pq12",
-			"k1",
-			"dXNlcjpwYXNz",
-			"glx9",
-			"deep-auth-value",
-		]) {
+		for (const leaked of ["dXNlcjpwYXNz", "glx9", "deep-auth-value"]) {
 			expect(line).not.toContain(leaked);
 		}
-		const parsed = JSON.parse(line);
-		expect(parsed).toMatchObject({ plain: "ok", count: 3, flag: true });
+		expect(JSON.parse(line)).toMatchObject({
+			url: doc.url,
+			header: "Bearer k1",
+			plain: "ok",
+			count: 3,
+			flag: true,
+		});
 	});
 
 	test("a secret equal to JSON syntax keeps the document valid", () => {
-		registerSecret("true,");
-		const line = serializeDocument({ a: true, b: [1, 2], s: "x true, y" });
-		expect(JSON.parse(line)).toMatchObject({ a: true, b: [1, 2] });
-		expect(line).not.toContain("x true, y");
+		registerSecret('true,"b":');
+		const line = serializeDocument({
+			a: true,
+			b: [1, 2],
+			s: 'x true,"b": y',
+		});
+		expect(JSON.parse(line)).toEqual({
+			a: true,
+			b: [1, 2],
+			s: `x ${REDACTED} y`,
+		});
 	});
 });
 
@@ -301,51 +297,6 @@ describe("R2-F002: only string leaves are scrubbed", () => {
 	}
 });
 
-describe("R2-F001: header-shaped text inside a string", () => {
-	const cases: [string, string][] = [
-		['Authorization: ["Basic hdr-secret-a1"]', "hdr-secret-a1"],
-		["Authorization: Basic hdr-secret-a2", "hdr-secret-a2"],
-		['authorization="Bearer hdr-secret-a3"', "hdr-secret-a3"],
-		["Proxy-Authorization = 'hdr-secret-a4'", "hdr-secret-a4"],
-		['{"Authorization":"Bearer hdr-secret-a5"}', "hdr-secret-a5"],
-		['{\\"Authorization\\":\\"hdr-secret-a6\\"}', "hdr-secret-a6"],
-		["PRIVATE-TOKEN: hdr-secret-a7", "hdr-secret-a7"],
-		['token: ["one", "hdr-secret-a8"]', "hdr-secret-a8"],
-		["'token': 'hdr-secret-a9'", "hdr-secret-a9"],
-		['Authorization: ["Basic hdr-secret-b1', "hdr-secret-b1"],
-		['x-api-key="hdr-secret-b2", other=1', "hdr-secret-b2"],
-	];
-	for (const [text, secret] of cases) {
-		test(text, () => {
-			// The whole field goes: no pattern can tell where its value ends
-			const out = redactText(`before ${text} after`);
-			expect(out).not.toContain(secret);
-			expect(out).toBe(REDACTED);
-		});
-	}
-});
-
-describe("R3-F001: a field with an auth-header name is replaced whole", () => {
-	const cases: string[] = [
-		'Authorization: Digest username="r3-a1", realm="r3-a2", nonce=r3-a3, uri="/x", response=r3-a4',
-		"Authorization: Digest username=r3-b1, realm=r3-b2, nonce=r3-b3",
-		"Proxy-Authorization: Bearer r3-c1 r3-c2",
-		"Authorization: Basic r3-d1 trailing-r3-d2",
-		'Authorization: "Digest username=\\"r3-e1\\", nonce=\\"r3-e2\\""',
-		"PRIVATE-TOKEN: r3-f1 r3-f2",
-		"X-API-Key = r3-g1; r3-g2",
-		'{"Authorization":"Digest username=\\"r3-h1\\", nonce=r3-h2"}',
-		'Authorization: ["Digest r3-i1", "r3-i2"]',
-	];
-	for (const text of cases) {
-		test(text, () => {
-			const out = redactText(`before ${text}\nnext line`);
-			expect(out).not.toMatch(/r3-[a-z]\d/);
-			expect(out).toBe(REDACTED);
-		});
-	}
-});
-
 describe("R3-F002: user-keyed maps", () => {
 	test("a user's key holding or naming a secret is masked; schema keys stay", () => {
 		registerSecret("r3-key-secret-value");
@@ -367,48 +318,6 @@ describe("R3-F002: user-keyed maps", () => {
 				"[redacted 3]": REDACTED,
 			},
 		});
-	});
-});
-
-describe("R4-F001: a field that carries a credential structure is replaced whole", () => {
-	const fields: string[] = [
-		// Pretty-printed JSON, multi-line, nested
-		'leak {\n  "Authorization": [\n    "Basic r4-a1"\n  ]\n}',
-		'leak {\n  "headers": {\n    "nested": [\n      {\n        "PRIVATE-TOKEN":\n          "r4-b1"\n      }\n    ]\n  }\n}',
-		'{"request":{"headers":{"x-api-key":["r4-c1","r4-c2"]}}}',
-		'{\\"auth\\":{\\"client_secret\\":\\"r4-d1\\"}}',
-		"{'github_token': 'r4-e1'}",
-		// Unquoted keys and header lines
-		"leak {Authorization: [\n  'Basic r4-f1'\n]}",
-		"line one\nAuthorization: Digest username=r4-g1,\n  nonce=r4-g2\nline after",
-		"leak Proxy-Authorization:\n  Bearer r4-h1",
-		"token =\n r4-i1",
-		"cookie: session=r4-j1",
-	];
-	for (const field of fields) {
-		test(JSON.stringify(field), () => {
-			expect(redactText(field)).toBe(REDACTED);
-			expect(
-				JSON.parse(serializeDocument({ title: field, keep: "plain" })),
-			).toEqual({ title: REDACTED, keep: "plain" });
-		});
-	}
-
-	test("a known value is masked wherever it appears, the field kept", () => {
-		registerSecret("r4-known-value-1");
-		const out = redactText("before r4-known-value-1 after\nr4-known-value-1");
-		expect(out).toBe(`before ${REDACTED} after\n${REDACTED}`);
-	});
-
-	test("prose and ttt's own hints are not a credential structure", () => {
-		for (const text of [
-			"Authored by a token-env user",
-			'Set it in your shell: export LINEAR_API_KEY="lin_api_xxxxx"',
-			"status: in progress",
-			'{"author": "me", "tokens": 3}',
-		]) {
-			expect(redactText(text)).toBe(text);
-		}
 	});
 });
 
@@ -439,5 +348,55 @@ describe("R4-F002: user-keyed maps are checked at every depth", () => {
 				},
 			},
 		});
+	});
+});
+
+describe("R5-F001: only the secrets ttt holds are masked; user text stays", () => {
+	test("text without a known secret comes out unchanged", () => {
+		for (const text of [
+			"Authorization: add unit tests",
+			'leak {\n  "Authorization": [\n    "Basic dXNlcjpwYXNz"\n  ]\n}',
+			"Bearer abcdefghijklmnop",
+			"https://example.com/?token=abcdefghijkl&x=1",
+			"https://user:pass@example.com/",
+			"ghp_abcdefghijklmnopqrstuvwxyz0123",
+			"token: ['one', 'two']",
+		]) {
+			expect(redactText(text)).toBe(text);
+			expect(
+				JSON.parse(serializeDocument({ title: text, labels: [text] })),
+			).toEqual({ title: text, labels: [text] });
+		}
+	});
+
+	test("a known secret is masked in any field, raw, URL-encoded, and base64", () => {
+		const secret = "r5+known/secret=value";
+		registerSecret(secret);
+		for (const text of [
+			`title ${secret} end`,
+			`https://x.test/?token=${encodeURIComponent(secret)}&a=1`,
+			`Basic ${Buffer.from(secret).toString("base64")}`,
+			`error: request failed (${secret})`,
+		]) {
+			const out = redactText(text);
+			expect(out).toContain(REDACTED);
+			expect(out).not.toContain(secret);
+			expect(out).not.toContain(encodeURIComponent(secret));
+			expect(out).not.toContain(Buffer.from(secret).toString("base64"));
+		}
+	});
+
+	test("a Basic credential ttt builds is masked in its wire form", () => {
+		const header = basicAuthorization("r5-user", "r5-basic-password");
+		const wire = header.slice("Basic ".length);
+		expect(Buffer.from(wire, "base64").toString()).toBe(
+			"r5-user:r5-basic-password",
+		);
+		expect(redactText(`sent ${header}`)).toBe(`sent Basic ${REDACTED}`);
+	});
+
+	test("a known value under 8 characters is not masked", () => {
+		registerSecret("short7x");
+		expect(redactText("a short7x word")).toBe("a short7x word");
 	});
 });

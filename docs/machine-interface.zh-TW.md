@@ -94,19 +94,21 @@
 
 ## 機密
 
-JSON 文件不會含有任何憑證；`--json` 模式下 stderr 也不會。
-stdout 的文件只清除字串值，不動鍵與 JSON 語法，所以有沒有憑證，文件形狀都一樣；stderr 的每次寫入在寫出時清除。
+JSON 文件不會含有 ttt 持有的任何秘密值；`--json` 模式下 stderr 也不會。
+stdout 的文件只遮字串值，不動 ttt 文件的鍵與 JSON 語法，所以有沒有秘密值，文件形狀都一樣；stderr 的每次寫入在寫出時遮掉。
 stderr 上的錯誤只顯示訊息與代碼；其他物件只顯示種類。
-清除的內容：
+以下的值出現在任何字串值裡（標題、描述、留言、標籤、路徑、錯誤訊息、提示訊息）或 stderr 上，都會遮掉：
 
-- `LINEAR_API_KEY`、`LINEAR_ACCESS_TOKEN`、`LINEAR_CLIENT_SECRET`、`TRELLO_API_KEY`、`TRELLO_TOKEN`、`GH_TOKEN`、`GITHUB_TOKEN`、`GITLAB_TOKEN`，以及 `gh`、`glab` 讀取的其他 token 變數的值（4 個字元以上）；
-- 名稱含 `TOKEN`、`SECRET`、`API_KEY`、`PASSWORD`、`CREDENTIAL`、`PRIVATE_KEY` 或 `AUTH` 的環境變數的值（8 個字元以上；不含數字、`true`、`false`、`yes`、`no`）；
-- `.ttt/.env` 中的每個值，以及傳輸層或 Linear OAuth 流程讀到的每個 token（4 個字元以上）；
-- 以上各值的 URL 編碼、表單編碼與 JSON 跳脫形式；
+- `LINEAR_API_KEY`、`LINEAR_ACCESS_TOKEN`、`LINEAR_CLIENT_SECRET`、`TRELLO_API_KEY`、`TRELLO_TOKEN`、`GH_TOKEN`、`GITHUB_TOKEN`、`GITLAB_TOKEN`，以及 `gh`、`glab` 讀取的其他 token 變數的值；
+- `.ttt/.env` 中的每個值、傳輸層或 Linear OAuth 流程讀到的每個 token，以及 ttt 組出的每個 Basic 憑證的 base64 傳輸形式；
+- 以上各值的 URL 編碼、表單編碼、JSON 跳脫與 base64 形式。
+
+不足 8 個字元的值不遮。其他文字照原樣輸出：`Authorization: add unit tests` 保持原樣。
+
+另外遮掉：
+
 - 鍵由使用者決定的對照表（`statusTransitions` 底下的值）裡，每一層的每個鍵都檢查：含有上述值或名稱像憑證（`*_TOKEN`、`client_secret` 等）的鍵換成同一物件裡沒有其他鍵使用的佔位字（`[redacted]`，否則 `[redacted 2]` 等），其值遮掉；文件本身的鍵不變；
-- 任何層級下 `Authorization`、`Cookie`、`PRIVATE-TOKEN`、`token`、`apiKey`、`accessToken`、`clientSecret`、`password` 等鍵的值；
-- 含有憑證結構的整個字串（標題、描述、留言、提示訊息、一次 stderr 寫入）換成 `[redacted]`：憑證欄位名稱（`Authorization`、`Proxy-Authorization`、`PRIVATE-TOKEN`、`X-API-Key`、`Cookie`、`token`、`password` 等）後接 `:` 或 `=`，不論有無引號、有無 JSON 跳脫、中間是否換行；或以文字寫成的物件或陣列裡，任何層級中名稱像憑證的引號鍵（`"github_token":`、`'client_secret':` 等）；
-- `Bearer` 後面的值、`token` 後面 12 個字元以上的值、`access_token`、`private_token`、`token`、`key`、`api_key`、`client_secret`、`secret`、`password` 查詢參數、URL 中的密碼，以及 GitHub、GitLab、Linear 的 token 格式。
+- ttt 文件裡任何層級下 `Authorization`、`Cookie`、`PRIVATE-TOKEN`、`token`、`apiKey`、`accessToken`、`clientSecret`、`password` 等鍵的值。
 
 以上都換成 `[redacted]`。
 
