@@ -149,6 +149,7 @@ export function readCachedToken(
 	// Short-lived tokens are reused for half their life instead of never.
 	const margin = Math.min(REFRESH_MARGIN_MS, Math.max(0, lifetime) / 2);
 	if (now >= parsed.expires_at - margin) return undefined;
+	registerSecret(parsed.access_token);
 	return parsed.access_token;
 }
 
@@ -222,6 +223,7 @@ export async function fetchClientCredentialsToken(
 			"Linear's OAuth token response had no access_token or expires_in.",
 		);
 	}
+	registerSecret(payload.access_token);
 	try {
 		writeCachedToken(
 			config,
@@ -379,7 +381,6 @@ export function resolveLinearCredential(
 			);
 		}
 		activeToken = token;
-		registerSecret(token);
 		issuedTokens.add(`Bearer ${token}`);
 		installAuthFetch(config, env);
 		return { kind: "accessToken", accessToken: token, refreshable: true };
