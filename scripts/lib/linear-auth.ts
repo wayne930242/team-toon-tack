@@ -198,7 +198,7 @@ export async function fetchClientCredentialsToken(
 		});
 	} catch (error) {
 		throw new LinearAuthError(
-			`Could not reach Linear to fetch an OAuth token: ${error instanceof Error ? error.message : "request failed"}`,
+			`Could not reach Linear to fetch an OAuth token (${error instanceof Error ? error.message : "request failed"})`,
 		);
 	}
 	let payload: { access_token?: unknown; expires_in?: unknown } = {};

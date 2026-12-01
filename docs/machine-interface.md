@@ -105,7 +105,7 @@ Scrubbed:
 - each of these values URL-encoded, form-encoded, and JSON-escaped;
 - in a map whose keys come from the user (`statusTransitions`), a key that holds one of these values or names a credential (`*_TOKEN`, `client_secret`, ...) becomes `[redacted]` (`[redacted 2]`, ... when several do), with its value; the keys of the documents themselves never change;
 - every value under a key such as `Authorization`, `Cookie`, `PRIVATE-TOKEN`, `token`, `apiKey`, `accessToken`, `clientSecret`, or `password`, at any depth;
-- a credential field written as text inside a string (`Authorization`, `Proxy-Authorization`, `PRIVATE-TOKEN`, `X-API-Key`, `token`, `password`, ...), as `Name: value`, `name="value"`, `"Name":"value"` (also JSON-escaped), or `Name: ["value", ...]`: a quoted or bracketed value up to what closes it, a bare value (`Digest username=..., nonce=...`) or one cut off before it closes to the end of the line;
+- a whole string (a title, a description, a comment, a prompt's message, one stderr write) that holds a credential structure becomes `[redacted]`: a credential field name (`Authorization`, `Proxy-Authorization`, `PRIVATE-TOKEN`, `X-API-Key`, `Cookie`, `token`, `password`, ...) followed by `:` or `=`, quoted or not, JSON-escaped or not, across any line breaks; or a quoted key that names a credential (`"github_token":`, `'client_secret':`, ...) at any depth of an object or array written as text;
 - `Bearer` values, `token` values of 12 characters or more, `access_token`, `private_token`, `token`, `key`, `api_key`, `client_secret`, `secret`, and `password` query parameters, URL passwords, and GitHub, GitLab, and Linear token shapes.
 
 Each becomes `[redacted]`.

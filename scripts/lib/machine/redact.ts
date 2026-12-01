@@ -90,29 +90,40 @@ const SECRET_FIELD =
 	"(?:proxy-)?authorization|private-token|job-token|x-api-key|client[-_]?secret|refresh[-_]?token|access[-_]?token|api[-_]?key|set-cookie|cookie|password|token";
 
 /**
- * A credential field written as text inside a string: `Name: value`,
- * `name="value"`, `"Name":"value"` (also JSON-escaped). A quoted or
- * bracketed value is replaced up to the quote or bracket that closes it; a
- * bare one (`Digest username=..., nonce=...`) to the end of the line, never
- * only its first word. A value that does not close goes to the line's end.
+ * A credential field as text: a header name (quoted or not, JSON-escaped
+ * or not) followed, across any spaces and line breaks, by `:` or `=`.
  */
-const HEADER_TEXT = new RegExp(
-	`((?<![A-Za-z0-9_-])\\\\?["']?(?:${SECRET_FIELD})\\\\?["']?[ \\t]*[:=][ \\t]*)` +
-		"(" +
-		[
-			"\\[[^\\]\\n]*\\]?",
-			'\\\\"(?:(?!\\\\")[^\\n])*(?:\\\\")?',
-			'"(?:[^"\\\\\\n]|\\\\.)*"?',
-			"'[^'\\n]*'?",
-			// Bare: the whole rest of the line, never only its first word
-			"[^\\n]+",
-		].join("|") +
-		")",
-	"gi",
+const HEADER_FIELD = new RegExp(
+	`(?<![A-Za-z0-9_-])\\\\?["']?(?:${SECRET_FIELD})\\\\?["']?\\s*[:=]`,
+	"i",
 );
 
+/** A quoted key of a JSON-like object, at any depth, before its colon. */
+const QUOTED_KEY = /\\?["']([^"'\\\n]{1,64})\\?["']\s*[:=]/g;
+
+/** A key whose name says its value is a credential (`github_token`, ...). */
+const isSecretKeyName = (key: string) => {
+	const name = key.toLowerCase().replace(/[-_\s]/g, "");
+	return (
+		SECRET_KEYS.has(name) ||
+		/(token|secret|password|passwd|apikey|authorization)$/.test(name)
+	);
+};
+
+/**
+ * Whether `text` holds a credential structure: a header line, or an object
+ * or array (any nesting, any line breaks) under a credential-named key.
+ * Such a field is replaced whole: no pattern can tell where its value ends.
+ */
+function carriesCredential(text: string): boolean {
+	if (HEADER_FIELD.test(text)) return true;
+	for (const match of text.matchAll(QUOTED_KEY)) {
+		if (isSecretKeyName(match[1])) return true;
+	}
+	return false;
+}
+
 const PATTERNS: [RegExp, string][] = [
-	[HEADER_TEXT, `$1${REDACTED}`],
 	[/\b(bearer)\s+[A-Za-z0-9._~+/=-]+/gi, `$1 ${REDACTED}`],
 	[/\b(token)\s+[A-Za-z0-9._~+/=-]{12,}/gi, `$1 ${REDACTED}`],
 	[
@@ -126,8 +137,13 @@ const PATTERNS: [RegExp, string][] = [
 	],
 ];
 
-/** `text` with every known secret, in any encoding, and token shape replaced. */
+/**
+ * `text` (a field, or one write to stderr) scrubbed: `[redacted]` whole
+ * when it holds a credential structure; else every known secret, in any
+ * encoding, and every token shape replaced where it stands.
+ */
 export function redactText(text: string, secrets = secretValues()): string {
+	if (carriesCredential(text)) return REDACTED;
 	let out = text;
 	for (const secret of secrets) out = out.split(secret).join(REDACTED);
 	for (const [pattern, replacement] of PATTERNS) {

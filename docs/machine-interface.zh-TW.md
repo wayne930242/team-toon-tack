@@ -105,7 +105,7 @@ stderr 上的錯誤只顯示訊息與代碼；其他物件只顯示種類。
 - 以上各值的 URL 編碼、表單編碼與 JSON 跳脫形式；
 - 鍵由使用者決定的對照表（`statusTransitions`）裡，含有上述值或名稱像憑證（`*_TOKEN`、`client_secret` 等）的鍵換成 `[redacted]`（有多個時為 `[redacted 2]` 等），連同其值；文件本身的鍵不變；
 - 任何層級下 `Authorization`、`Cookie`、`PRIVATE-TOKEN`、`token`、`apiKey`、`accessToken`、`clientSecret`、`password` 等鍵的值；
-- 寫在字串裡的憑證欄位（`Authorization`、`Proxy-Authorization`、`PRIVATE-TOKEN`、`X-API-Key`、`token`、`password` 等），形式為 `Name: value`、`name="value"`、`"Name":"value"`（含 JSON 跳脫）或 `Name: ["value", ...]`：有引號或括號的值換到收尾處，沒有引號的值（`Digest username=..., nonce=...`）或沒有收尾的值換到行尾；
+- 含有憑證結構的整個字串（標題、描述、留言、提示訊息、一次 stderr 寫入）換成 `[redacted]`：憑證欄位名稱（`Authorization`、`Proxy-Authorization`、`PRIVATE-TOKEN`、`X-API-Key`、`Cookie`、`token`、`password` 等）後接 `:` 或 `=`，不論有無引號、有無 JSON 跳脫、中間是否換行；或以文字寫成的物件或陣列裡，任何層級中名稱像憑證的引號鍵（`"github_token":`、`'client_secret':` 等）；
 - `Bearer` 後面的值、`token` 後面 12 個字元以上的值、`access_token`、`private_token`、`token`、`key`、`api_key`、`client_secret`、`secret`、`password` 查詢參數、URL 中的密碼，以及 GitHub、GitLab、Linear 的 token 格式。
 
 以上都換成 `[redacted]`。

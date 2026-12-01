@@ -317,15 +317,15 @@ describe("R2-F001: header-shaped text inside a string", () => {
 	];
 	for (const [text, secret] of cases) {
 		test(text, () => {
+			// The whole field goes: no pattern can tell where its value ends
 			const out = redactText(`before ${text} after`);
 			expect(out).not.toContain(secret);
-			expect(out).toContain("before");
-			expect(out).toContain(REDACTED);
+			expect(out).toBe(REDACTED);
 		});
 	}
 });
 
-describe("R3-F001: the whole value after an auth-header name", () => {
+describe("R3-F001: a field with an auth-header name is replaced whole", () => {
 	const cases: string[] = [
 		'Authorization: Digest username="r3-a1", realm="r3-a2", nonce=r3-a3, uri="/x", response=r3-a4',
 		"Authorization: Digest username=r3-b1, realm=r3-b2, nonce=r3-b3",
@@ -339,10 +339,9 @@ describe("R3-F001: the whole value after an auth-header name", () => {
 	];
 	for (const text of cases) {
 		test(text, () => {
-			const out = redactText(`before ${text}\nnext line stays`);
+			const out = redactText(`before ${text}\nnext line`);
 			expect(out).not.toMatch(/r3-[a-z]\d/);
-			expect(out).toContain("before");
-			expect(out).toContain("next line stays");
+			expect(out).toBe(REDACTED);
 		});
 	}
 });
@@ -368,5 +367,47 @@ describe("R3-F002: user-keyed maps", () => {
 				"[redacted 3]": REDACTED,
 			},
 		});
+	});
+});
+
+describe("R4-F001: a field that carries a credential structure is replaced whole", () => {
+	const fields: string[] = [
+		// Pretty-printed JSON, multi-line, nested
+		'leak {\n  "Authorization": [\n    "Basic r4-a1"\n  ]\n}',
+		'leak {\n  "headers": {\n    "nested": [\n      {\n        "PRIVATE-TOKEN":\n          "r4-b1"\n      }\n    ]\n  }\n}',
+		'{"request":{"headers":{"x-api-key":["r4-c1","r4-c2"]}}}',
+		'{\\"auth\\":{\\"client_secret\\":\\"r4-d1\\"}}',
+		"{'github_token': 'r4-e1'}",
+		// Unquoted keys and header lines
+		"leak {Authorization: [\n  'Basic r4-f1'\n]}",
+		"line one\nAuthorization: Digest username=r4-g1,\n  nonce=r4-g2\nline after",
+		"leak Proxy-Authorization:\n  Bearer r4-h1",
+		"token =\n r4-i1",
+		"cookie: session=r4-j1",
+	];
+	for (const field of fields) {
+		test(JSON.stringify(field), () => {
+			expect(redactText(field)).toBe(REDACTED);
+			expect(
+				JSON.parse(serializeDocument({ title: field, keep: "plain" })),
+			).toEqual({ title: REDACTED, keep: "plain" });
+		});
+	}
+
+	test("a known value is masked wherever it appears, the field kept", () => {
+		registerSecret("r4-known-value-1");
+		const out = redactText("before r4-known-value-1 after\nr4-known-value-1");
+		expect(out).toBe(`before ${REDACTED} after\n${REDACTED}`);
+	});
+
+	test("prose and ttt's own hints are not a credential structure", () => {
+		for (const text of [
+			"Authored by a token-env user",
+			'Set it in your shell: export LINEAR_API_KEY="lin_api_xxxxx"',
+			"status: in progress",
+			'{"author": "me", "tokens": 3}',
+		]) {
+			expect(redactText(text)).toBe(text);
+		}
 	});
 });

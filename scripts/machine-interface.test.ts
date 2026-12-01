@@ -715,7 +715,7 @@ describe("R2-F001: header-shaped text inside a string is scrubbed", () => {
 			const prompt = envelope(asked).error?.details?.prompt as {
 				message: string;
 			};
-			expect(prompt.message).toContain("leak");
+			expect(prompt.message).toBe("[redacted]");
 			for (const run of [created, asked]) {
 				for (const stream of [run.stdout, run.stderr]) {
 					expect({ title, stream }).not.toEqual(
@@ -755,7 +755,7 @@ describe("R3-F001: a multi-field auth value is masked whole", () => {
 			const prompt = envelope(asked).error?.details?.prompt as {
 				message: string;
 			};
-			expect(prompt.message).toContain("leak");
+			expect(prompt.message).toBe("[redacted]");
 			for (const stream of [
 				created.stdout,
 				created.stderr,
@@ -817,6 +817,51 @@ describe("R3-F002: keys of a user-keyed map never carry a credential", () => {
 			expect(keys).not.toContain("MY_DEPLOY_TOKEN");
 			expect(keys).not.toContain("client_secret");
 			expect(keys.filter((k) => k.startsWith("[redacted")).length).toBe(4);
+		}
+	}, 60_000);
+});
+
+describe("R4-F001: a free-text field with a credential structure is replaced whole", () => {
+	test("create and cancel --json: multi-line, nested, quoted and unquoted", async () => {
+		const ws = await makeLocalWorkspace();
+		const titles = [
+			'leak {\n  "Authorization": [\n    "Basic r4x-1"\n  ]\n}',
+			`leak {\n  "headers": {\n    "Authorization": [\n      "Basic ${PLANTED.GH_TOKEN}",\n      "r4x-2"\n    ]\n  }\n}`,
+			"leak {Authorization: [\n  'Basic r4x-3'\n]}",
+			"leak\nPRIVATE-TOKEN:\n  r4x-4\nend",
+		];
+		for (const title of titles) {
+			const created = await ttt(ws, [
+				"create",
+				"-t",
+				title,
+				"--no-interactive",
+				"--json",
+			]);
+			expect(created.exitCode, created.stderr).toBe(0);
+			const ticket = envelope(created).data?.ticket as {
+				id: string;
+				title: string;
+			};
+			expect(ticket.title).toBe("[redacted]");
+			const asked = await ttt(ws, ["cancel", ticket.id, "--json"]);
+			expect(asked.exitCode).toBe(EXIT_CODES.needs_confirmation);
+			const prompt = envelope(asked).error?.details?.prompt as {
+				message: string;
+			};
+			expect(prompt.message).toBe("[redacted]");
+			for (const stream of [
+				created.stdout,
+				created.stderr,
+				asked.stdout,
+				asked.stderr,
+			]) {
+				expect({ title, leaked: /r4x-\d/.test(stream) }).toEqual({
+					title,
+					leaked: false,
+				});
+				expect(stream).not.toContain(PLANTED.GH_TOKEN);
+			}
 		}
 	}, 60_000);
 });
