@@ -3,7 +3,7 @@
  * train, seal.
  */
 
-import { markFailed, result } from "../lib/machine/index.js";
+import { result } from "../lib/machine/index.js";
 import {
 	assertReviewable,
 	assertSegment,
@@ -18,6 +18,7 @@ import {
 } from "../lib/order/model.js";
 import {
 	connectRemote,
+	markBatchFailed,
 	moveToStatus,
 	recordLocalStatuses,
 	resolveReviewStatus,
@@ -222,8 +223,8 @@ export async function cmdReview(args: string[]): Promise<void> {
 	}
 	result({ order, moved, results });
 	if (moved.length < ticketIds.length) {
-		markFailed(
-			"refused",
+		markBatchFailed(
+			results,
 			`Not moved to review: ${results
 				.filter((r) => !r.ok)
 				.map((r) => r.id)

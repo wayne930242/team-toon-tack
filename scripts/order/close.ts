@@ -2,7 +2,7 @@
  * `ttt order close`: record the merge and complete the batch.
  */
 
-import { markFailed, result } from "../lib/machine/index.js";
+import { result } from "../lib/machine/index.js";
 import { type CloseResult, closeTicket } from "../lib/order/close.js";
 import {
 	assertWritable,
@@ -13,6 +13,7 @@ import {
 } from "../lib/order/model.js";
 import {
 	connectRemote,
+	markBatchFailed,
 	recordLocalStatuses,
 	writesRemote,
 } from "../lib/order/remote.js";
@@ -99,6 +100,7 @@ async function closeOrder(
 				id: ticket.id,
 				ok: false,
 				detail: `is still in-progress in the order; send it to review, drop it, or return it`,
+				code: "refused",
 			});
 			continue;
 		}
@@ -144,7 +146,7 @@ async function closeOrder(
 	if (order.stage !== "closed") {
 		const message = `Order ${id} is not closed yet. Fix the failed tickets and rerun 'ttt order close ${id}'.`;
 		console.error(message);
-		markFailed("refused", message, {
+		markBatchFailed(results, message, {
 			failed: results.filter((r) => !r.ok).map((r) => r.id),
 		});
 	}

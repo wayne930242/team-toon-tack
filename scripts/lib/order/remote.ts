@@ -19,6 +19,13 @@ import {
 import { type TicketWrite, writeTickets } from "../cycle-cache.js";
 import { applyLocalStatus, type LocalStatusEvent } from "../local-status.js";
 import {
+	batchCode,
+	classify,
+	type ErrorCode,
+	markFailed,
+	writeErrorCode,
+} from "../machine/index.js";
+import {
 	getStatusTransitions,
 	mapRemoteToLocalStatus,
 } from "../status-helpers.js";
@@ -30,13 +37,41 @@ export interface OrderRemote {
 	sourceName: string;
 }
 
-/** Outcome of one ticket in a batch command. */
-export interface TicketResult {
-	id: string;
-	ok: boolean;
-	detail: string;
-	/** ok, but the source was left as it was */
-	unchanged?: boolean;
+/**
+ * Outcome of one ticket in a batch command. A failure carries its code in
+ * the exit-code table, so the batch exits by the shared precedence.
+ */
+export type TicketResult =
+	| {
+			id: string;
+			ok: true;
+			detail: string;
+			/** ok, but the source was left as it was */
+			unchanged?: boolean;
+	  }
+	| { id: string; ok: false; detail: string; code: ErrorCode };
+
+/** The failed tickets of a batch, each with its code. */
+export function failedItems(
+	results: readonly TicketResult[],
+): { id: string; code: ErrorCode }[] {
+	return results.flatMap((r) => (r.ok ? [] : [{ id: r.id, code: r.code }]));
+}
+
+/**
+ * Record a batch with failed tickets: it exits by the shared precedence
+ * over their codes, and `details.items` lists each one's code.
+ */
+export function markBatchFailed(
+	results: readonly TicketResult[],
+	message: string,
+	details: Record<string, unknown> = {},
+): void {
+	const items = failedItems(results);
+	markFailed(batchCode(items.map((item) => item.code)), message, {
+		...details,
+		items,
+	});
 }
 
 export function sourceNameOf(config: Config): string {
@@ -114,7 +149,12 @@ export async function moveToStatus(
 			const local = findTaskByIssueId(localTasks, id);
 			const sourceId = issue?.sourceId ?? local?.sourceId ?? local?.linearId;
 			if (!issue || !sourceId) {
-				results.push({ id, ok: false, detail: "not found at the source" });
+				results.push({
+					id,
+					ok: false,
+					detail: "not found at the source",
+					code: "not_found",
+				});
 				continue;
 			}
 			const type = remote.statuses.find((s) => s.name === issue.status)?.type;
@@ -138,6 +178,7 @@ export async function moveToStatus(
 					id,
 					ok: false,
 					detail: `is ${issue.status} at the source; reopen it there first, or drop it from the order`,
+					code: "refused",
 				});
 				continue;
 			}
@@ -148,14 +189,16 @@ export async function moveToStatus(
 			results.push(
 				update.success
 					? { id, ok: true, detail: `→ ${statusName}` }
-					: { id, ok: false, detail: update.error ?? "status update failed" },
+					: {
+							id,
+							ok: false,
+							detail: update.error ?? "status update failed",
+							code: writeErrorCode(update),
+						},
 			);
 		} catch (error) {
-			results.push({
-				id,
-				ok: false,
-				detail: error instanceof Error ? error.message : String(error),
-			});
+			const { code, message } = classify(error);
+			results.push({ id, ok: false, detail: message, code });
 		}
 	}
 	return results;

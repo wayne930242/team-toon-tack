@@ -91,3 +91,67 @@ test("R2-F003: sync --update keeps each push's code and exits by precedence", as
 		{ id: "MP-2", code: "refused" },
 	]);
 }, 60_000);
+
+/** MP-1 and MP-2 claimed into today's `app` order. */
+async function claimedIntoOrder(): Promise<{
+	ws: ReturnType<typeof makeLinearWorkspace>;
+	order: string;
+}> {
+	const ws = makeLinearWorkspace({
+		"MP-1": { state: "s-todo" },
+		"MP-2": { state: "s-todo" },
+	});
+	const claimed = await runCli(ws, CLI, [
+		"claim",
+		"MP-1",
+		"MP-2",
+		"--order",
+		"auto",
+		"--project",
+		"app",
+		"--json",
+	]);
+	expect(claimed.exitCode, claimed.stderr).toBe(0);
+	const now = new Date();
+	const pad = (n: number) => String(n).padStart(2, "0");
+	return {
+		ws,
+		order: `app/${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}-a`,
+	};
+}
+
+test("R4-F003: order review keeps each ticket's code; a 502 status write exits 6", async () => {
+	const { ws, order } = await claimedIntoOrder();
+	const run = await runCli(
+		ws,
+		CLI,
+		["order", "review", order, "MP-1", "MP-2", "--json"],
+		{
+			MOCK_LINEAR_HTTP_FAIL: "updateIssue@MP-2:502",
+			MOCK_LINEAR_FAIL_UPDATE: "MP-1",
+		},
+	);
+	expect(run.exitCode, run.stderr).toBe(EXIT_CODES.network);
+	const doc = envelope(run);
+	expect(doc.error?.code).toBe("network");
+	expect(doc.error?.details?.items).toEqual([
+		{ id: "MP-1", code: "refused" },
+		{ id: "MP-2", code: "network" },
+	]);
+}, 60_000);
+
+test("R4-F003: order review alone on a 502 exits 6, on a 401 exits 5", async () => {
+	for (const [fail, code] of [
+		["updateIssue@MP-1:502", EXIT_CODES.network],
+		["updateIssue@MP-1:401", EXIT_CODES.auth],
+	] as const) {
+		const { ws, order } = await claimedIntoOrder();
+		const run = await runCli(
+			ws,
+			CLI,
+			["order", "review", order, "MP-1", "--json"],
+			{ MOCK_LINEAR_HTTP_FAIL: fail },
+		);
+		expect({ fail, exitCode: run.exitCode }).toEqual({ fail, exitCode: code });
+	}
+}, 60_000);

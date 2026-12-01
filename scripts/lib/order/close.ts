@@ -12,6 +12,7 @@ import { type Config, getSourceType, type LocalConfig } from "../../utils.js";
 import { hasMarker } from "../done/comment.js";
 import { handleCompletion } from "../done/index.js";
 import { applyLocalStatus } from "../local-status.js";
+import { classify, type ErrorCode } from "../machine/index.js";
 import { sourceIssueToTask } from "../remote-task.js";
 import { getStatusTransitions } from "../status-helpers.js";
 import type { OrderRemote, TicketResult } from "./remote.js";
@@ -57,9 +58,7 @@ export interface CloseContext {
 }
 
 /** A closed ticket: `status` is where the completion mode left it. */
-export interface CloseResult extends TicketResult {
-	status?: string;
-}
+export type CloseResult = TicketResult & { status?: string };
 
 /**
  * Complete one in-review ticket and comment on it. `order` must already
@@ -72,11 +71,17 @@ export async function closeTicket(
 ): Promise<CloseResult> {
 	const { config, localConfig, remote, dryRun } = context;
 	const id = ticket.id;
-	const fail = (detail: string): CloseResult => ({ id, ok: false, detail });
+	// A rule's refusal unless the failure says otherwise
+	const fail = (detail: string, code: ErrorCode = "refused"): CloseResult => ({
+		id,
+		ok: false,
+		detail,
+		code,
+	});
 
 	try {
 		const issue = await remote.adapter.searchIssue(id);
-		if (!issue) return fail("not found at the source");
+		if (!issue) return fail("not found at the source", "not_found");
 
 		const doneStatus = getStatusTransitions(config).done;
 		const type = remote.statuses.find((s) => s.name === issue.status)?.type;
@@ -143,7 +148,10 @@ export async function closeTicket(
 				promptMessage: "",
 			});
 			if (!result.success) {
-				return fail(result.message ?? "the status update failed");
+				return fail(
+					result.message ?? "the status update failed",
+					result.errorCode,
+				);
 			}
 			status = result.status ?? doneStatus;
 			const resultType = remote.statuses.find((s) => s.name === status)?.type;
@@ -175,6 +183,7 @@ export async function closeTicket(
 			detail: alreadyDone ? `already ${status}` : `→ ${status}`,
 		};
 	} catch (error) {
-		return fail(error instanceof Error ? error.message : String(error));
+		const { code, message } = classify(error);
+		return fail(message, code);
 	}
 }

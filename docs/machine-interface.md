@@ -56,7 +56,7 @@ The same in text mode and in `--json` mode.
 | 7 | `not_found` | A ticket, order, user, team, label, status, file, or cycle data does not exist (HTTP 404 or 410) |
 | 8 | `conflict` | Stale or contested state: another writer, a lock, a newer copy, a changed preview (HTTP 409 or 412) |
 
-A command that works on several tickets (`done` with several ids, `claim`, `sync --update`) lists each failed ticket's code in `error.details.items` (`[{ "id", "code" }]`) and exits with the first code present in this order: 5, 6, 1, 8, 7, 3, 2, 4.
+A command that works on several tickets (`done` with several ids, `claim`, `sync --update`, `order review`, `order rework`, `order return`, `order close`) lists each failed ticket's code in `error.details.items` (`[{ "id", "code" }]`) and exits with the first code present in this order: 5, 6, 1, 8, 7, 3, 2, 4.
 
 Exit 130 and 143 (SIGINT, SIGTERM) end an interrupted `ttt migrate`; they print no envelope.
 

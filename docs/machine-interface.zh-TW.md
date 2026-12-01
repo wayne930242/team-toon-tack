@@ -56,7 +56,7 @@
 | 7 | `not_found` | 票、工單、使用者、團隊、標籤、狀態、檔案或 cycle 資料不存在（HTTP 404 或 410） |
 | 8 | `conflict` | 狀態過期或有人爭用：另一個寫入者、鎖、較新的副本、預覽已變（HTTP 409 或 412） |
 
-一次處理多張票的指令（`done` 帶多個 id、`claim`、`sync --update`）把每張失敗票的代碼列在 `error.details.items`（`[{ "id", "code" }]`），結束碼取下列順序中第一個出現的代碼：5、6、1、8、7、3、2、4。
+一次處理多張票的指令（`done` 帶多個 id、`claim`、`sync --update`、`order review`、`order rework`、`order return`、`order close`）把每張失敗票的代碼列在 `error.details.items`（`[{ "id", "code" }]`），結束碼取下列順序中第一個出現的代碼：5、6、1、8、7、3、2、4。
 
 `ttt migrate` 被中斷時以 130、143 結束（SIGINT、SIGTERM），不印外層格式。
 

@@ -3,7 +3,7 @@
  * drop, rework, return, carry.
  */
 
-import { markFailed, result } from "../lib/machine/index.js";
+import { result } from "../lib/machine/index.js";
 import {
 	applyReturnNotice,
 	assertNoticeable,
@@ -21,9 +21,11 @@ import {
 } from "../lib/order/model.js";
 import {
 	connectRemote,
+	markBatchFailed,
 	moveToStatus,
 	recordLocalStatuses,
 	sourceNameOf,
+	type TicketResult,
 	writesRemote,
 } from "../lib/order/remote.js";
 import {
@@ -102,15 +104,23 @@ async function moveBackToWork(
 	localConfig: LocalConfig,
 	say: (line: string) => void,
 	options: { leaveCanceled?: boolean } = {},
-): Promise<{ moved: string[]; updates: Map<string, string | null> }> {
+): Promise<{
+	moved: string[];
+	results: TicketResult[];
+	updates: Map<string, string | null>;
+}> {
 	const updates = new Map<string, string | null>();
-	if (ticketIds.length === 0) return { moved: [], updates };
+	if (ticketIds.length === 0) return { moved: [], results: [], updates };
 	if (!writesRemote(localConfig)) {
 		for (const ticketId of ticketIds) updates.set(ticketId, null);
 		say(
 			`(${sourceNameOf(config)} status not updated - use 'sync --update' to push)`,
 		);
-		return { moved: ticketIds, updates };
+		return {
+			moved: ticketIds,
+			results: ticketIds.map((id) => ({ id, ok: true, detail: "local" })),
+			updates,
+		};
 	}
 	const transitions = getStatusTransitions(config);
 	const remote = await connectRemote(config, localConfig);
@@ -133,7 +143,11 @@ async function moveBackToWork(
 				: `⚠️ ${remote.sourceName}: ${result.id} 未更新 (${result.detail})`,
 		);
 	}
-	return { moved: results.filter((r) => r.ok).map((r) => r.id), updates };
+	return {
+		moved: results.filter((r) => r.ok).map((r) => r.id),
+		results,
+		updates,
+	};
 }
 
 export async function cmdRework(args: string[]): Promise<void> {
@@ -161,15 +175,15 @@ export async function cmdRework(args: string[]): Promise<void> {
 		result({ order: current, ticket: ticketId, reworked: false });
 		return;
 	}
-	const { moved, updates } = await moveBackToWork(
+	const { moved, results, updates } = await moveBackToWork(
 		[ticketId],
 		config,
 		localConfig,
 		(line) => console.log(line),
 	);
 	if (moved.length === 0) {
-		markFailed(
-			"refused",
+		markBatchFailed(
+			results,
 			`${ticketId} did not move back to work at the source; order ${id} is unchanged.`,
 			{ ticket: ticketId },
 		);
@@ -239,7 +253,7 @@ export async function cmdReturn(args: string[]): Promise<void> {
 	// The notice is the only thing on stdout, so it can be piped or pasted
 	// A ticket canceled at the source leaves the batch as it is: a merged
 	// order cannot drop it
-	const { moved, updates } = await moveBackToWork(
+	const { moved, results, updates } = await moveBackToWork(
 		pending,
 		config,
 		localConfig,
@@ -279,8 +293,8 @@ export async function cmdReturn(args: string[]): Promise<void> {
 		block: notice.tickets.length > 0 ? renderReturnBlock(notice) : null,
 	});
 	if (moved.length < pending.length) {
-		markFailed(
-			"refused",
+		markBatchFailed(
+			results,
 			`Not returned: ${pending.filter((t) => !moved.includes(t)).join(", ")}`,
 		);
 	}
