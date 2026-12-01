@@ -172,10 +172,11 @@ const USER_KEYED = Symbol("ttt.userKeyed");
 
 /**
  * `map` marked as keyed by the user (a config.toon map such as
- * `status_transitions`): when a `--json` document is written, a key that
- * holds a known credential, or that names one (`*_TOKEN`, `client_secret`,
- * ...), is masked as `[redacted]` (numbered when several are). The keys of
- * ttt's own schema are never touched.
+ * `status_transitions`): when a `--json` document is written, every key in
+ * it, at every depth, is checked. A key that holds a known credential or
+ * names one (`*_TOKEN`, `client_secret`, ...) is replaced by a placeholder
+ * (`[redacted]`, `[redacted 2]`, ...) no other key of its object has, and
+ * its value is masked. The keys of ttt's own schema are never touched.
  */
 export function userKeyed<T extends object>(map: T): T;
 export function userKeyed<T extends object>(
@@ -200,41 +201,69 @@ function secretKey(key: string, secrets: string[]): boolean {
 }
 
 /**
+ * The entries of a user-keyed object: a credential-carrying key becomes the
+ * next placeholder that no kept key and no earlier placeholder has.
+ */
+function maskUserKeys(
+	entries: [string, unknown][],
+	secrets: string[],
+): { key: string; masked: boolean; value: unknown }[] {
+	const masked = entries.map(([key]) => secretKey(key, secrets));
+	const taken = new Set(entries.filter((_, i) => !masked[i]).map(([k]) => k));
+	let n = 0;
+	const placeholder = () => {
+		let key: string;
+		do {
+			n++;
+			key = n === 1 ? REDACTED : `[redacted ${n}]`;
+		} while (taken.has(key));
+		taken.add(key);
+		return key;
+	};
+	return entries.map(([key, value], i) =>
+		masked[i]
+			? { key: placeholder(), masked: true, value }
+			: { key, masked: false, value },
+	);
+}
+
+/**
  * A deep copy of `value` with every string value redacted and every value
- * under a credential key (`Authorization`, `token`, ...) blanked. Keys stay
- * as they are: only string leaves change, never the document's shape.
+ * under a credential key (`Authorization`, `token`, ...) blanked. Keys of
+ * ttt's schema stay as they are; under a user-keyed map every key, at
+ * every depth, is checked (`userKeyed`).
  */
 export function redactValue<T>(value: T, secrets = secretValues()): T {
-	const walk = (v: unknown): unknown => {
+	const walk = (v: unknown, byUser: boolean): unknown => {
 		if (typeof v === "string") return redactText(v, secrets);
-		if (Array.isArray(v)) return v.map(walk);
-		if (v instanceof Set) return [...v].map(walk);
-		if (v instanceof Map) return walk(Object.fromEntries(v));
+		if (Array.isArray(v)) return v.map((item) => walk(item, byUser));
+		if (v instanceof Set) return [...v].map((item) => walk(item, byUser));
+		if (v instanceof Map) return walk(Object.fromEntries(v), byUser);
 		if (v && typeof (v as { toJSON?: unknown }).toJSON === "function") {
-			return walk((v as { toJSON: () => unknown }).toJSON());
+			return walk((v as { toJSON: () => unknown }).toJSON(), byUser);
 		}
 		if (v && typeof v === "object") {
-			const byUser = USER_KEYED in v;
-			let masked = 0;
+			const entries = Object.entries(v as Record<string, unknown>);
+			if (byUser || USER_KEYED in v) {
+				return Object.fromEntries(
+					maskUserKeys(entries, secrets).map(({ key, masked, value }) => [
+						key,
+						masked ? (value == null ? value : blank(value)) : walk(value, true),
+					]),
+				);
+			}
 			return Object.fromEntries(
-				Object.entries(v as Record<string, unknown>).map(([k, inner]) => {
-					if (byUser && secretKey(k, secrets)) {
-						masked++;
-						const key = masked === 1 ? REDACTED : `[redacted ${masked}]`;
-						return [key, inner == null ? inner : blank(inner)];
-					}
-					return [
-						k,
-						isSecretKey(k) && inner !== null && inner !== undefined
-							? blank(inner)
-							: walk(inner),
-					];
-				}),
+				entries.map(([k, inner]) => [
+					k,
+					isSecretKey(k) && inner !== null && inner !== undefined
+						? blank(inner)
+						: walk(inner, false),
+				]),
 			);
 		}
 		return v;
 	};
-	return walk(value) as T;
+	return walk(value, false) as T;
 }
 
 /**

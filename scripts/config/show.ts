@@ -1,6 +1,33 @@
 import { result } from "../lib/machine/index.js";
 import { userKeyed } from "../lib/machine/redact.js";
-import type { Config, LocalConfig } from "../utils.js";
+import type { Config, LocalConfig, StatusTransitions } from "../utils.js";
+
+/** The fields of `status_transitions` ttt knows, in its order. */
+const TRANSITION_FIELDS = [
+	"todo",
+	"in_progress",
+	"done",
+	"testing",
+	"blocked",
+] as const satisfies readonly (keyof StatusTransitions)[];
+
+/**
+ * `status_transitions` as `--json` prints it: only the fields ttt knows.
+ * Their values come from the user's file, so every key under them, at any
+ * depth, is checked (`userKeyed`).
+ */
+export function transitionsData(
+	transitions: StatusTransitions | undefined,
+): Partial<StatusTransitions> | null {
+	if (!transitions) return null;
+	const known: Partial<Record<keyof StatusTransitions, unknown>> = {};
+	for (const field of TRANSITION_FIELDS) {
+		if (Object.hasOwn(transitions, field) && transitions[field] !== undefined) {
+			known[field] = transitions[field];
+		}
+	}
+	return userKeyed(known as Partial<StatusTransitions>);
+}
 
 export function showConfig(config: Config, localConfig: LocalConfig): void {
 	result({
@@ -10,7 +37,7 @@ export function showConfig(config: Config, localConfig: LocalConfig): void {
 		currentUser: localConfig.current_user,
 		labels: localConfig.labels ?? [],
 		excludeLabels: localConfig.exclude_labels ?? [],
-		statusTransitions: userKeyed(config.status_transitions) ?? null,
+		statusTransitions: transitionsData(config.status_transitions),
 		statusSource: localConfig.status_source ?? "remote",
 		completionMode: localConfig.completion_mode ?? null,
 	});

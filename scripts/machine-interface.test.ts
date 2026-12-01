@@ -773,7 +773,7 @@ describe("R3-F001: a multi-field auth value is masked whole", () => {
 });
 
 describe("R3-F002: keys of a user-keyed map never carry a credential", () => {
-	test("config show masks a key that is or names a secret", async () => {
+	test("config show prints only the schema's keys", async () => {
 		const ws = await makeLocalWorkspace();
 		const paths = parseOne(await ttt(ws, ["config", "paths", "--json"])) as {
 			config: string;
@@ -810,13 +810,8 @@ describe("R3-F002: keys of a user-keyed map never carry a credential", () => {
 				(doc.data as { statusTransitions: Record<string, string> })
 					.statusTransitions,
 			);
-			// Schema keys stay; secret-bearing and secret-named keys are masked
-			expect(keys).toEqual(
-				expect.arrayContaining(["todo", "in_progress", "done"]),
-			);
-			expect(keys).not.toContain("MY_DEPLOY_TOKEN");
-			expect(keys).not.toContain("client_secret");
-			expect(keys.filter((k) => k.startsWith("[redacted")).length).toBe(4);
+			// A fixed schema: keys outside it are not printed at all
+			expect(keys.sort()).toEqual(["done", "in_progress", "testing", "todo"]);
 		}
 	}, 60_000);
 });
@@ -863,5 +858,58 @@ describe("R4-F001: a free-text field with a credential structure is replaced who
 				expect(stream).not.toContain(PLANTED.GH_TOKEN);
 			}
 		}
+	}, 60_000);
+});
+
+describe("R4-F002: config show --json walks the user's map at every depth", () => {
+	test("nested credential keys are masked, placeholders unique", async () => {
+		const ws = await makeLocalWorkspace();
+		const linearKey = "lin_api_PLANTEDlinearKEY0123456789";
+		const paths = parseOne(await ttt(ws, ["config", "paths", "--json"])) as {
+			config: string;
+		};
+		const config = decode(readFileSync(paths.config, "utf8")) as Record<
+			string,
+			unknown
+		>;
+		const transitions = {
+			...(config.status_transitions as Record<string, unknown>),
+			extra: { [linearKey]: "x" },
+			testing: {
+				[linearKey]: "Review",
+				"[redacted]": "kept",
+				deep: { MY_DEPLOY_TOKEN: "y", list: [{ client_secret: "z" }] },
+			},
+		};
+		writeFileSync(
+			paths.config,
+			encode({ ...config, status_transitions: transitions }),
+		);
+		const run = await ttt(ws, ["config", "show", "--json"], {
+			LINEAR_API_KEY: linearKey,
+		});
+		expect(run.exitCode, run.stderr).toBe(0);
+		for (const stream of [run.stdout, run.stderr]) {
+			expect(stream).not.toContain(linearKey);
+			expect(stream).not.toContain("MY_DEPLOY_TOKEN");
+			expect(stream).not.toContain("client_secret");
+		}
+		const st = (
+			envelope(run).data as { statusTransitions: Record<string, unknown> }
+		).statusTransitions;
+		expect(Object.keys(st).sort()).toEqual([
+			"done",
+			"in_progress",
+			"testing",
+			"todo",
+		]);
+		expect(st.testing).toEqual({
+			"[redacted]": "kept",
+			"[redacted 2]": "[redacted]",
+			deep: {
+				"[redacted]": "[redacted]",
+				list: [{ "[redacted]": "[redacted]" }],
+			},
+		});
 	}, 60_000);
 });

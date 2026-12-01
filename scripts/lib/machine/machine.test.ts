@@ -411,3 +411,33 @@ describe("R4-F001: a field that carries a credential structure is replaced whole
 		}
 	});
 });
+
+describe("R4-F002: user-keyed maps are checked at every depth", () => {
+	test("nested secret keys are masked; placeholders never collide", () => {
+		registerSecret("r4-nested-key-secret");
+		const doc = {
+			map: userKeyed({
+				"[redacted]": "kept",
+				"[redacted 2]": "kept too",
+				DEPLOY_TOKEN: "a",
+				nested: {
+					"r4-nested-key-secret": "b",
+					"[redacted]": "inner kept",
+					deeper: [{ client_secret: "c", plain: "d" }],
+				},
+			}),
+		};
+		expect(JSON.parse(serializeDocument(doc))).toEqual({
+			map: {
+				"[redacted]": "kept",
+				"[redacted 2]": "kept too",
+				"[redacted 3]": REDACTED,
+				nested: {
+					"[redacted]": "inner kept",
+					"[redacted 2]": REDACTED,
+					deeper: [{ "[redacted]": REDACTED, plain: "d" }],
+				},
+			},
+		});
+	});
+});

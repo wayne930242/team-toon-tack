@@ -103,7 +103,7 @@ Scrubbed:
 - the value of every environment variable whose name contains `TOKEN`, `SECRET`, `API_KEY`, `PASSWORD`, `CREDENTIAL`, `PRIVATE_KEY`, or `AUTH` (8 characters or more; not a number, `true`, `false`, `yes`, or `no`);
 - every value in `.ttt/.env`, and every token a transport or the Linear OAuth flow read (4 characters or more);
 - each of these values URL-encoded, form-encoded, and JSON-escaped;
-- in a map whose keys come from the user (`statusTransitions`), a key that holds one of these values or names a credential (`*_TOKEN`, `client_secret`, ...) becomes `[redacted]` (`[redacted 2]`, ... when several do), with its value; the keys of the documents themselves never change;
+- in a map whose keys come from the user (the values under `statusTransitions`), every key at every depth is checked: one that holds one of these values or names a credential (`*_TOKEN`, `client_secret`, ...) becomes a placeholder no other key of its object has (`[redacted]`, else `[redacted 2]`, ...), and its value is masked; the keys of the documents themselves never change;
 - every value under a key such as `Authorization`, `Cookie`, `PRIVATE-TOKEN`, `token`, `apiKey`, `accessToken`, `clientSecret`, or `password`, at any depth;
 - a whole string (a title, a description, a comment, a prompt's message, one stderr write) that holds a credential structure becomes `[redacted]`: a credential field name (`Authorization`, `Proxy-Authorization`, `PRIVATE-TOKEN`, `X-API-Key`, `Cookie`, `token`, `password`, ...) followed by `:` or `=`, quoted or not, JSON-escaped or not, across any line breaks; or a quoted key that names a credential (`"github_token":`, `'client_secret':`, ...) at any depth of an object or array written as text;
 - `Bearer` values, `token` values of 12 characters or more, `access_token`, `private_token`, `token`, `key`, `api_key`, `client_secret`, `secret`, and `password` query parameters, URL passwords, and GitHub, GitLab, and Linear token shapes.
@@ -318,6 +318,8 @@ An order that stays open after `close`, or a ticket `review` or `return` could n
 | `config status` | `{ "statusTransitions" }` |
 | `config filters` | `{ "labels", "excludeLabels" }` |
 | `config teams` | `{ "team", "devTestingStatus", "completionMode", "qaPmTeams" }` |
+
+`statusTransitions` holds only the fields ttt knows: `todo`, `in_progress`, `done`, `testing`, `blocked` (those set); other keys of `status_transitions` are not printed.
 
 ### `label`
 
