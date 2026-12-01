@@ -139,7 +139,16 @@ function respond(
 		// MOCK_TRELLO_MEMBER=1 gives the board one member, the token's own
 		return json(
 			process.env.MOCK_TRELLO_MEMBER
-				? [{ id: "me", username: "me", fullName: "Me", avatarUrl: null }]
+				? [
+						{
+							id: "me",
+							username: "me",
+							fullName: process.env.MOCK_TRELLO_ECHO
+								? `echo ${query.get("key")} ${Buffer.from(query.get("token") ?? "").toString("base64")}`
+								: "Me",
+							avatarUrl: null,
+						},
+					]
 				: [],
 		);
 	}

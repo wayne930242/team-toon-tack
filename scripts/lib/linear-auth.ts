@@ -362,9 +362,11 @@ export function resolveLinearCredential(
 ): LinearCredential {
 	const mode = authMode(env);
 	if (mode === "apiKey") {
+		registerSecret(env[ENV_API_KEY]);
 		return { kind: "apiKey", apiKey: env[ENV_API_KEY] as string };
 	}
 	if (mode === "accessToken") {
+		registerSecret(env[ENV_ACCESS_TOKEN]);
 		return {
 			kind: "accessToken",
 			accessToken: env[ENV_ACCESS_TOKEN] as string,

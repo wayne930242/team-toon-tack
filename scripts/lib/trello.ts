@@ -3,6 +3,8 @@
  * Low-level wrapper for Trello API calls
  */
 
+import { registerSecret } from "./machine/redact.js";
+
 const BASE_URL = "https://api.trello.com/1";
 
 // ============================================
@@ -134,6 +136,8 @@ export class TrelloClient {
 	private token: string;
 
 	constructor(apiKey: string, token: string) {
+		registerSecret(apiKey);
+		registerSecret(token);
 		this.apiKey = apiKey;
 		this.token = token;
 	}
