@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.23.0
 
 - `handoff --risk` records the worker’s functional risk at the exact head. `declare` previews a new declaration and posts it by digest; `pickup` and `show` read the latest signed declaration. Work orders retain it per ticket through export, import, and close. The CLI advertises this as `risk-declaration`.
 
