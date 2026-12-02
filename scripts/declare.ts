@@ -14,6 +14,7 @@ import {
 import { checkRisk } from "./lib/handoff/risk.js";
 import { HandoffRefusal } from "./lib/handoff/verify.js";
 import { reportError, result, writeErrorCode } from "./lib/machine/index.js";
+import { recordPostedRisk } from "./lib/order/risk.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import { getUserIdentities, loadConfig, loadLocalConfig } from "./utils.js";
 
@@ -90,6 +91,7 @@ async function declare(argv: string[]) {
 				writeErrorCode(post),
 			);
 	}
+	await recordPostedRisk(config, adapter, issue.id);
 	console.error(
 		`${ticket}: risk declaration ${alreadyPosted ? "posted already; nothing posted" : "posted"}.`,
 	);

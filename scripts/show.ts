@@ -1,4 +1,3 @@
-import { encode } from "@toon-format/toon";
 import {
 	type CreatorFilter,
 	createAdapter,
@@ -9,6 +8,7 @@ import {
 import { displayTaskFull } from "./lib/display.js";
 import { commentAuthor } from "./lib/handoff/author.js";
 import { latestRisk } from "./lib/handoff/declaration.js";
+import { encodeRiskDocument as encode } from "./lib/handoff/risk-toon.js";
 import { carryLocalStatus } from "./lib/local-status.js";
 import { fullTicketData, ticketData } from "./lib/machine/data.js";
 import { exitAs, fail, reportError, result } from "./lib/machine/index.js";

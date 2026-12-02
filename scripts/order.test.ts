@@ -77,6 +77,35 @@ const threeTodo = {
 	"MP-3": { state: "s-todo" },
 };
 
+test("the latest per-ticket risk survives order export, import, and close", async () => {
+	const box = await sealedOnBox(threeTodo);
+	const scope = `heavy @ ${"a".repeat(40)} | scope: all users of rows[2]: payments | signals: shared route`;
+	const set = await order(box, [
+		"set",
+		ORDER,
+		"MP-1",
+		"--head",
+		"a".repeat(40),
+		"--risk",
+		scope,
+		"--review",
+		"P0/P1=0",
+	]);
+	assert.equal(set.exitCode, 0, set.stderr);
+	await order(box, ["seal", ORDER, "--gated-head", "5d6e7f8"]);
+	const exported = await order(box, ["export", ORDER, "--handoff"]);
+	const mac = makeLinearWorkspace({}, { sameRemoteAs: box });
+	const imported = await order(mac, ["import", "-"], {}, exported.stdout);
+	assert.equal(imported.exitCode, 0, imported.stderr);
+	const closed = await order(mac, ["close", ORDER, "--merged", "cafe123"]);
+	assert.equal(closed.exitCode, 0, closed.stderr);
+	assert.ok(
+		(await order(mac, ["show", ORDER])).stdout.includes(`risk: ${scope}`),
+	);
+	assert.ok(readRemote(mac)["MP-1"].comments.some((c) => c.includes(scope)));
+	assert.ok(readRemote(mac)["MP-2"].comments.every((c) => !c.includes(scope)));
+});
+
 test("a work order carries a batch from claim on the box to Done on the Mac", async () => {
 	const box = makeLinearWorkspace({
 		"PM-9": { state: "s-progress" },

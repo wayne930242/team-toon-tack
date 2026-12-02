@@ -1,6 +1,8 @@
 /**
  * Validation: order text comes from disk or from someone else's export.
  */
+
+import { checkRisk } from "../../handoff/risk.js";
 import {
 	ORDER_STAGES,
 	OrderError,
@@ -78,6 +80,10 @@ function validateTicket(raw: unknown, where: string): OrderTicket {
 		mr: optionalText(raw.mr, `${where}.mr`),
 		head: optionalText(raw.head, `${where}.head`),
 		review: optionalText(raw.review, `${where}.review`),
+		risk:
+			raw.risk === undefined
+				? undefined
+				: checkRisk(text(raw.risk, `${where}.risk`)),
 		review_head: optionalText(raw.review_head, `${where}.review_head`),
 		reason: optionalText(raw.reason, `${where}.reason`),
 		returned: optionalNote(raw.returned, `${where}.returned`),

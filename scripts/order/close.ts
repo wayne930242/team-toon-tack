@@ -4,6 +4,7 @@
 
 import { result } from "../lib/machine/index.js";
 import { type CloseResult, closeTicket } from "../lib/order/close.js";
+import { requireTicket } from "../lib/order/model/ids.js";
 import {
 	assertWritable,
 	closeIfComplete,
@@ -125,6 +126,7 @@ async function closeOrder(
 			const status = result.status ?? "completed";
 			await updateOrder(id, (o) => {
 				assertWritable(o);
+				if (result.risk) requireTicket(o, ticket.id).risk = result.risk;
 				markTicketDone(o, ticket.id, status, stamp);
 			});
 			updates.set(ticket.id, result.status ?? null);

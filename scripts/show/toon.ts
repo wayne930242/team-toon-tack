@@ -3,7 +3,7 @@
  * TOON document, for callers that parse it (pi-team-work). Messages go to
  * stderr; stdout holds the document only.
  */
-import { encode } from "@toon-format/toon";
+
 import type {
 	SourceComment,
 	SourceIssue,
@@ -11,6 +11,7 @@ import type {
 } from "../lib/adapters/types.js";
 import { trustedHandoffs } from "../lib/handoff/block.js";
 import { latestRisk } from "../lib/handoff/declaration.js";
+import { encodeRiskDocument as encode } from "../lib/handoff/risk-toon.js";
 
 /** open or closed, from the status's type; unknown without one. */
 export function stateOf(

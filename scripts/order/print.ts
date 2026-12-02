@@ -35,6 +35,7 @@ export function describeTicket(ticket: OrderTicket): string[] {
 			`      review: ${ticket.review}${stale ? ` (stale: ${describeStaleness(stale)})` : ""}`,
 		);
 	}
+	if (ticket.risk) lines.push(`      risk: ${ticket.risk}`);
 	for (const run of ticket.tests) {
 		lines.push(`      tests:  ${run.command} @ ${run.sha} = ${run.result}`);
 	}

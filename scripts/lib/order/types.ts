@@ -64,6 +64,8 @@ export interface OrderTicket {
 	 * the review is stale. Absent in orders written by 3.13 or earlier.
 	 */
 	review_head?: string;
+	/** Worker's latest declaration. The SHA in the line is the head it covers. */
+	risk?: string;
 	tests: OrderTestRun[];
 	/** Why the ticket was dropped from the batch */
 	reason?: string;

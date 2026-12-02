@@ -18,7 +18,7 @@ Commands:
   show <id> [--toon]
         Show an order; --toon prints the stored TOON.
   set <id> <ticket> [--branch <b>] [--mr <mr>] [--head <sha>]
-        [--review <verdict>] [--tests "<cmd> [@ <sha>] [= <result>]"]...
+        [--review <verdict>] [--risk <declaration>] [--tests "<cmd> [@ <sha>] [= <result>]"]...
         Record a ticket's branch, MR, head, review verdict, and test runs.
         Each --tests appends one run; the sha defaults to the ticket's
         head, the result to "pass". A review is bound to the head it was

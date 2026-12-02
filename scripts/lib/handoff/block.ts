@@ -7,8 +7,9 @@
  */
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { decode, encode } from "@toon-format/toon";
+import { decode } from "@toon-format/toon";
 import type { SourceComment } from "../adapters/types.js";
+import { encodeRiskDocument as encode } from "./risk-toon.js";
 
 export interface HandoffTest {
 	command: string;

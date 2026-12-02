@@ -37,6 +37,7 @@ import {
 } from "./lib/handoff/verify.js";
 import { reportError, result, writeErrorCode } from "./lib/machine/index.js";
 import { holdingOrder } from "./lib/order/holding.js";
+import { recordPostedRisk } from "./lib/order/risk.js";
 import { findOrder } from "./lib/order/store.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
@@ -336,6 +337,7 @@ async function handoff(): Promise<void> {
 	// the release read its own result back; a refused release posts nothing
 	if (args.release && mine) await release(config, issue, me);
 	if (already) {
+		if (block.risk) await recordPostedRisk(config, adapter, issue.id);
 		console.error(
 			`${ticket}: this handoff (head ${block.head.slice(0, 12)}, same next step) is posted already; nothing posted.`,
 		);
@@ -359,6 +361,7 @@ async function handoff(): Promise<void> {
 			writeErrorCode(posted),
 		);
 	}
+	if (block.risk) await recordPostedRisk(config, adapter, issue.id);
 	console.error(`${ticket}: handoff posted.`);
 	result({
 		ticket,

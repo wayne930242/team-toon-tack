@@ -49,6 +49,7 @@ export function adoptCarried(
 			mr: source.mr,
 			head: source.head,
 			review: source.review,
+			risk: source.risk,
 			// A verdict not bound to a head stays unbound: seal refuses it
 			review_head: source.review ? source.review_head : undefined,
 		};
@@ -78,6 +79,7 @@ export function adoptCarried(
 			back.branch ??= existing.branch;
 			back.mr ??= existing.mr;
 			back.head ??= existing.head;
+			back.risk ??= existing.risk;
 			if (back.review === undefined && existing.review !== undefined) {
 				back.review = existing.review;
 				if (existing.review_head) back.review_head = existing.review_head;
@@ -95,6 +97,7 @@ export function adoptCarried(
 			existing.branch ??= history.branch;
 			existing.mr ??= history.mr;
 			existing.head ??= history.head;
+			existing.risk ??= history.risk;
 			if (existing.review === undefined && history.review !== undefined) {
 				existing.review = history.review;
 				if (history.review_head) existing.review_head = history.review_head;

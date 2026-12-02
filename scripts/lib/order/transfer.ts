@@ -2,7 +2,8 @@
  * Moving a work order between machines: the order travels as a fenced TOON
  * block inside any text (a merge request description, a slip, a file).
  */
-import { decode, encode } from "@toon-format/toon";
+import { decode } from "@toon-format/toon";
+import { encodeRiskDocument as encode } from "../handoff/risk-toon.js";
 import { validateOrder, validateReturnNotice } from "./model.js";
 import { OrderError, type ReturnNotice, type WorkOrder } from "./types.js";
 

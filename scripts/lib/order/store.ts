@@ -9,9 +9,10 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { decode, encode } from "@toon-format/toon";
+import { decode } from "@toon-format/toon";
 import { getPaths, type LocalConfig } from "../../utils.js";
 import { withFileLock, withProcessLock } from "../file-lock.js";
+import { encodeRiskDocument as encode } from "../handoff/risk-toon.js";
 import { refuseDuringMigration } from "../migration-marker.js";
 import {
 	addTickets,

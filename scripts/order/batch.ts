@@ -127,9 +127,11 @@ export async function cmdSet(args: string[]): Promise<void> {
 		"--mr": "value",
 		"--head": "value",
 		"--review": "value",
+		"--risk": "value",
 		"--tests": "list",
 	});
-	const usage = "set <id> <ticket> [--branch --mr --head --review --tests]";
+	const usage =
+		"set <id> <ticket> [--branch --mr --head --review --risk --tests]";
 	const id = requireId(parsed, usage);
 	const ticketArg = parsed.positional[1];
 	if (!ticketArg || parsed.positional.length > 2) {
@@ -146,6 +148,7 @@ export async function cmdSet(args: string[]): Promise<void> {
 				mr: parsed.values["--mr"],
 				head: parsed.values["--head"],
 				review: parsed.values["--review"],
+				risk: parsed.values["--risk"],
 				tests: parsed.lists["--tests"],
 			},
 			stamp,

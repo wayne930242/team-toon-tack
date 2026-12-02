@@ -294,6 +294,37 @@ log[1]{at,by,event}:
 	);
 }
 
+test("posted handoff and re-declaration update the writable order; retries cannot restore superseded risk", async () => {
+	const ws = workspace();
+	writeOrder(ws);
+	const risk = `light @ ${repo.pushed} | scope: readers | signals: one route`;
+	const extra = ["--order", ORDER, "--risk", risk];
+	const shown = await preview(ws, extra);
+	const file = path.join(ws.dir, "orders", `${ORDER}.toon`);
+	const snapshot = () =>
+		(decode(readFileSync(file, "utf8")) as { tickets: { risk?: string }[] })
+			.tickets[0].risk;
+	expect(snapshot()).toBeUndefined();
+	const args = [...base(extra), "--digest", shown.digest, "--at", shown.at];
+	expect((await run(ws, args)).exitCode).toBe(0);
+	expect(snapshot()).toBe(risk);
+	const later = risk
+		.replace("light", "medium")
+		.replace("one route", "two routes");
+	const declare = (...args: string[]) =>
+		runCli(ws, "declare.ts", ["SKALD-3", "--risk", later, ...args]);
+	const doc = decode((await declare("--dry-run", "--toon")).stdout) as {
+		digest: string;
+		at: string;
+	};
+	expect((await declare("--digest", doc.digest, "--at", doc.at)).exitCode).toBe(
+		0,
+	);
+	expect(snapshot()).toBe(later);
+	expect((await run(ws, args)).exitCode).toBe(0);
+	expect(snapshot()).toBe(later);
+});
+
 test("--order names a local order holding the ticket; --release is refused for such a ticket", async () => {
 	const ws = workspace();
 	writeOrder(ws);

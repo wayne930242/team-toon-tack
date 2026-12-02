@@ -11,6 +11,8 @@
 import { type Config, getSourceType, type LocalConfig } from "../../utils.js";
 import { hasMarker } from "../done/comment.js";
 import { handleCompletion } from "../done/index.js";
+import { commentAuthor } from "../handoff/author.js";
+import { latestRisk } from "../handoff/declaration.js";
 import { applyLocalStatus } from "../local-status.js";
 import { classify, type ErrorCode, writeErrorCode } from "../machine/index.js";
 import { sourceIssueToTask } from "../remote-task.js";
@@ -32,6 +34,7 @@ export function buildOrderComment(
 	if (order.train.mr) lines.push(`- **Train MR:** ${order.train.mr}`);
 	lines.push(`- **Merge commit:** \`${order.train.merged_commit}\``);
 	if (order.train.version) lines.push(`- **Version:** ${order.train.version}`);
+	if (ticket.risk) lines.push(`risk: ${ticket.risk}`);
 	lines.push(`- ${orderCommentMarker(order.id)}`);
 	return lines.join("\n");
 }
@@ -58,7 +61,7 @@ export interface CloseContext {
 }
 
 /** A closed ticket: `status` is where the completion mode left it. */
-export type CloseResult = TicketResult & { status?: string };
+export type CloseResult = TicketResult & { status?: string; risk?: string };
 
 /**
  * Complete one in-review ticket and comment on it. `order` must already
@@ -83,6 +86,13 @@ export async function closeTicket(
 		const issue = await remote.adapter.searchIssue(id);
 		if (!issue) return fail("not found at the source", "not_found");
 
+		const risk =
+			latestRisk(
+				issue.id,
+				issue.comments,
+				commentAuthor(config),
+				issue.sourceId,
+			) ?? ticket.risk;
 		const doneStatus = getStatusTransitions(config).done;
 		const type = remote.statuses.find((s) => s.name === issue.status)?.type;
 		if (type === "canceled") {
@@ -167,7 +177,7 @@ export async function closeTicket(
 		if (!commented) {
 			const posted = await remote.adapter.addComment(
 				issue.sourceId,
-				buildOrderComment(order, ticket),
+				buildOrderComment(order, { ...ticket, risk }),
 			);
 			if (!posted.success) {
 				// The status moved: the comment's own failure decides the code
@@ -182,6 +192,7 @@ export async function closeTicket(
 			id,
 			ok: true,
 			status,
+			...(risk ? { risk } : {}),
 			detail: alreadyDone ? `already ${status}` : `→ ${status}`,
 		};
 	} catch (error) {

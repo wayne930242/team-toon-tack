@@ -2,6 +2,7 @@
  * Ticket moves inside an order: add, set, review, seal, drop, return,
  * rework.
  */
+import { checkRisk } from "../../handoff/risk.js";
 import {
 	OrderError,
 	type OrderTestRun,
@@ -119,6 +120,7 @@ export function parseTestRun(
 }
 
 export interface TicketFields {
+	risk?: string;
 	branch?: string;
 	mr?: string;
 	head?: string;
@@ -166,12 +168,13 @@ export function setTicket(
 	if (fields.head !== undefined) assertSha(fields.head, "--head");
 	// Parse every run before changing anything, so a bad value changes nothing
 	const head = fields.head ?? ticket.head;
+	if (fields.risk !== undefined) checkRisk(fields.risk, fields.head);
 	const runs = (fields.tests ?? []).map((text) =>
 		parseTestRun(text, head, stamp.at),
 	);
 
 	const changed: string[] = [];
-	for (const key of ["branch", "mr", "head", "review"] as const) {
+	for (const key of ["branch", "mr", "head", "review", "risk"] as const) {
 		const value = fields[key];
 		if (value !== undefined) {
 			ticket[key] = value;
@@ -189,7 +192,7 @@ export function setTicket(
 	}
 	if (changed.length === 0) {
 		throw new OrderError(
-			"Nothing to record: pass at least one of --branch, --mr, --head, --review, --tests.",
+			"Nothing to record: pass at least one of --branch, --mr, --head, --review, --risk, --tests.",
 			"usage",
 		);
 	}
