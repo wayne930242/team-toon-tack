@@ -196,6 +196,8 @@ export interface Attachment {
 }
 
 export interface Comment {
+	authorId?: string;
+	viaApp?: boolean;
 	id: string;
 	body: string;
 	createdAt: string;

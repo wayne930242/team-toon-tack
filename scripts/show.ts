@@ -8,6 +8,7 @@ import {
 } from "./lib/adapters/index.js";
 import { displayTaskFull } from "./lib/display.js";
 import { commentAuthor } from "./lib/handoff/author.js";
+import { latestRisk } from "./lib/handoff/declaration.js";
 import { carryLocalStatus } from "./lib/local-status.js";
 import { fullTicketData, ticketData } from "./lib/machine/data.js";
 import { exitAs, fail, reportError, result } from "./lib/machine/index.js";
@@ -280,6 +281,16 @@ async function searchIssuesFromRemote(
 
 async function show() {
 	const args = process.argv.slice(2);
+	const pickup = process.argv[1] === "pickup.js";
+	if (pickup) {
+		const usage = "Usage: ttt pickup <ticket> [--toon]";
+		if (args.includes("--help") || args.includes("-h"))
+			return console.log(usage);
+		const ids = args.filter((a) => a !== "--toon");
+		if (ids.length !== 1 || !ids[0] || ids[0].startsWith("-"))
+			fail("usage", usage);
+		args.push("--remote");
+	}
 
 	if (args.includes("--help") || args.includes("-h")) {
 		console.log(`Usage: ttt show [issue-id] [options]
@@ -361,15 +372,17 @@ Examples:
 
 	// Find issue ID: Linear-style (MP-123) or Trello shortLink (8+ alphanumeric)
 	const showConfig = await loadConfig();
-	const issueArg = args.find(
-		(arg, i) =>
-			!optionValues.has(i) &&
-			!arg.startsWith("-") &&
-			(arg.match(/^[A-Z]+-\d+$/i) ||
-				arg.match(/^[A-Za-z0-9]{8,}$/) ||
-				BARE_NUMBER.test(arg) ||
-				sourceOf(showConfig).singleIssueId.test(arg)),
-	);
+	const issueArg = pickup
+		? args.find((arg) => !arg.startsWith("-"))
+		: args.find(
+				(arg, i) =>
+					!optionValues.has(i) &&
+					!arg.startsWith("-") &&
+					(arg.match(/^[A-Z]+-\d+$/i) ||
+						arg.match(/^[A-Za-z0-9]{8,}$/) ||
+						BARE_NUMBER.test(arg) ||
+						sourceOf(showConfig).singleIssueId.test(arg)),
+			);
 	const issueId =
 		issueArg === undefined
 			? undefined
@@ -521,7 +534,19 @@ Examples:
 		} else {
 			displayTaskFull(task, "📋", { status: { local: hasLocal } });
 		}
-		result({ remote: true, local: hasLocal, ticket: fullTicketData(task) });
+		const risk = latestRisk(
+			task.id,
+			task.comments,
+			commentAuthor(config),
+			task.sourceId,
+		);
+		if (risk) console.log(`risk: ${risk}`);
+		result({
+			remote: true,
+			local: hasLocal,
+			ticket: fullTicketData(task),
+			...(risk ? { risk } : {}),
+		});
 		return;
 	}
 
@@ -543,7 +568,25 @@ Examples:
 	} else {
 		displayTaskFull(task, "📋", { status: { local: true } });
 	}
-	result({ remote: false, local: true, ticket: fullTicketData(task) });
+	// Older caches retained only display names. Outside the forges those names are not author identities.
+	const source = getSourceType(showConfig);
+	const comments = task.comments?.filter(
+		(c) =>
+			source === "github" || source === "gitlab" || c.authorId !== undefined,
+	);
+	const risk = latestRisk(
+		task.id,
+		comments,
+		commentAuthor(showConfig),
+		task.sourceId,
+	);
+	if (risk) console.log(`risk: ${risk}`);
+	result({
+		remote: false,
+		local: true,
+		ticket: fullTicketData(task),
+		...(risk ? { risk } : {}),
+	});
 }
 
 /** One ticket read at its source, printed as TOON (ticket, comments). */

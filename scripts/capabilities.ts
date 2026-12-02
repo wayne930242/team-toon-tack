@@ -32,6 +32,7 @@ export const FEATURES = [
 	"comment-file",
 	"handoff",
 	"json",
+	"risk-declaration",
 ];
 
 const HELP = `ttt capabilities - what this ttt and the workspace's source can do

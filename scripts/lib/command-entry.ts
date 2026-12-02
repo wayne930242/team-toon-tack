@@ -36,6 +36,7 @@ export function takesLease(command: string, args: readonly string[]): boolean {
 	)
 		return false;
 	switch (command) {
+		case "pickup":
 		case "show":
 		case "capabilities":
 		case "skills":

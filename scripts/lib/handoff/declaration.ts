@@ -1,4 +1,6 @@
 import { decode, encode } from "@toon-format/toon";
+import type { SourceComment } from "../adapters/types.js";
+import { parseHandoffs, signedBy } from "./block.js";
 import { riskHead } from "./risk.js";
 
 export interface Declaration {
@@ -6,6 +8,36 @@ export interface Declaration {
 	by: string;
 	at: string;
 	risk: string;
+}
+
+/** Source creation time, never the timestamp supplied by a preview. For tied times keep the last source comment. */
+export function latestRisk(
+	ticket: string,
+	comments: readonly SourceComment[] = [],
+	authorOf: (c: SourceComment) => string | undefined = (c) => c.user,
+	sourceId?: string,
+): string | undefined {
+	let latest: { time: number; risk: string } | undefined;
+	for (const c of comments) {
+		const time = Date.parse(c.createdAt) || 0;
+		if (latest && time < latest.time) continue;
+		const d = parseDeclaration(c.body);
+		const blocks = d
+			? [d]
+			: parseHandoffs(c.body).filter(
+					(h) => typeof h.risk === "string" && riskHead(h.risk) === h.head,
+				);
+		for (const b of blocks) {
+			if (
+				(b.ticket === ticket || b.ticket === sourceId) &&
+				typeof b.risk === "string" &&
+				riskHead(b.risk) &&
+				signedBy(c, b.by, authorOf(c))
+			)
+				latest = { time, risk: b.risk };
+		}
+	}
+	return latest?.risk;
 }
 
 export function declarationBody(d: Declaration): string {

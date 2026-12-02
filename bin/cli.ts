@@ -52,6 +52,7 @@ const COMMANDS = [
 	"comment",
 	"handoff",
 	"declare",
+	"pickup",
 	"create",
 	"assign",
 	"edit",
@@ -99,6 +100,7 @@ COMMANDS:
   show       Show issue details or search issues by filters
   comment    Add a comment to an issue
   handoff    Leave the ticket's verified state for the next session (preview, then post)
+  pickup     Read one ticket and its latest risk declaration at the source
   declare    Re-declare the ticket's functional risk (preview, then post)
   create     Create a new issue
   assign     Reassign an issue to a user
@@ -387,8 +389,9 @@ async function main() {
 				process.argv = ["node", "status.js", ...commandArgs];
 				await importScript("status.js");
 				break;
+			case "pickup":
 			case "show":
-				process.argv = ["node", "show.js", ...commandArgs];
+				process.argv = ["node", `${command}.js`, ...commandArgs];
 				await importScript("show.js");
 				break;
 			case "capabilities":

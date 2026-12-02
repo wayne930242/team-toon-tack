@@ -47,12 +47,7 @@ export function sourceIssueToTask(
 			url: a.url,
 			sourceType: a.sourceType,
 		})),
-		comments: issue.comments?.map((c) => ({
-			id: c.id,
-			body: c.body,
-			createdAt: c.createdAt,
-			user: c.user,
-		})),
+		comments: issue.comments?.map((c) => ({ ...c })),
 		// Only sources that have them add these keys, so cycle.toon for
 		// other sources stays as it was
 		...(issue.estimate !== undefined ? { points: issue.estimate } : {}),

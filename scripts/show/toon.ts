@@ -10,6 +10,7 @@ import type {
 	SourceStatus,
 } from "../lib/adapters/types.js";
 import { trustedHandoffs } from "../lib/handoff/block.js";
+import { latestRisk } from "../lib/handoff/declaration.js";
 
 /** open or closed, from the status's type; unknown without one. */
 export function stateOf(
@@ -62,5 +63,6 @@ export function ticketDocument(
 		body: c.body,
 	}));
 	const handoffs = trustedHandoffs(issue.comments, authorOf);
-	return { ticket, comments, handoffs };
+	const risk = latestRisk(issue.id, issue.comments, authorOf, issue.sourceId);
+	return { ticket, comments, handoffs, ...(risk ? { risk } : {}) };
 }

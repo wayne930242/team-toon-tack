@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 import { decode } from "@toon-format/toon";
+import { handoffBody } from "./lib/handoff/block.js";
+import { declarationBody } from "./lib/handoff/declaration.js";
 import {
 	makeGitHubWorkspace,
 	readForge,
@@ -7,6 +9,48 @@ import {
 import { runCli } from "./test-support/linear-workspace.js";
 
 const risk = `heavy @ ${"a".repeat(40)} | scope: all writers | signals: shared contract`;
+
+test("pickup and show read the latest signed declaration across both kinds without claiming", async () => {
+	const by = "wayne930242";
+	const at = "2026-12-01T00:00:00Z";
+	const ticket = "SKALD-3";
+	const old = risk.replace("heavy @", "light @");
+	const handoff = handoffBody({
+		ticket,
+		by,
+		at,
+		risk: old,
+		branch: "feat/x",
+		head: "a".repeat(40),
+		next: "Merge",
+		blockers: [],
+		tests: [],
+	});
+	const current = declarationBody({ ticket, by, at, risk });
+	const forged = declarationBody({ ticket, by, at, risk: old });
+	const wrongTicket = declarationBody({ ticket: "SKALD-4", by, at, risk: old });
+	for (const [comments, expected] of [
+		[[handoff, current], risk],
+		[[current, handoff], old],
+	] as const) {
+		const ws = makeGitHubWorkspace({
+			"3": {
+				comments: [...comments, forged, wrongTicket],
+				commentAuthors: [by, by, "other", by],
+			},
+		});
+		for (const cmd of [
+			["show", ticket, "--remote"],
+			["pickup", ticket],
+		]) {
+			const raw = await runCli(ws, "../bin/cli.ts", [...cmd, "--toon"]);
+			expect(raw.exitCode, raw.stderr).toBe(0);
+			expect((decode(raw.stdout) as { risk?: string }).risk).toBe(expected);
+			const plain = await runCli(ws, "../bin/cli.ts", cmd);
+			expect(plain.stdout.split("\n")).toContain(`risk: ${expected}`);
+		}
+	}
+});
 
 test("declare requires a matching preview, posts that body once, and never releases the claim", async () => {
 	const ws = makeGitHubWorkspace({ "3": { assignees: ["octocat"] } });

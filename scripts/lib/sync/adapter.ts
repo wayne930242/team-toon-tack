@@ -299,12 +299,7 @@ export async function syncThroughAdapter(
 			// Fetch full issue details (comments, attachments) per ticket
 			const fullIssue = await adapter.getIssue(issue.sourceId);
 			const comments: Comment[] =
-				fullIssue?.comments?.map((c) => ({
-					id: c.id,
-					body: c.body,
-					createdAt: c.createdAt,
-					user: c.user,
-				})) ?? [];
+				fullIssue?.comments?.map((c) => ({ ...c })) ?? [];
 			const attachments: Attachment[] =
 				fullIssue?.attachments?.map((a) => ({
 					id: a.id,

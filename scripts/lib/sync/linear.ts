@@ -326,6 +326,7 @@ async function readIssueDetails(
 				body: c.body,
 				createdAt: c.createdAt.toISOString(),
 				user: user?.displayName ?? user?.email,
+				authorId: user?.id,
 			};
 		}),
 	);

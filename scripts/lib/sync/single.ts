@@ -84,6 +84,7 @@ export async function fetchIssueDetail(
 				body: c.body,
 				createdAt: c.createdAt.toISOString(),
 				user: user?.displayName ?? user?.email,
+				authorId: user?.id,
 			};
 		}),
 	);
