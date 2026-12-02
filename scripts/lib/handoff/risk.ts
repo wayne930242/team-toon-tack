@@ -2,7 +2,7 @@ import { HandoffRefusal } from "./verify.js";
 
 /** Keep the worker's line verbatim: it is copied from the ticket onto the slip. */
 export function riskHead(line: unknown): string | undefined {
-	if (typeof line !== "string" || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(line))
+	if (typeof line !== "string" || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(line))
 		return undefined;
 	const m =
 		/^(?:light|medium|heavy) @ ([0-9a-f]{40}) \| scope: ([^|]+) \| signals: (.+)$/u.exec(
