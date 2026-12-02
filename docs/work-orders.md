@@ -31,6 +31,8 @@ A ticket rides only one order per project at a time: `claim`, `carry`, and adopt
 It uses `--status` if specified, otherwise `status_transitions.testing`, then `dev_testing_status`.
 An open order can adopt a ticket it does not yet hold, subject to the one-order rule; Done and Canceled tickets are left where they are.
 
+Posting a handoff with `--risk` or a `declare` comment updates the writable local orders holding that ticket. If the worker reported outside ttt, copy the declaration verbatim with `ttt order set <order> <ticket> --risk "<line>"`. Export and import carry it with the ticket; close records it in the merge comment, checking the ticket for a later declaration.
+
 `set --review` binds the verdict to the current ticket head in `review_head`.
 When `set --head` changes the head without a new review, `show` reports `stale: reviewed <old>, head now <new>`.
 A verdict recorded before the ticket had a head, or an older record without `review_head`, is bound to no head: `show` reports `stale: review not recorded for a head, head now <head>`, or `..., no head` while the ticket has none. Test runs retain the SHAs they ran on.
@@ -75,6 +77,8 @@ ttt order carry MP-2 --to auto --project app --text notice.md
 ## Handoff, import, and reclaim
 
 `export` prints a fenced order block for an MR description or a handoff note.
+Export refreshes active tickets’ risk declarations at the source, including comments posted from another checkout. To export the recorded values without reading the tracker, pass `--cached-risk`. An already handed-off or closed copy keeps its snapshot.
+
 `export --handoff` makes the local copy read-only; the receiver uses `import` to take over as writer.
 Only a block exported with `--handoff` imports: a plain export leaves its sender writing too.
 A writable local copy is never overwritten, and a copy this machine handed off takes only the receiver's later handoff, never its own block back or a block older than the handoff.
@@ -132,7 +136,7 @@ Rerun after resolving the failures; tickets already done are skipped and not com
 | `open` | `[<project>/<code>] [--project <p>] [--reviewer <name>]` |
 | `list` | `[--project <p>] [--all]` |
 | `show` | `<id> [--toon]` |
-| `set` | `<id> <ticket> [--branch <b>] [--mr <mr>] [--head <sha>] [--review <verdict>] [--tests "<cmd> [@ <sha>] [= <result>]"]...` |
+| `set` | `<id> <ticket> [--branch <b>] [--mr <mr>] [--head <sha>] [--review <verdict>] [--risk <line>] [--tests "<cmd> [@ <sha>] [= <result>]"]...` |
 | `review` | `<id> <ticket>... [--status <name>]` |
 | `train` | `<id> [--branch <b>] [--mr <mr>]` |
 | `seal` | `<id> --gated-head <sha> [--force]` |
@@ -140,7 +144,7 @@ Rerun after resolving the failures; tickets already done are skipped and not com
 | `rework` | `<id> <ticket> --reason <text>` |
 | `return` | `<id> <ticket>... --reason <text>` (reason optional on closed orders) |
 | `carry` | `<ticket>... --to <id\|auto> [--project <p>] [--from <id> \| --text <file\|->]` |
-| `export` | `<id> [--handoff] [--to-pr <n>]` |
+| `export` | `<id> [--handoff] [--to-pr <n>] [--cached-risk]` |
 | `import` | `<file\|-> \| --from-pr <n> [--id <id>] [--force] [--returns \| --order]` |
 | `reclaim` | `<id>` |
 | `close` | `<id> --merged <sha> [--version <v>] [--dry-run]` |

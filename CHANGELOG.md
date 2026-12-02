@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `handoff --risk` records the worker’s functional risk at the exact head. `declare` previews a new declaration and posts it by digest; `pickup` and `show` read the latest signed declaration. Work orders retain it per ticket through export, import, and close. The CLI advertises this as `risk-declaration`.
+
 ## 3.22.0
 
 - Every command takes `--json`: stdout holds one envelope, `{"v":1,"command","ok","data"}` or `{"v":1,"command","ok":false,"error":{"code","message","details"}}`, with the command's result as data; all other output goes to stderr. `config paths`, `label list`, and the GitHub, GitLab, and Trello `init --json` documents keep their shape. See [docs/machine-interface.md](./docs/machine-interface.md).

@@ -304,6 +304,7 @@ ttt done MP-123 --message 'Fixed the login redirect'
 | [`show`](#ttt-show) | 查詢或搜尋任務。 |
 | [`comment`](#ttt-comment) | 新增留言。 |
 | [`handoff`](#ttt-handoff) | 留下經過驗證的狀態給下一個工作階段。 |
+| [`declare`、`pickup`](#ttt-declare-與-ttt-pickup) | 補申報完工風險，或讀取最新申報。 |
 | [`create`](#ttt-create) | 建立任務。 |
 | [`assign`](#ttt-assign) | 更換負責人。 |
 | [`edit`](#ttt-edit) | 修改任務欄位。 |
@@ -479,6 +480,24 @@ ttt comment SKALD-42 --file notes.md
 printf '%s\n' "Line one" "Line two" | ttt comment SKALD-42 --file -
 ```
 
+### `ttt declare` 與 `ttt pickup`
+
+在 `handoff` 加上 `--risk`，說明這次改了什麼行為，出錯時誰會受影響。
+只改一個模組填 `light`，跨模組或涉及共用介面填 `medium`；若變更的是相依套件、資料遷移、權限等整個專案仰賴的部分，填 `heavy`。
+SHA 必須與完整的 `--head` 相同。`scope` 最多 160 字；`signals` 填 1 至 6 項，每項最多 80 字，以 `; ` 隔開。
+若專案有評級指令，第一項填 `rated <tier> by <command>`；自行申報的等級若較低，下一項寫理由。
+
+只要新增提交，就要用 `declare` 在新的 head 補申報，審查後的修正也算。若審查擴大了功能範圍，請在 `scope` 寫明。
+
+```bash
+ttt declare SKALD-42 --risk "medium @ $HEAD40 | scope: 結帳金額 | signals: 兩條付款路由" --dry-run --toon
+# 確認後，同一指令改用 --digest <digest> --at <time> 取代 --dry-run --toon。
+ttt pickup SKALD-42 --toon
+```
+
+`pickup` 從來源讀取，不會認領票券。它和 `show <ticket> --remote` 都會讀出最新一份由留言作者署名的申報，不論來自 `handoff` 還是 `declare`。
+有申報時，TOON 文件會包含 `risk`；不加 `--remote` 的 `show` 則讀取上次同步的留言。
+
 ### `ttt handoff`
 
 把一張票經過驗證的狀態留在票上，交給下一個工作階段；那個階段可能在另一台機器上，沒有這台的 `.ttt`。內容是一則留言：一段簡短摘要（下一步、阻礙），加上一個 `toon ttt-handoff` 區塊。
@@ -495,7 +514,7 @@ ttt handoff SKALD-42 ... --digest 4f1c2a9b0e7d3c58 --at 2026-11-30T10:00:00+08:0
 
 預覽前每個值都會檢查，沒通過的值直接拒絕，絕不當成「回報」貼出：`--head` 必須是 `git fetch origin <branch>` 之後的 `origin/<branch>`（在該分支的 checkout 裡執行）；`--reviewed-head`（搭配 `--review`）與每個 `--tests` 的 commit 必須是這個 head 或它的祖先，測試結果須為 `pass` 或 `fail`；`--pr` 必須是這個 repo（不是 fork）裡開著、head 分支為 `--branch` 的 pull request（GitLab 為 merge request）；`--order` 必須是這台機器上持有這張票的工單。
 貼出時須帶預覽給的 `--digest` 與 `--at`；由參數組出的留言和預覽不同時拒絕。`--dry-run --toon` 印出 `digest`、`at`，以及放在 `comment[1]{body}` 裡的完整留言。
-票號、head 與下一步標記一次交接：三者相同的重跑不會再貼。
+票號、head、下一步與風險申報都相同時，重跑不會再貼。
 `--blocker <文字>` 與 `--tests` 可重複；`--next` 與每個阻礙都只能一行。TOON 解碼器讀回會變樣的值（像 `[2]:` 這類文字）會被拒絕：請改寫。
 
 `--release` 在貼出前交回你的認領：拿掉你的指派，重讀票，只有在沒有其他人被指派時才拿掉進行中標籤，然後再讀一次。交回被拒時不貼出任何東西；交回成功但隨後貼出失敗時，指令以 3 結束：請不帶 `--release` 重新預覽。
@@ -657,7 +676,7 @@ ttt capabilities --toon   # 同樣內容，輸出為一份 TOON 文件
 ```
 
 它只讀已安裝的版本與工作區設定，不連到任務來源，也不寫入檔案。
-`--toon` 印出 `ttt`（版本）、`features`（`capabilities`、`show-toon`、`comment-file`、`handoff`、`json`）、`sources`，以及 `workspace`：來源、forge 上的專案、代碼與 `auth`，還有來源的能力（`claims`、`reviews`、`cancels` 等）。不在工作區內時，`workspace` 為 `null`。
+`--toon` 印出 `ttt`（版本）、`features`（`capabilities`、`show-toon`、`comment-file`、`handoff`、`json`、`risk-declaration`）、`sources`，以及 `workspace`：來源、forge 上的專案、代碼與 `auth`，還有來源的能力（`claims`、`reviews`、`cancels` 等）。不在工作區內時，`workspace` 為 `null`。
 
 ## 設定
 

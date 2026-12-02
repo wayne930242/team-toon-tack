@@ -303,6 +303,7 @@ Every command takes `--json` (one JSON document on stdout) and exits with a fixe
 | [`show`](#ttt-show) | Look up or search issues. |
 | [`comment`](#ttt-comment) | Post a comment. |
 | [`handoff`](#ttt-handoff) | Leave verified state for the next session. |
+| [`declare`, `pickup`](#ttt-declare-and-ttt-pickup) | Update a worker’s risk declaration or read the latest one. |
 | [`create`](#ttt-create) | Create an issue. |
 | [`assign`](#ttt-assign) | Change the assignee. |
 | [`edit`](#ttt-edit) | Update issue fields. |
@@ -478,6 +479,24 @@ ttt comment SKALD-42 --file notes.md
 printf '%s\n' "Line one" "Line two" | ttt comment SKALD-42 --file -
 ```
 
+### `ttt declare` and `ttt pickup`
+
+Use `--risk` on `handoff` to report what the work changes and who would be affected by a failure.
+Choose `light` for a change inside one module, `medium` for a shared contract or multiple modules, and `heavy` for a dependency, migration, permission, or other change on which the rest of the project relies.
+The SHA must be the full `--head`; keep `scope` within 160 characters and give 1–6 signals of up to 80 characters each, separated by `; `.
+If the project has a rating command, put `rated <tier> by <command>` first and explain a lower declaration in the next signal.
+
+After another commit, even a review fix, use `declare` at the new head. If review widened the feature, say how in `scope`.
+
+```bash
+ttt declare SKALD-42 --risk "medium @ $HEAD40 | scope: checkout totals | signals: two payment routes" --dry-run --toon
+# After confirmation, repeat with --digest <digest> --at <time> instead of --dry-run --toon.
+ttt pickup SKALD-42 --toon
+```
+
+`pickup` reads at the source without claiming the ticket. Like `show <ticket> --remote`, it reports the latest declaration whose comment author signed it, whether from `handoff` or `declare`.
+The TOON document includes `risk` when present; plain `show` uses the last synced comments.
+
 ### `ttt handoff`
 
 Leave a ticket's verified state on the issue for the next session, which may run on another machine without this one's `.ttt`: one comment with a short summary (the next step, the blockers) and a fenced `toon ttt-handoff` block.
@@ -494,7 +513,7 @@ ttt handoff SKALD-42 ... --digest 4f1c2a9b0e7d3c58 --at 2026-11-30T10:00:00+08:0
 
 Each value is checked before the preview, and one that fails is refused, never posted as reported: `--head` must be `origin/<branch>` after `git fetch origin <branch>` (run it in the branch's checkout); `--reviewed-head` (with `--review`) and each `--tests` commit must be that head or an ancestor of it, and a test's result `pass` or `fail`; `--pr` must be an open pull request (GitLab: merge request) of this repo, not a fork, whose head branch is `--branch`; `--order` must be a work order on this machine that holds the ticket.
 A post needs `--digest` and `--at` from the preview and refuses when the comment built from the arguments differs from the one previewed. `--dry-run --toon` prints `digest`, `at`, and the exact comment in `comment[1]{body}`.
-The ticket, head, and next step mark a handoff: a rerun with the same three posts nothing.
+A rerun with the same ticket, head, next step, and risk declaration posts nothing.
 `--blocker <text>` and `--tests` repeat; `--next` and each blocker are one line. A value the TOON decoder would read back differently (text like `[2]:`) is refused: reword it.
 
 `--release` gives your claim back before the post: it takes off your assignment, reads the issue again, and takes off the in-progress label only when nobody else is assigned, then reads it once more. A refused release posts nothing; if the release worked and the post then fails, the command exits 3: preview again without `--release`.
@@ -656,7 +675,7 @@ ttt capabilities --toon   # The same as one TOON document
 ```
 
 It reads the installed version and workspace settings without contacting the source or writing files.
-`--toon` prints `ttt` (the version), `features` (`capabilities`, `show-toon`, `comment-file`, `handoff`, `json`), `sources`, and `workspace`: the source, its project, key, and `auth` on a forge, and its capabilities (`claims`, `reviews`, `cancels`, and the rest). Outside a workspace, `workspace` is `null`.
+`--toon` prints `ttt` (the version), `features` (`capabilities`, `show-toon`, `comment-file`, `handoff`, `json`, `risk-declaration`), `sources`, and `workspace`: the source, its project, key, and `auth` on a forge, and its capabilities (`claims`, `reviews`, `cancels`, and the rest). Outside a workspace, `workspace` is `null`.
 
 ## Configuration
 

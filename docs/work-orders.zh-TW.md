@@ -31,6 +31,8 @@
 指定了 `--status` 就用指定的狀態，否則依序查 `status_transitions.testing`、`dev_testing_status`。
 只要不違反一票一工單的規則，開放工單就能收下原本不在工單裡的票；Done 和 Canceled 的票維持原狀。
 
+張貼帶有 `--risk` 的交接或 `declare` 補申報後，持有該票的本機可寫工單會記下申報。若工作者在 ttt 以外回報，請用 `ttt order set <order> <ticket> --risk "<line>"` 原文抄入。匯出和匯入時申報隨票轉交；結案會檢查票上是否有更新的申報，並將申報記在合併留言。
+
 `set --review` 把審查結果綁定到該票目前的 head，存在 `review_head`。
 若 `set --head` 改了 head 卻沒附新審查結果，`show` 會顯示 `stale: reviewed <old>, head now <new>`。
 在票還沒有 head 時記下的審查結果，或沒有 `review_head` 的舊紀錄，不綁定任何 head：`show` 會顯示 `stale: review not recorded for a head, head now <head>`；票還沒有 head 時則顯示 `..., no head`。測試紀錄保留當時執行的 SHA。
@@ -75,6 +77,8 @@ ttt order carry MP-2 --to auto --project app --text notice.md
 ## 交接、匯入與取回寫入權
 
 `export` 會印出工單區塊，可貼到 MR 說明或交接單。
+匯出時會先從來源讀取進行中和審查中票券的最新申報，因此也能收到工作者在另一份儲存庫副本貼的補申報。若要離線匯出工單上已記錄的值，加上 `--cached-risk`。已交接或結案的副本保留原來的紀錄。
+
 `export --handoff` 會把本機副本改為唯讀；接收方用 `import` 取得寫入權。
 只有以 `--handoff` 匯出的區塊能匯入：一般匯出後，寄出方仍能寫入。
 可寫入的本機副本一律不會被覆寫；本機已交接的副本只接受接收方之後交接回來的版本，不接受自己交出的那個區塊，也不接受交接前的舊區塊。
@@ -132,7 +136,7 @@ ttt order import --from-pr 900                           # 整合者
 | `open` | `[<project>/<code>] [--project <p>] [--reviewer <name>]` |
 | `list` | `[--project <p>] [--all]` |
 | `show` | `<id> [--toon]` |
-| `set` | `<id> <ticket> [--branch <b>] [--mr <mr>] [--head <sha>] [--review <verdict>] [--tests "<cmd> [@ <sha>] [= <result>]"]...` |
+| `set` | `<id> <ticket> [--branch <b>] [--mr <mr>] [--head <sha>] [--review <verdict>] [--risk <line>] [--tests "<cmd> [@ <sha>] [= <result>]"]...` |
 | `review` | `<id> <ticket>... [--status <name>]` |
 | `train` | `<id> [--branch <b>] [--mr <mr>]` |
 | `seal` | `<id> --gated-head <sha> [--force]` |
@@ -140,7 +144,7 @@ ttt order import --from-pr 900                           # 整合者
 | `rework` | `<id> <ticket> --reason <text>` |
 | `return` | `<id> <ticket>... --reason <text>`（工單已結案時可省略原因） |
 | `carry` | `<ticket>... --to <id\|auto> [--project <p>] [--from <id> \| --text <file\|->]` |
-| `export` | `<id> [--handoff] [--to-pr <n>]` |
+| `export` | `<id> [--handoff] [--to-pr <n>] [--cached-risk]` |
 | `import` | `<file\|-> \| --from-pr <n> [--id <id>] [--force] [--returns \| --order]` |
 | `reclaim` | `<id>` |
 | `close` | `<id> --merged <sha> [--version <v>] [--dry-run]` |

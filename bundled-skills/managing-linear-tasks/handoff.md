@@ -12,7 +12,8 @@ It holds verified evidence, blockers, and the next step only.
 - **Preview, show, confirm, then post.** Run `ttt handoff ... --dry-run`, show the user the comment it prints, and post only after the user confirms. Never post in the background, from a todo replay, or after a compaction.
 - **Only verified values.** ttt checks each value before the preview and refuses one that fails. Do not work around a refusal by leaving the value out of the flags and writing it into `--next` or `--blocker` as "reported": fix the cause (push the branch, rerun the test on the head) or leave the value out.
 - **Post what was previewed.** The post repeats the preview's arguments with its `--digest` and `--at`; a changed argument is refused, so preview again.
-- **Once per head and next step.** A rerun with the same ticket, head, and next step posts nothing; that is not an error.
+- **Worker risk.** On projects that request it, include `--risk '<light|medium|heavy> @ <sha40> | scope: <what changes for whom> | signals: <signal>; <signal>'`. The SHA must equal `--head`. After every new commit (including review fixes), preview and confirm `ttt declare <ticket> --risk '<new line>'`; update the scope when review widened the feature. `ttt pickup <ticket>` reads the latest signed declaration.
+- **Retries.** A rerun with the same ticket, head, next step, and declaration posts nothing; that is not an error.
 
 ## Commands
 
