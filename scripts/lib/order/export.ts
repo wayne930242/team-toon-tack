@@ -3,6 +3,7 @@ import { createAdapter } from "../adapters/index.js";
 import { commentAuthor } from "../handoff/author.js";
 import { latestRisk } from "../handoff/declaration.js";
 import { handOff } from "./model.js";
+import { riskForOrder } from "./risk.js";
 import { loadOrder, stampFor, updateOrder } from "./store.js";
 import { OrderError, type WorkOrder } from "./types.js";
 
@@ -30,8 +31,12 @@ export async function orderForExport(
 		const author = commentAuthor(config);
 		for (const ticket of active) {
 			const issue = await adapter.searchIssue(ticket.id);
-			const risk =
-				issue && latestRisk(issue.id, issue.comments, author, issue.sourceId);
+			const risk = riskForOrder(
+				ticket,
+				issue
+					? latestRisk(issue.id, issue.comments, author, issue.sourceId)
+					: undefined,
+			);
 			if (risk && risk !== ticket.risk) risks.set(ticket.id, risk);
 		}
 	}

@@ -18,6 +18,7 @@ import { classify, type ErrorCode, writeErrorCode } from "../machine/index.js";
 import { sourceIssueToTask } from "../remote-task.js";
 import { getStatusTransitions } from "../status-helpers.js";
 import type { OrderRemote, TicketResult } from "./remote.js";
+import { riskForOrder } from "./risk.js";
 import type { OrderTicket, WorkOrder } from "./types.js";
 
 /** The line that identifies this order's comment on a ticket. */
@@ -86,13 +87,15 @@ export async function closeTicket(
 		const issue = await remote.adapter.searchIssue(id);
 		if (!issue) return fail("not found at the source", "not_found");
 
-		const risk =
+		const risk = riskForOrder(
+			ticket,
 			latestRisk(
 				issue.id,
 				issue.comments,
 				commentAuthor(config),
 				issue.sourceId,
-			) ?? ticket.risk;
+			),
+		);
 		const doneStatus = getStatusTransitions(config).done;
 		const type = remote.statuses.find((s) => s.name === issue.status)?.type;
 		if (type === "canceled") {

@@ -120,6 +120,62 @@ test("a writer exports declarations posted from a different checkout, to file or
 	expect(pullBody(writer)).toContain(risk);
 });
 
+test("export, close and post retries preserve the writer's declaration for the current head", async () => {
+	const ws = makeGitHubWorkspace(seeds(), { labels: LABELS });
+	const id = "SKALD-3";
+	const head = "b".repeat(40);
+	const old = `light @ ${"a".repeat(40)} | scope: one view | signals: one route`;
+	const current = `heavy @ ${head} | scope: review widened to all writers | signals: migration`;
+	const claim = await runCli(
+		ws,
+		"claim.ts",
+		[id, "--order", "auto", "--project", "app"],
+		COORD,
+	);
+	expect(claim.exitCode, claim.stderr).toBe(0);
+	const args = [id, "--risk", old];
+	const shown = await runCli(ws, "declare.ts", [
+		...args,
+		"--dry-run",
+		"--toon",
+	]);
+	const { at, digest } = decode(shown.stdout) as { at: string; digest: string };
+	const post = () =>
+		runCli(ws, "declare.ts", [...args, "--at", at, "--digest", digest]);
+	expect((await post()).exitCode).toBe(0);
+	const set = await order(ws, [
+		"set",
+		ORDER,
+		id,
+		"--head",
+		head,
+		"--risk",
+		current,
+		"--review",
+		"P0/P1=0",
+	]);
+	expect(set.exitCode, set.stderr).toBe(0);
+	const exported = await order(ws, ["export", ORDER]);
+	expect(exported.exitCode, exported.stderr).toBe(0);
+	expect(exported.stdout).toContain(current);
+	expect(readOrder(ws).tickets[0].risk).toBe(current);
+	expect((await post()).exitCode).toBe(0);
+	expect(readOrder(ws).tickets[0].risk).toBe(current);
+	for (const argv of [
+		["review", ORDER, id],
+		["seal", ORDER, "--gated-head", head],
+		["close", ORDER, "--merged", head],
+	]) {
+		const result = await order(ws, argv);
+		expect(result.exitCode, result.stderr).toBe(0);
+	}
+	expect(readOrder(ws).tickets[0].risk).toBe(current);
+	const comments = readForge(ws).issues["3"].comments;
+	expect(Array.isArray(comments) && comments.at(-1)).toContain(
+		`risk: ${current}`,
+	);
+});
+
 test("a train rides a PR description from claim on one machine to close on another", async () => {
 	const make = () => makeGitHubWorkspace(seeds(), { labels: LABELS });
 	const a = make();

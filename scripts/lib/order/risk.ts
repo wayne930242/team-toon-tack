@@ -2,8 +2,24 @@ import type { Config } from "../../utils.js";
 import type { TaskSourceAdapter } from "../adapters/types.js";
 import { commentAuthor } from "../handoff/author.js";
 import { latestRisk } from "../handoff/declaration.js";
+import { riskHead } from "../handoff/risk.js";
 import { listOrders, loadOrder, updateOrder } from "./store.js";
-import { OrderError, type WorkOrder } from "./types.js";
+import { OrderError, type OrderTicket, type WorkOrder } from "./types.js";
+
+/** A report made outside the tracker can already cover the head reached after review. */
+export function riskForOrder(
+	ticket: Pick<OrderTicket, "head" | "risk">,
+	tracker?: string,
+): string | undefined {
+	if (
+		!tracker ||
+		(ticket.head &&
+			riskHead(ticket.risk) === ticket.head &&
+			riskHead(tracker) !== ticket.head)
+	)
+		return ticket.risk;
+	return tracker;
+}
 
 function held(order: WorkOrder, ticket: string) {
 	return !order.handed_off && order.stage !== "closed"
@@ -46,8 +62,9 @@ export async function recordPostedRisk(
 					retry = true;
 					return false;
 				}
-				if (row.risk === risk) return false;
-				row.risk = risk;
+				const next = riskForOrder(row, risk);
+				if (row.risk === next) return false;
+				row.risk = next;
 				return true;
 			});
 			if (!retry) break;
