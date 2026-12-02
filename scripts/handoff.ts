@@ -22,6 +22,7 @@ import {
 	trustedHandoffs,
 } from "./lib/handoff/block.js";
 import { releaseOnForge } from "./lib/handoff/release.js";
+import { checkRisk } from "./lib/handoff/risk.js";
 import {
 	HandoffRefusal,
 	verifyAncestor,
@@ -55,6 +56,7 @@ Options:
   --review <verdict>      or its ancestor), e.g. "P0/P1=0"
   --tests "<cmd> @ <sha> = <pass|fail>"   A run on the head or an ancestor; repeatable
   --blocker <text>        Repeatable
+  --risk <line>           Worker declaration: <tier> @ <sha40> | scope: … | signals: …
   --pr <n>                An open pull request of <branch>
   --order <id>            A local work order holding the ticket
   --release               Before the post, take back your label and assignment
@@ -72,6 +74,7 @@ export interface HandoffArgs {
 	next?: string;
 	reviewedHead?: string;
 	review?: string;
+	risk?: string;
 	tests: string[];
 	blockers: string[];
 	pr?: string;
@@ -89,6 +92,7 @@ const VALUE_FLAGS: Record<string, keyof HandoffArgs> = {
 	"--next": "next",
 	"--reviewed-head": "reviewedHead",
 	"--review": "review",
+	"--risk": "risk",
 	"--pr": "pr",
 	"--order": "order",
 	"--digest": "digest",
@@ -150,6 +154,7 @@ export function parseHandoffArgs(args: string[]): HandoffArgs {
 			);
 		}
 	}
+	if (out.risk !== undefined) checkRisk(out.risk, out.head);
 	if (!!out.reviewedHead !== !!out.review) {
 		throw new HandoffRefusal(
 			"--reviewed-head and --review go together.",
@@ -225,6 +230,7 @@ async function buildHandoff(
 		...(reviewedHead
 			? { reviewed_head: reviewedHead, review: args.review }
 			: {}),
+		...(args.risk !== undefined ? { risk: args.risk } : {}),
 		tests,
 		blockers: args.blockers.map((b) => b.trim()).filter(Boolean),
 		next: (args.next as string).trim(),

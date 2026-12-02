@@ -30,6 +30,7 @@ export interface Handoff {
 	head: string;
 	reviewed_head?: string;
 	review?: string;
+	risk?: string;
 	tests: HandoffTest[];
 	blockers: string[];
 	next: string;
@@ -51,6 +52,7 @@ function fields(h: Handoff): Record<string, unknown> {
 		head: h.head,
 		...(h.reviewed_head ? { reviewed_head: h.reviewed_head } : {}),
 		...(h.review ? { review: h.review } : {}),
+		...(h.risk ? { risk: h.risk } : {}),
 		tests: h.tests.map((t) => ({ ...t })),
 		blockers: [...h.blockers],
 		next: h.next,
@@ -154,7 +156,12 @@ export function readsBack(h: Handoff): boolean {
 
 /** The same handoff: ticket, head, and next step are equal. */
 export function sameMarker(a: Handoff, b: Handoff): boolean {
-	return a.ticket === b.ticket && a.head === b.head && a.next === b.next;
+	return (
+		a.ticket === b.ticket &&
+		a.head === b.head &&
+		a.next === b.next &&
+		a.risk === b.risk
+	);
 }
 
 /** `<cmd> @ <sha> = <result>`, split at the last ` @ ` and the last ` = `. */

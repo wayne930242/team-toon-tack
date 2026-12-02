@@ -101,6 +101,38 @@ test("a preview posts nothing; the post with its digest posts that body once", a
 	expect(comments(ws)).toEqual([shown.body]);
 });
 
+test("handoff signs the bounded risk at exactly the posted head", async () => {
+	const ws = workspace();
+	const risk = `medium @ ${repo.pushed} | scope: 調整共用表單 | signals: rated medium by check; two callers`;
+	const shown = await preview(ws, ["--risk", risk]);
+	expect(shown.body).toContain(risk);
+	const post = await run(ws, [
+		...base(["--risk", risk]),
+		"--digest",
+		shown.digest,
+		"--at",
+		shown.at,
+	]);
+	expect(post.exitCode, post.stderr).toBe(0);
+	expect(comments(ws)).toEqual([shown.body]);
+	for (const bad of [
+		risk.replace(repo.pushed, repo.first),
+		risk.replace(repo.pushed, "abc"),
+		risk.replace("medium @", "low @"),
+		risk.replace("調整共用表單", ""),
+		risk.replace("調整共用表單", "字".repeat(161)),
+		risk.replace("two callers", "x".repeat(81)),
+		risk.replace("two callers", " "),
+		risk.replace("two callers", "a; b; c; d; e; f"),
+		`${risk}\nnext`,
+		risk.replace("; ", ";"),
+	]) {
+		const invalid = await run(ws, [...base(["--risk", bad]), "--dry-run"]);
+		expect(invalid.exitCode, bad).not.toBe(0);
+		expect(invalid.stderr).toContain("--risk");
+	}
+});
+
 test("a post without the preview's digest, or with a changed value, is refused", async () => {
 	const ws = workspace();
 	const none = await run(ws, base());
