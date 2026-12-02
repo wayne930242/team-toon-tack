@@ -3,6 +3,7 @@
 繁體中文 | [English](./machine-interface.md) · [回到 README](../README.zh-TW.md)
 
 適用 `ttt` 3.22.0 以後的版本。`ttt capabilities` 的 features 會列出 `json`。
+使用 `declare`、`pickup` 或 `handoff --risk` 前，先確認 features 也列有 `risk-declaration`。
 
 ## 全域 `--json`
 
@@ -242,8 +243,14 @@ GitHub、GitLab 與 Trello `--resolve` 印的是 [3.22 以前的文件](#322-以
 | 模式 | `data` |
 |------|--------|
 | 搜尋，本機或 `--remote` | `{ "remote", "tickets": Ticket[], "count", "scopeLimitedTo"? }` |
-| 單張票 | `{ "remote", "local", "ticket": FullTicket }` |
-| `<id> --remote --toon` | `{ "ticket", "comments", "handoffs" }`：TOON 文件的欄位 |
+| 單張票 | `{ "remote", "local", "ticket": FullTicket, "risk"? }` |
+| `<id> --remote --toon` | `{ "ticket", "comments", "handoffs", "risk"? }`：TOON 文件的欄位 |
+
+`risk` 是交接或補申報留言中最新的可信申報。找不到時，不回傳這個欄位。
+
+### `pickup`
+
+`ttt pickup <id> [--toon]` 從來源讀取單張票，不認領。`data` 與使用相同輸出選項的 `show <id> --remote` 一致。
 
 ### `capabilities`
 
@@ -262,6 +269,15 @@ GitHub、GitLab 與 Trello `--resolve` 印的是 [3.22 以前的文件](#322-以
 
 `handoff` 是簽署的區塊：`ticket`、`by`、`at`、`branch`、`head`、`tests`、`blockers`、`next` 與選填欄位。
 digest 與預覽不符時，結束碼為 8。
+
+### `declare`
+
+先用 `ttt declare <id> --risk "<line>" --dry-run` 預覽。確認後，用相同申報搭配 `--digest <digest> --at <at>` 張貼。
+
+| 模式 | `data` |
+|------|--------|
+| `--dry-run` | `{ "ticket", "at", "digest", "risk", "body", "posted": false, "dryRun": true }` |
+| 張貼 | `{ "ticket", "at", "digest", "risk", "posted", "alreadyPosted" }` |
 
 ### `create`
 
@@ -296,6 +312,9 @@ digest 與預覽不符時，結束碼為 8。
 | `order import` | `{ "kind": "order", "order" }` 或 `{ "kind": "returns", "recorded": [{ "order", "returned" }], "missing": [{ "order", "tickets" }] }` |
 | `order close` | `{ "order", "alreadyClosed", "dryRun", "results": TicketResult[] }` |
 | `order`、`order help` | `{ "help" }` |
+
+`order export` 會從來源更新可寫工單上進行中或審查中票券的申報；若要直接匯出已記錄的值而不查詢來源，加上 `--cached-risk`。
+`order close` 完成一張有申報的票後，該票結案採用的申報記在 `results[].risk`，不是最外層欄位。
 
 `block` 是要交給另一方的圍欄文字，`notice` 是其中的退回通知。
 `close` 之後工單仍未結案，或 `review`、`rework`、`return` 有票移動失敗時，每張票的代碼列在 `details.items`，結束碼依批次優先順序決定。每張票的代碼依它自己的失敗：來源找不到為 7，規則拒絕為 3，狀態寫入失敗或 `close` 在狀態已移動後留言失敗則依 HTTP 狀態（401 為 5，502 為 6）。

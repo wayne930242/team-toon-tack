@@ -3,6 +3,7 @@
 [繁體中文](./machine-interface.zh-TW.md) | English · [Back to the README](../README.md)
 
 `ttt` 3.22.0 and later. `ttt capabilities` lists the feature `json`.
+Check for `risk-declaration` before using `declare`, `pickup`, or `handoff --risk`.
 
 ## Global `--json`
 
@@ -242,8 +243,14 @@ A failed ticket sets the exit code from its own `code`.
 | Mode | `data` |
 |------|--------|
 | Search, local or `--remote` | `{ "remote", "tickets": Ticket[], "count", "scopeLimitedTo"? }` |
-| One ticket | `{ "remote", "local", "ticket": FullTicket }` |
-| `<id> --remote --toon` | `{ "ticket", "comments", "handoffs" }`: the fields of the TOON document |
+| One ticket | `{ "remote", "local", "ticket": FullTicket, "risk"? }` |
+| `<id> --remote --toon` | `{ "ticket", "comments", "handoffs", "risk"? }`: the fields of the TOON document |
+
+`risk` is the latest trusted declaration from a handoff or a declaration comment. It is absent if none was found.
+
+### `pickup`
+
+`ttt pickup <id> [--toon]` reads one ticket at the source without claiming it. Its `data` matches `show <id> --remote` with the same output flag.
 
 ### `capabilities`
 
@@ -262,6 +269,15 @@ A failed ticket sets the exit code from its own `code`.
 
 `handoff` is the signed block: `ticket`, `by`, `at`, `branch`, `head`, `tests`, `blockers`, `next`, and the optional fields.
 A digest that does not match the preview exits 8.
+
+### `declare`
+
+Preview `ttt declare <id> --risk "<line>" --dry-run`, then repeat the same declaration with `--digest <digest> --at <at>` after confirmation.
+
+| Mode | `data` |
+|------|--------|
+| `--dry-run` | `{ "ticket", "at", "digest", "risk", "body", "posted": false, "dryRun": true }` |
+| Post | `{ "ticket", "at", "digest", "risk", "posted", "alreadyPosted" }` |
 
 ### `create`
 
@@ -296,6 +312,9 @@ A digest that does not match the preview exits 8.
 | `order import` | `{ "kind": "order", "order" }` or `{ "kind": "returns", "recorded": [{ "order", "returned" }], "missing": [{ "order", "tickets" }] }` |
 | `order close` | `{ "order", "alreadyClosed", "dryRun", "results": TicketResult[] }` |
 | `order`, `order help` | `{ "help" }` |
+
+`order export` refreshes declarations for active tickets on a writable copy; pass `--cached-risk` to export the stored declarations without looking them up.
+After `order close` completes a ticket, `results[].risk` contains the declaration used for that ticket, if it has one. It is not a top-level field.
 
 `block` is the fenced text to send to the other side. `notice` is the return notice it holds.
 An order that stays open after `close`, or a ticket `review`, `rework`, or `return` could not move, fails with each ticket's code in `details.items`; the exit follows the batch precedence. Each ticket's code is its own failure's: not found at the source 7, a rule 3, a failed status write or a failed `close` comment after the status moved by its HTTP status (401 gives 5, 502 gives 6).
