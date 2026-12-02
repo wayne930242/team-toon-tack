@@ -5,7 +5,7 @@ export function riskHead(line: unknown): string | undefined {
 	if (typeof line !== "string" || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(line))
 		return undefined;
 	const m =
-		/^(?:light|medium|heavy) @ ([0-9a-fA-F]{40}) \| scope: (.+?) \| signals: (.+)$/u.exec(
+		/^(?:light|medium|heavy) @ ([0-9a-f]{40}) \| scope: ([^|]+) \| signals: (.+)$/u.exec(
 			line,
 		);
 	if (!m || !m[2].trim() || [...m[2]].length > 160) return undefined;
