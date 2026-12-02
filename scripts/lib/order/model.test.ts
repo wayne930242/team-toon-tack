@@ -116,6 +116,26 @@ test("parseTestRun reads command, sha and result, with defaults from the ticket"
 	);
 });
 
+test("setTicket checks a standalone risk against the already recorded head", () => {
+	const order = newOrder("app/2026-11-11-a", box);
+	addTickets(order, ["MP-1"], box);
+	const head = "b".repeat(40);
+	const risk = `heavy @ ${head} | scope: writers | signals: migration`;
+	setTicket(order, "MP-1", { head }, box);
+	assert.throws(
+		() =>
+			setTicket(
+				order,
+				"MP-1",
+				{ risk: risk.replace(head, "a".repeat(40)) },
+				box,
+			),
+		/same full SHA/,
+	);
+	assert.equal(order.tickets[0].risk, undefined);
+	assert.equal(setTicket(order, "MP-1", { risk }, box).risk, risk);
+});
+
 test("setTicket records fields and appends test runs; a bad run changes nothing", () => {
 	const order = newOrder("app/2026-11-11-a", box);
 	addTickets(order, ["MP-1"], box);

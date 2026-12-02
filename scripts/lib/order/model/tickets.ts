@@ -168,7 +168,7 @@ export function setTicket(
 	if (fields.head !== undefined) assertSha(fields.head, "--head");
 	// Parse every run before changing anything, so a bad value changes nothing
 	const head = fields.head ?? ticket.head;
-	if (fields.risk !== undefined) checkRisk(fields.risk, fields.head);
+	if (fields.risk !== undefined) checkRisk(fields.risk, head);
 	const runs = (fields.tests ?? []).map((text) =>
 		parseTestRun(text, head, stamp.at),
 	);
