@@ -1,5 +1,4 @@
 #!/usr/bin/env bun
-import { encode } from "@toon-format/toon";
 import { createAdapter } from "./lib/adapters/index.js";
 import { sourceCapabilities } from "./lib/adapters/registry.js";
 import type { SourceIssue } from "./lib/adapters/types.js";
@@ -21,6 +20,11 @@ import {
 	sameMarker,
 	trustedHandoffs,
 } from "./lib/handoff/block.js";
+import {
+	checkDigest,
+	checkPreviewArgs,
+	printPreview,
+} from "./lib/handoff/preview.js";
 import { releaseOnForge } from "./lib/handoff/release.js";
 import { checkRisk } from "./lib/handoff/risk.js";
 import {
@@ -161,21 +165,7 @@ export function parseHandoffArgs(args: string[]): HandoffArgs {
 			"usage",
 		);
 	}
-	if (out.toon && !out.dryRun) {
-		throw new HandoffRefusal("--toon is for the --dry-run preview.", "usage");
-	}
-	if (out.dryRun && (out.digest || out.at)) {
-		throw new HandoffRefusal(
-			"--digest and --at are for the post, not the preview.",
-			"usage",
-		);
-	}
-	if (!out.dryRun && (!out.digest || !out.at)) {
-		throw new HandoffRefusal(
-			"A handoff posts only what was previewed: run it with --dry-run first, then again with its --digest and --at.",
-			"usage",
-		);
-	}
+	checkPreviewArgs(out, "handoff");
 	if (out.pr !== undefined && !/^\d+$/.test(out.pr.replace(/^[#!]/, ""))) {
 		throw new HandoffRefusal(`--pr ${out.pr} is not a number.`, "usage");
 	}
@@ -314,18 +304,7 @@ async function handoff(): Promise<void> {
 	const digest = digestOf(body);
 
 	if (args.dryRun) {
-		if (args.toon) {
-			// The body sits in a one-row table: @toon-format/toon 2.1 misreads
-			// "[0]:" inside a quoted value of a plain key, but not in a row
-			console.log(encode({ digest, at: block.at, comment: [{ body }] }));
-		} else {
-			console.log(body);
-			console.log(`digest: ${digest}`);
-			console.log(`at: ${block.at}`);
-			console.log(
-				`\nNothing posted. To post this: ttt handoff ... --digest ${digest} --at ${block.at}`,
-			);
-		}
+		printPreview(args, "handoff", body, digest, block.at);
 		result({
 			ticket,
 			dryRun: true,
@@ -337,12 +316,7 @@ async function handoff(): Promise<void> {
 		});
 		return;
 	}
-	if (args.digest !== digest) {
-		throw new HandoffRefusal(
-			`the comment is not the one previewed (digest ${digest}, preview ${args.digest}): preview again with --dry-run.`,
-			"conflict",
-		);
-	}
+	checkDigest(args.digest, digest);
 
 	const adapter = createAdapter(config);
 	const issue = await adapter.searchIssue(ticket);

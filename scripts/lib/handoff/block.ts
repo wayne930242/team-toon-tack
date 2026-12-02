@@ -118,6 +118,18 @@ export function parseHandoffs(body: string): Handoff[] {
 	return found;
 }
 
+export function signedBy(
+	c: SourceComment,
+	by: unknown,
+	author: string | undefined,
+): boolean {
+	return (
+		typeof by === "string" &&
+		by.length > 0 &&
+		(c.viaApp === true || author?.toLowerCase() === by.toLowerCase())
+	);
+}
+
 /**
  * The handoffs a ticket's comments carry, newest first, trusting only
  * blocks their comment's author signed: the author (`authorOf`, by default
@@ -133,13 +145,7 @@ export function trustedHandoffs(
 	return comments
 		.flatMap((c) => {
 			const author = authorOf(c);
-			return parseHandoffs(c.body).filter(
-				(h) =>
-					c.viaApp === true ||
-					(typeof author === "string" &&
-						typeof h.by === "string" &&
-						author.toLowerCase() === h.by.toLowerCase()),
-			);
+			return parseHandoffs(c.body).filter((h) => signedBy(c, h.by, author));
 		})
 		.reverse();
 }
