@@ -87,6 +87,39 @@ async function claimed(ws: LinearWorkspace): Promise<void> {
 	expect(run.exitCode, run.stderr).toBe(0);
 }
 
+test("a writer exports declarations posted from a different checkout, to file or PR", async () => {
+	const make = () => makeGitHubWorkspace(seeds(), { labels: LABELS });
+	const writer = make();
+	await claimed(writer);
+	const worker = secondMachine(writer, make);
+	const risk = `medium @ ${"a".repeat(40)} | scope: both callers | signals: shared interface`;
+	const args = ["SKALD-3", "--risk", risk];
+	const preview = await runCli(worker, "declare.ts", [
+		...args,
+		"--dry-run",
+		"--toon",
+	]);
+	const { at, digest } = decode(preview.stdout) as {
+		at: string;
+		digest: string;
+	};
+	const post = await runCli(worker, "declare.ts", [
+		...args,
+		"--digest",
+		digest,
+		"--at",
+		at,
+	]);
+	expect(post.exitCode, post.stderr).toBe(0);
+	const exported = await order(writer, ["export", ORDER]);
+	expect(exported.stdout).toContain(risk);
+	expect(
+		(await order(writer, ["export", ORDER, "--handoff", "--to-pr", "7"]))
+			.exitCode,
+	).toBe(0);
+	expect(pullBody(writer)).toContain(risk);
+});
+
 test("a train rides a PR description from claim on one machine to close on another", async () => {
 	const make = () => makeGitHubWorkspace(seeds(), { labels: LABELS });
 	const a = make();

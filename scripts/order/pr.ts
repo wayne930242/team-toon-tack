@@ -10,17 +10,16 @@ import { createAdapter, sourceCapabilities } from "../lib/adapters/index.js";
 import { forgeRepoOf } from "../lib/adapters/registry.js";
 import type { TaskSourceAdapter } from "../lib/adapters/types.js";
 import { classify, result } from "../lib/machine/index.js";
-import { handOff } from "../lib/order/model.js";
+import { orderForExport } from "../lib/order/export.js";
 import {
 	assertPrExport,
 	prOrderText,
 	readPrOrder,
 	replacePrOrder,
 } from "../lib/order/pr-store.js";
-import { loadOrder, stampFor, updateOrder } from "../lib/order/store.js";
 import { renderOrderBlock } from "../lib/order/transfer.js";
 import { OrderError, type WorkOrder } from "../lib/order/types.js";
-import { getSourceName, loadConfig, loadLocalConfig } from "../utils.js";
+import { getSourceName, loadConfig } from "../utils.js";
 
 interface PullTarget {
 	number: number;
@@ -89,22 +88,15 @@ export async function exportToPr(
 	id: string,
 	input: string,
 	handoff: boolean,
+	cachedRisk: boolean,
 ): Promise<void> {
 	const target = await pullTarget(input, "--to-pr");
 	const body = await target.read();
 	const existing = readPrOrder(body);
 	// Refuse before anything changes; the handoff checks again under the lock
-	assertPrExport(await loadOrder(id), existing, target.name);
-	let order: WorkOrder;
-	if (handoff) {
-		const stamp = stampFor(await loadLocalConfig());
-		order = await updateOrder(id, (o) => {
-			assertPrExport(o, existing, target.name);
-			handOff(o, stamp);
-		});
-	} else {
-		order = await loadOrder(id);
-	}
+	const order = await orderForExport(id, handoff, cachedRisk, (o) =>
+		assertPrExport(o, existing, target.name),
+	);
 	try {
 		await target.write(replacePrOrder(body, renderOrderBlock(order)));
 		await confirmWritten(target, order);

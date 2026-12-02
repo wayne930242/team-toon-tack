@@ -4,17 +4,16 @@
  */
 
 import { markFailed, result } from "../lib/machine/index.js";
+import { orderForExport } from "../lib/order/export.js";
 import {
 	adoptImported,
 	applyReturnNotice,
-	handOff,
 	parseOrderId,
 	reclaim,
 } from "../lib/order/model.js";
 import {
 	annotateOrder,
 	findOrder,
-	loadOrder,
 	saveImported,
 	stampFor,
 	updateOrder,
@@ -25,11 +24,7 @@ import {
 	readBlocks,
 	renderOrderBlock,
 } from "../lib/order/transfer.js";
-import {
-	OrderError,
-	type ReturnNotice,
-	type WorkOrder,
-} from "../lib/order/types.js";
+import { OrderError, type ReturnNotice } from "../lib/order/types.js";
 import { loadLocalConfig } from "../utils.js";
 import { parseFlags, readText, requireId } from "./args.js";
 import { exportToPr, readFromPr } from "./pr.js";
@@ -76,23 +71,22 @@ export async function cmdExport(args: string[]): Promise<void> {
 	const parsed = parseFlags(args, {
 		"--handoff": "switch",
 		"--to-pr": "value",
+		"--cached-risk": "switch",
 	});
 	const id = requireId(parsed, "export <id> [--handoff] [--to-pr <n>]");
 	const pr = parsed.values["--to-pr"];
+	const handoff = parsed.switches.has("--handoff");
+	const cached = parsed.switches.has("--cached-risk");
 	if (pr !== undefined) {
-		await exportToPr(id, pr, parsed.switches.has("--handoff"));
+		await exportToPr(id, pr, handoff, cached);
 		return;
 	}
-	let order: WorkOrder;
-	if (parsed.switches.has("--handoff")) {
-		const stamp = stampFor(await loadLocalConfig());
-		order = await updateOrder(id, (o) => handOff(o, stamp));
+	const order = await orderForExport(id, handoff, cached);
+	if (handoff) {
 		// The block is the only thing on stdout, so it can be piped or pasted
 		console.error(
 			`Order ${id} handed off: this copy is now read-only. The receiver runs 'ttt order import <file|->'.`,
 		);
-	} else {
-		order = await loadOrder(id);
 	}
 	console.log(renderOrderBlock(order));
 	result({

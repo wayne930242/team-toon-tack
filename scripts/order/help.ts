@@ -72,7 +72,9 @@ Commands:
         ("carried to <order>"). A ticket must have left its source (returned
         or dropped) unless this machine writes the source. Remote statuses
         are not touched.
-  export <id> [--handoff] [--to-pr <n>]
+  export <id> [--handoff] [--to-pr <n>] [--cached-risk]
+        Refresh active tickets' declarations before exporting the writer's
+        copy. --cached-risk uses the recorded declarations without a lookup.
         Print the order as a fenced block for an MR description or a slip.
         --handoff makes this copy read-only: the receiver writes from now on.
         --to-pr (GitHub, GitLab) also writes the block into that pull or
