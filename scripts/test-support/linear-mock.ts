@@ -224,6 +224,7 @@ const page = (name: string, nodes: unknown[]) => ({
 interface Variables {
 	id?: string;
 	term?: string;
+	ids?: string[];
 	first?: number;
 	after?: string;
 	filter?: {
@@ -501,6 +502,41 @@ function respond(
 				issueRelation: { __typename: "IssueRelation", ...relation },
 			},
 		};
+	}
+	if (query.includes("query syncDetails(")) {
+		const nodes = (variables.ids ?? []).flatMap((id) => {
+			const found = findByUuid(state, id);
+			if (!found) return [];
+			const [key, issue] = found;
+			return [
+				{
+					...issueNode(key, issue),
+					state: STATES.find((s) => s.id === issue.state),
+					parent: issue.parent ? { identifier: issue.parent } : null,
+					assignee:
+						issue.assigneeId === "u1"
+							? { email: "me@example.com" }
+							: USERS.find((u) => u.id === issue.assigneeId),
+					labels: {
+						nodes: (state.labels ?? [])
+							.filter((l) => issue.labelIds?.includes(l.id))
+							.slice(0, 50),
+					},
+					attachments: { nodes: [] },
+					comments: {
+						nodes: (issue.comments ?? [])
+							.slice(0, 50)
+							.map((body, i) => ({
+								id: `comment-${i}`,
+								body,
+								createdAt: "2026-11-01T00:00:00.000Z",
+								user: null,
+							})),
+					},
+				},
+			];
+		});
+		return page("issues", nodes.reverse());
 	}
 	if (query.includes("query issues(")) {
 		const parentId = variables.filter?.parent?.id?.eq;

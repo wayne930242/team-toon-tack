@@ -83,6 +83,35 @@ test("sync (Linear): a full sync keeps Todo and In Progress tickets with their l
 	assert.equal(run.requests.filter((r) => r.name === "updateIssue").length, 0);
 });
 
+test("sync (Linear): batches detail reads, keeps content and reports progress on stderr", async () => {
+	const issues = Object.fromEntries(
+		Array.from({ length: 23 }, (_, i) => [
+			`MP-${i + 1}`,
+			{
+				state: "s-todo",
+				assigneeId: "u1",
+				comments: ["A note"],
+				...(i ? { parent: "MP-1" } : {}),
+			},
+		]),
+	);
+	const ws = makeLinearWorkspace(issues, { localIds: [] });
+	const run = await runCli(ws, "sync.ts", []);
+	assert.equal(run.exitCode, 0, run.stderr);
+	const tasks = readCycle(ws).tasks;
+	assert.equal(tasks.length, 23);
+	const child = tasks.find((t) => t.id === "MP-23");
+	assert.equal(child?.comments?.[0]?.body, "A note");
+	assert.equal(child?.assignee, "me@example.com");
+	assert.equal(child?.parentIssueId, "MP-1");
+	assert.ok(
+		run.requests.length < 12,
+		`23 tickets took ${run.requests.length} requests`,
+	);
+	assert.match(run.stderr, /Fetching latest cycle/);
+	assert.match(run.stderr, /23\/23/);
+});
+
 test("sync (Linear): --all drops the state filter and maps every status", async () => {
 	const ws = makeLinearWorkspace(FOUR, { localIds: [] });
 	const run = await runCli(ws, "sync.ts", ["--all"]);

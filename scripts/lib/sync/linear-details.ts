@@ -1,0 +1,126 @@
+import type { LinearClient } from "@linear/sdk";
+import type { Attachment, Comment } from "../../utils.js";
+import {
+	clearIssueImages,
+	downloadLinearImage,
+	isLinearImageUrl,
+} from "../files.js";
+import { withRetry } from "../retry.js";
+import { downloadEmbeddedImages } from "./images.js";
+
+interface IssueDetails {
+	id: string;
+	identifier: string;
+	title: string;
+	description?: string | null;
+	priority: number;
+	url: string;
+	state: { name: string; type: string } | null;
+	parent: { identifier: string } | null;
+	assignee: { email: string } | null;
+	labels: { nodes: { name: string }[] };
+	attachments: {
+		nodes: {
+			id: string;
+			title: string;
+			url: string;
+			sourceType?: string | null;
+		}[];
+	};
+	comments: {
+		nodes: {
+			id: string;
+			body: string;
+			createdAt: string;
+			user: { id: string; displayName: string; email: string } | null;
+		}[];
+	};
+}
+
+// Keep Linear's default first page (50) for each relation, just as the SDK
+// reads did. A small outer batch bounds the nested query's complexity.
+const BATCH_SIZE = 10;
+const DETAILS = `query syncDetails($ids: [ID!]!, $first: Int!) {
+	issues(filter: {id: {in: $ids}}, first: $first, includeArchived: true) {
+		nodes {
+			id identifier title description priority url
+			state { name type } parent { identifier } assignee { email }
+			labels(first: 50) { nodes { name } }
+			attachments(first: 50) { nodes { id title url sourceType } }
+			comments(first: 50) { nodes { id body createdAt user { id displayName email } } }
+		}
+	}
+}`;
+
+export async function* readIssueBatches(
+	client: LinearClient,
+	nodes: { id: string; identifier: string }[],
+) {
+	for (let start = 0; start < nodes.length; start += BATCH_SIZE) {
+		const batch = nodes.slice(start, start + BATCH_SIZE);
+		const ids = batch.map((n) => n.id);
+		process.stderr.write(
+			`Fetching issue details ${start + 1}–${start + batch.length}/${nodes.length}...\n`,
+		);
+		const { data } = await withRetry(
+			() =>
+				client.client.rawRequest<
+					{ issues: { nodes: IssueDetails[] } },
+					{ ids: string[]; first: number }
+				>(DETAILS, { ids, first: ids.length }),
+			{ label: "fetch issue details" },
+		);
+		if (!data) throw new Error("Linear returned no data for the issue batch.");
+		const byId = new Map(data.issues.nodes.map((issue) => [issue.id, issue]));
+		for (const node of batch) {
+			const issue = byId.get(node.id);
+			// A ticket removed between listing and hydration is not a complete read.
+			if (!issue)
+				throw new Error(`Could not read ${node.identifier} during sync.`);
+			yield issue;
+		}
+	}
+}
+
+/** Only materialize files for tickets allowed through the label filter. */
+export async function readIssueContent(
+	issue: IssueDetails,
+	outputPath: string,
+) {
+	await clearIssueImages(outputPath, issue.identifier);
+	const attachments: Attachment[] = [];
+	for (const a of issue.attachments.nodes) {
+		const attachment: Attachment = {
+			...a,
+			sourceType: a.sourceType ?? undefined,
+		};
+		if (isLinearImageUrl(a.url)) {
+			const localPath = await downloadLinearImage(
+				a.url,
+				issue.identifier,
+				a.id,
+				outputPath,
+			);
+			if (localPath) attachment.localPath = localPath;
+		}
+		attachments.push(attachment);
+	}
+	const comments: Comment[] = issue.comments.nodes.map((c) => ({
+		id: c.id,
+		body: c.body,
+		createdAt: new Date(c.createdAt).toISOString(),
+		user: c.user?.displayName ?? c.user?.email,
+		authorId: c.user?.id,
+	}));
+	await downloadEmbeddedImages(
+		[issue.description ?? undefined, ...comments.map((c) => c.body)],
+		issue.identifier,
+		attachments,
+		outputPath,
+		downloadLinearImage,
+		"Embedded",
+		"description",
+		isLinearImageUrl,
+	);
+	return { attachments, comments };
+}

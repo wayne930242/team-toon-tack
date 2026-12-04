@@ -2,10 +2,8 @@
  * `ttt sync` on Linear: cycle, workflow states, push (--update), fetch,
  * convert, merge, save.
  */
-import type { Issue, LinearClient } from "@linear/sdk";
+import type { LinearClient } from "@linear/sdk";
 import {
-	type Attachment,
-	type Comment,
 	type Config,
 	type CycleData,
 	type CycleInfo,
@@ -20,17 +18,11 @@ import {
 	withRetry,
 } from "../../utils.js";
 import { isLinearAbsent } from "../adapters/linear-adapter.js";
-import {
-	clearAllOutput,
-	clearIssueImages,
-	downloadLinearImage,
-	ensureOutputDir,
-	isLinearImageUrl,
-} from "../files.js";
+import { clearAllOutput, ensureOutputDir } from "../files.js";
 import { fetchIssuesPaged, MAX_FETCHED_ISSUES } from "../linear.js";
 import { fail, failedWrite } from "../machine/index.js";
 import { getSyncStatuses, mapRemoteToLocalStatus } from "../status-helpers.js";
-import { downloadEmbeddedImages } from "./images.js";
+import { readIssueBatches, readIssueContent } from "./linear-details.js";
 import {
 	isLocalWork,
 	recordPushedReviews,
@@ -67,7 +59,7 @@ async function fetchActiveCycle(
 	client: LinearClient,
 	teamId: string,
 ): Promise<ActiveCycle> {
-	console.log("Fetching latest cycle...");
+	process.stderr.write("Fetching latest cycle...\n");
 	const team = await withRetry(() => client.team(teamId), {
 		label: "fetch team",
 	});
@@ -171,7 +163,7 @@ async function fetchIssues(
 ): Promise<Array<{ id: string; identifier: string }>> {
 	const { teamId, cycleId, syncAll, syncStatuses, filterLabels, userEmails } =
 		filterParts;
-	console.log(`Fetching issues ${filterParts.description}...`);
+	process.stderr.write(`Fetching issues ${filterParts.description}...\n`);
 
 	// Label and assignee are optional; cycle is skipped if the team has no
 	// active cycle (Linear lets teams disable cycles entirely). No configured
@@ -219,8 +211,14 @@ async function openLocalWork(
 	const have = new Set(fetched.map((n) => n.identifier));
 	const nodes: Array<{ id: string; identifier: string }> = [];
 	const asIs: Task[] = [];
-	for (const task of existing?.tasks ?? []) {
-		if (have.has(task.id) || !(isLocalWork(task) || keep(task))) continue;
+	const missed = (existing?.tasks ?? []).filter(
+		(task) => !have.has(task.id) && (isLocalWork(task) || keep(task)),
+	);
+	for (const [index, task] of missed.entries()) {
+		if (index % 10 === 0)
+			process.stderr.write(
+				`Checking cached tickets outside the filter: ${index + 1}/${missed.length}...\n`,
+			);
 		try {
 			const issue = await withRetry(() => client.issue(task.linearId), {
 				label: `fetch ${task.id}`,
@@ -238,116 +236,6 @@ async function openLocalWork(
 		}
 	}
 	return { nodes, asIs };
-}
-
-/** Read one issue with its assignee and labels. */
-async function readIssue(
-	client: LinearClient,
-	issueNode: { id: string; identifier: string },
-) {
-	// Fetch full issue to get all relations (searchIssues returns IssueSearchResult which lacks some methods)
-	const issueLabel = issueNode.identifier;
-	const issue: Issue = await withRetry(() => client.issue(issueNode.id), {
-		label: `fetch ${issueLabel}`,
-	});
-
-	const assignee = await withRetry(() => Promise.resolve(issue.assignee), {
-		label: `fetch ${issueLabel} assignee`,
-	});
-
-	const labels = await withRetry(() => issue.labels(), {
-		label: `fetch ${issueLabel} labels`,
-	});
-	const labelNames = labels.nodes.map((l: { name: string }) => l.name);
-
-	return { issue, issueLabel, assigneeEmail: assignee?.email, labelNames };
-}
-
-/** Read the rest of one issue and download its images. */
-async function readIssueDetails(
-	issue: Issue,
-	issueLabel: string,
-	outputPath: string,
-) {
-	const state = await withRetry(() => Promise.resolve(issue.state), {
-		label: `fetch ${issueLabel} state`,
-	});
-	const parent = await withRetry(() => Promise.resolve(issue.parent), {
-		label: `fetch ${issueLabel} parent`,
-	});
-	const attachmentsData = await withRetry(() => issue.attachments(), {
-		label: `fetch ${issueLabel} attachments`,
-	});
-	const commentsData = await withRetry(() => issue.comments(), {
-		label: `fetch ${issueLabel} comments`,
-	});
-
-	// Clear old images for this issue before downloading new ones
-	await clearIssueImages(outputPath, issue.identifier);
-
-	// Build attachments list and download Linear images
-	const attachments: Attachment[] = [];
-	for (const a of attachmentsData.nodes as Array<{
-		id: string;
-		title: string;
-		url: string;
-		sourceType?: string | null;
-	}>) {
-		const attachment: Attachment = {
-			id: a.id,
-			title: a.title,
-			url: a.url,
-			sourceType: a.sourceType ?? undefined,
-		};
-
-		// Download Linear domain images
-		if (isLinearImageUrl(a.url)) {
-			const localPath = await downloadLinearImage(
-				a.url,
-				issue.identifier,
-				a.id,
-				outputPath,
-			);
-			if (localPath) {
-				attachment.localPath = localPath;
-			}
-		}
-
-		attachments.push(attachment);
-	}
-
-	const comments: Comment[] = await Promise.all(
-		commentsData.nodes.map(async (c) => {
-			const user = await withRetry(() => Promise.resolve(c.user), {
-				label: `fetch ${issueLabel} comment user`,
-			});
-			return {
-				id: c.id,
-				body: c.body,
-				createdAt: c.createdAt.toISOString(),
-				user: user?.displayName ?? user?.email,
-				authorId: user?.id,
-			};
-		}),
-	);
-
-	await downloadEmbeddedImages(
-		[
-			issue.description ?? undefined,
-			...comments
-				.map((comment) => comment.body)
-				.filter((body): body is string => Boolean(body)),
-		],
-		issue.identifier,
-		attachments,
-		outputPath,
-		downloadLinearImage,
-		"Embedded",
-		"description",
-		isLinearImageUrl,
-	);
-
-	return { state, parent, attachments, comments };
 }
 
 export async function syncLinear(
@@ -500,29 +388,20 @@ export async function syncLinear(
 			pushed?.failed,
 		);
 		const reads: SourceRead[] = [];
-		let processedCount = 0;
 
-		for (const issueNode of nodes) {
-			processedCount++;
-			process.stdout.write(
-				`\r  Processing ${processedCount}/${nodes.length}...`,
-			);
-
-			const { issue, issueLabel, assigneeEmail, labelNames } = await readIssue(
-				client,
-				issueNode,
-			);
+		for await (const issue of readIssueBatches(client, nodes)) {
+			const { state, parent } = issue;
+			const labelNames = issue.labels.nodes.map((l) => l.name);
 
 			// A ticket an excluded label hides is read only when its cached copy
 			// waits for a push; the merge decides whether it stays
 			const hidden = labelNames.some((name: string) =>
 				excludedLabels.has(name),
 			);
-			if (hidden && !mayAwaitPush(issueLabel)) continue;
+			if (hidden && !mayAwaitPush(issue.identifier)) continue;
 
-			const { state, parent, attachments, comments } = await readIssueDetails(
+			const { attachments, comments } = await readIssueContent(
 				issue,
-				issueLabel,
 				outputPath,
 			);
 
@@ -542,7 +421,7 @@ export async function syncLinear(
 						state?.type === "completed"
 							? "completed"
 							: mapRemoteToLocalStatus(status, statusTransitions, localConfig),
-					assignee: assigneeEmail,
+					assignee: issue.assignee?.email,
 					priority: issue.priority,
 					labels: labelNames,
 					description: issue.description ?? undefined,

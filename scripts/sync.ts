@@ -44,6 +44,8 @@ Options:
               to the source.
 
 What it does:
+  - On Linear, expect seconds for a small cycle; large cycles or many image
+    downloads can take minutes. Progress is printed to stderr.
   - Fetches active cycle from Linear
   - Downloads issues with Todo/In Progress status (or all with --all)
   - Filters by current_user assignee (all users if none configured)
