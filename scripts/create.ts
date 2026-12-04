@@ -380,20 +380,32 @@ Examples:
 
 	const created = await adapter.createIssue(options);
 	if (!created.success || !created.issue) {
-		fail(writeErrorCode(created), `Failed to create issue: ${created.error}`);
+		fail(
+			writeErrorCode(created),
+			created.error ?? "The source returned no issue.",
+		);
 	}
 
 	const issue = created.issue;
 	console.log(`\n✅ Created ${issue.id}: ${issue.title}`);
 	if (issue.url) console.log(`   ${issue.url}`);
 
-	if (!capabilities.createNeedsCycleData) cycleData = await loadCycleData();
-	const task = sourceIssueToTask(issue, sourceType);
-	if (cycleData) {
-		await recordSourceRead(task);
-		console.log(`   Added to local cycle data.`);
+	try {
+		if (!capabilities.createNeedsCycleData) cycleData = await loadCycleData();
+		const task = sourceIssueToTask(issue, sourceType);
+		if (cycleData) {
+			await recordSourceRead(task);
+			console.log(`   Added to local cycle data.`);
+		}
+		result({ ticket: ticketData(task), cached: cycleData !== null });
+	} catch (error) {
+		const { code, message } = classify(error);
+		throw new TttError(
+			code,
+			`Created ${issue.id}, but the local cache was not updated (${message}). Do not recreate it; run: ttt sync ${issue.id}`,
+			{ created: true, id: issue.id, sourceId: issue.sourceId, cached: false },
+		);
 	}
-	result({ ticket: ticketData(task), cached: cycleData !== null });
 }
 
 const entryPath = process.argv[1];
@@ -401,5 +413,5 @@ if (
 	entryPath &&
 	import.meta.url === pathToFileURL(path.resolve(entryPath)).href
 ) {
-	create().catch((error) => reportError(error, "Failed to create issue: "));
+	create().catch(reportError);
 }

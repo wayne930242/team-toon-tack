@@ -12,6 +12,7 @@ import {
 import { createLinearClient } from "../linear-auth.js";
 import { fetchIssuesPaged, MAX_FETCHED_ISSUES } from "../linear-paging.js";
 import { failedWrite } from "../machine/index.js";
+import { createLinearIssue } from "./linear-create.js";
 import { creatorCondition } from "./linear-text-search.js";
 import type {
 	CreateIssueOptions,
@@ -319,37 +320,7 @@ export class LinearAdapter implements TaskSourceAdapter {
 	async createIssue(
 		options: CreateIssueOptions,
 	): Promise<SourceWrite & { issue?: SourceIssue }> {
-		try {
-			const payload = await this.client.createIssue({
-				teamId: options.teamId,
-				title: options.title,
-				description: options.description,
-				assigneeId: options.assigneeId,
-				priority: options.priority,
-				labelIds: options.labelIds,
-				stateId: options.statusId,
-				parentId: options.parentIssueId,
-				cycleId: options.cycleId,
-				estimate: options.estimate,
-			});
-			if (!payload.success) {
-				return {
-					success: false,
-					error: "Linear createIssue returned success=false",
-				};
-			}
-			const created = await payload.issue;
-			if (!created) {
-				return { success: false, error: "No issue returned from createIssue" };
-			}
-			const issue = await this.getIssue(created.id);
-			if (!issue) {
-				return { success: false, error: "Failed to fetch created issue" };
-			}
-			return { success: true, issue };
-		} catch (e) {
-			return failedWrite(e);
-		}
+		return createLinearIssue(this.client, options, (id) => this.getIssue(id));
 	}
 
 	async updateIssue(

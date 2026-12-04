@@ -437,6 +437,11 @@ function respond(
 			parent,
 		};
 		saveState(state);
+		if (
+			envList("MOCK_LINEAR_LOSE_CREATE_RESPONSE").includes(input.title ?? "")
+		) {
+			throw new TypeError("Fetch failed"); // Stored, but no mutation response reached the caller.
+		}
 		if (envList("MOCK_LINEAR_CRASH_AFTER_CREATE").includes(input.title ?? "")) {
 			// The process dies after Linear stored the issue, before any answer
 			process.exit(137);
