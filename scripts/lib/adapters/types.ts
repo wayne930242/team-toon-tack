@@ -178,6 +178,12 @@ export type SourceWrite = {
 	errorCode?: ErrorCode;
 };
 
+/** `created` marks an acknowledged issue whose follow-up step failed. */
+export type CreateIssueResult = SourceWrite & {
+	issue?: SourceIssue;
+	created?: true;
+};
+
 export type ClaimOutcome =
 	| { kind: "claimed"; assignees: string[] }
 	| { kind: "reclaimed"; assignees: string[] }
@@ -346,9 +352,7 @@ export interface TaskSourceAdapter {
 	/**
 	 * Create a new issue/card
 	 */
-	createIssue(
-		options: CreateIssueOptions,
-	): Promise<SourceWrite & { issue?: SourceIssue }>;
+	createIssue(options: CreateIssueOptions): Promise<CreateIssueResult>;
 
 	/**
 	 * Update issue fields (title, description, assignee, priority, labels, etc.)

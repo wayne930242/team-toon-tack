@@ -60,7 +60,10 @@ for (const step of ["issue", "issue_comments", "local cache"]) {
 		);
 		const { error } = JSON.parse(r.stdout);
 		assert.match(error.message, /created ENG-1/i);
-		assert.doesNotMatch(error.message + r.stderr, /Failed to create/i);
+		assert.doesNotMatch(
+			error.message + r.stderr,
+			/Failed to create|Issue not created:/i,
+		);
 		assert.equal(error.details.id, "ENG-1");
 		assert.equal(error.details.cached, false);
 		assert.match(error.message, /ttt sync ENG-1/);
@@ -82,7 +85,10 @@ test("Linear create: a lost mutation acknowledgement warns against replaying the
 	const { error } = JSON.parse(r.stdout);
 	assert.match(error.message, /may have been created/i);
 	assert.match(error.message, /ttt show --remote --query /);
-	assert.doesNotMatch(error.message + r.stderr, /Failed to create/i);
+	assert.doesNotMatch(
+		error.message + r.stderr,
+		/Failed to create|Issue not created:/i,
+	);
 });
 
 test("Linear create: a definitive refusal never claims the ticket was created", async () => {
@@ -94,5 +100,20 @@ test("Linear create: a definitive refusal never claims the ticket was created", 
 	assert.deepEqual(readRemote(ws), {});
 	const { error } = JSON.parse(r.stdout);
 	assert.equal(error.code, "refused");
+	assert.match(error.message, /^Issue not created: .*Refused/i);
+	assert.match(r.stderr, /Issue not created:/);
 	assert.doesNotMatch(error.message, /may have been created/i);
+});
+
+test("create: local validation reports that no issue was created", async () => {
+	const ws = makeLinearWorkspace({});
+	for (const tail of [["-p", "7"], ["-s", "impossible"], ["--unknown"]]) {
+		const r = await runCli(ws, "../bin/cli.ts", [...args, ...tail]);
+		assert.notEqual(r.exitCode, 0);
+		assert.match(JSON.parse(r.stdout).error.message, /^Issue not created: .+/);
+		assert.equal(
+			r.requests.some((req) => req.name === "createIssue"),
+			false,
+		);
+	}
 });

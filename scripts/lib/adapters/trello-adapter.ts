@@ -7,6 +7,7 @@ import { failedWrite } from "../machine/index.js";
 import { isTrelloAbsent, TrelloClient } from "../trello.js";
 import {
 	type CreateIssueOptions,
+	type CreateIssueResult,
 	detectPriorityFromLabels,
 	type GetIssuesOptions,
 	type InitData,
@@ -348,9 +349,7 @@ export class TrelloAdapter implements TaskSourceAdapter {
 		};
 	}
 
-	async createIssue(
-		options: CreateIssueOptions,
-	): Promise<SourceWrite & { issue?: SourceIssue }> {
+	async createIssue(options: CreateIssueOptions): Promise<CreateIssueResult> {
 		try {
 			const statuses = await this.getStatuses(options.teamId);
 			const targetStatus = options.statusId
@@ -397,6 +396,7 @@ export class TrelloAdapter implements TaskSourceAdapter {
 			if (!card.id || !card.shortLink || !card.name || !card.idList) {
 				return {
 					success: false,
+					created: true,
 					error: "Trello created a card but returned an incomplete response",
 				};
 			}

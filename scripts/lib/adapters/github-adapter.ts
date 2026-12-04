@@ -37,6 +37,7 @@ import * as writes from "./github-writes.js";
 import type {
 	ClaimOutcome,
 	CreateIssueOptions,
+	CreateIssueResult,
 	GetIssuesOptions,
 	InitData,
 	PullRequestState,
@@ -252,9 +253,7 @@ export class GitHubAdapter implements TaskSourceAdapter {
 		return writes.addComment(this.writeContext, sourceId, body);
 	}
 
-	createIssue(
-		options: CreateIssueOptions,
-	): Promise<SourceWrite & { issue?: SourceIssue }> {
+	createIssue(options: CreateIssueOptions): Promise<CreateIssueResult> {
 		return writes.createIssue(this.writeContext, options);
 	}
 

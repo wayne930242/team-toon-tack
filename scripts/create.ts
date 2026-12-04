@@ -15,7 +15,6 @@ import { recordSourceRead } from "./lib/cycle-cache.js";
 import { ticketData } from "./lib/machine/data.js";
 import {
 	classify,
-	exitAs,
 	fail,
 	reportError,
 	result,
@@ -78,7 +77,7 @@ function parseArgs(args: string[]): CreateArgs {
 	if (priority !== undefined) {
 		const p = Number.parseInt(priority, 10);
 		if (Number.isNaN(p) || p < 0 || p > 4) {
-			fail("usage", "Priority must be 0-4.");
+			throw new TttError("usage", "Priority must be 0-4.");
 		}
 		result.priority = p;
 	}
@@ -86,7 +85,10 @@ function parseArgs(args: string[]): CreateArgs {
 	if (estimate !== undefined) {
 		const n = Number(estimate);
 		if (!estimate || !Number.isInteger(n) || n < 0) {
-			fail("usage", "Estimate must be a whole number of points (0 or more).");
+			throw new TttError(
+				"usage",
+				"Estimate must be a whole number of points (0 or more).",
+			);
 		}
 		result.estimate = n;
 	}
@@ -101,12 +103,14 @@ function resolveAssigneeId(
 	if (!assigneeKey) return undefined;
 	const user = config.users[assigneeKey];
 	if (!user) {
-		console.error(`User "${assigneeKey}" not found in config.`);
-		console.error(`Available: ${Object.keys(config.users).join(", ")}`);
-		exitAs("not_found", `User "${assigneeKey}" not found in config.`, {
-			user: assigneeKey,
-			available: Object.keys(config.users),
-		});
+		throw new TttError(
+			"not_found",
+			`User "${assigneeKey}" not found in config. Available: ${Object.keys(config.users).join(", ")}`,
+			{
+				user: assigneeKey,
+				available: Object.keys(config.users),
+			},
+		);
 	}
 	return user.id;
 }
@@ -146,7 +150,7 @@ async function resolveStatusId(
 		(s) => s.name.toLowerCase() === targetName.toLowerCase(),
 	);
 	if (!target) {
-		fail(
+		throw new TttError(
 			"not_found",
 			`Status "${statusName}" not found. Available: ${statuses
 				.map((s) => s.name)
@@ -230,9 +234,13 @@ async function resolveParentSourceId(
 	if (!parentIdentifier) return undefined;
 	const parent = await adapter.searchIssue(parentIdentifier);
 	if (!parent) {
-		fail("not_found", `Parent issue "${parentIdentifier}" not found.`, {
-			id: parentIdentifier,
-		});
+		throw new TttError(
+			"not_found",
+			`Parent issue "${parentIdentifier}" not found.`,
+			{
+				id: parentIdentifier,
+			},
+		);
 	}
 	return parent.sourceId;
 }
@@ -262,6 +270,15 @@ Examples:
 		process.exit(0);
 	}
 
+	const prepared = await prepareCreate(args).catch((error: unknown) => {
+		const { code, message, details } = classify(error);
+		throw new TttError(code, `Issue not created: ${message}`, details);
+	});
+	return submitCreate(prepared);
+}
+
+/** Nothing in this phase submits an issue. */
+async function prepareCreate(args: string[]) {
 	const parsed = parseArgs(args);
 	const config = await loadConfig();
 	if (parsed.priority !== undefined) {
@@ -280,7 +297,7 @@ Examples:
 	const parentId = parsed.parent;
 	const capabilities = sourceCapabilities(config);
 	if (!capabilities.parents && parentId) {
-		fail(
+		throw new TttError(
 			"refused",
 			sourceOf(config).missingCapability?.("parents", config) ??
 				`Parent issues are not supported for ${getSourceName(config)} cards.`,
@@ -289,11 +306,14 @@ Examples:
 
 	if (!title) {
 		if (!parsed.interactive) {
-			fail("usage", "Title is required when --no-interactive is set.");
+			throw new TttError(
+				"usage",
+				"Title is required when --no-interactive is set.",
+			);
 		}
 		title = await input({ message: "Issue title:" });
 		if (!title.trim()) {
-			fail("usage", "Title is required.");
+			throw new TttError("usage", "Title is required.");
 		}
 	}
 
@@ -339,13 +359,16 @@ Examples:
 
 	const adapter = createAdapter(config);
 	if (parsed.estimate !== undefined && !adapter.supportsEstimate) {
-		fail("refused", `${getSourceName(config)} has no estimate field.`);
+		throw new TttError(
+			"refused",
+			`${getSourceName(config)} has no estimate field.`,
+		);
 	}
-	let cycleData = capabilities.createNeedsCycleData
+	const cycleData = capabilities.createNeedsCycleData
 		? await loadCycleData()
 		: null;
 	if (capabilities.createNeedsCycleData && !cycleData) {
-		fail(
+		throw new TttError(
 			"not_found",
 			"No cycle data found. Run ttt sync before creating a card.",
 		);
@@ -378,12 +401,24 @@ Examples:
 		estimate: parsed.estimate,
 	};
 
+	return { adapter, options, capabilities, cycleData, sourceType };
+}
+
+async function submitCreate(
+	prepared: Awaited<ReturnType<typeof prepareCreate>>,
+) {
+	const { adapter, options, capabilities, sourceType } = prepared;
+	let { cycleData } = prepared;
 	const created = await adapter.createIssue(options);
 	if (!created.success || !created.issue) {
-		fail(
-			writeErrorCode(created),
-			created.error ?? "The source returned no issue.",
-		);
+		const code = writeErrorCode(created);
+		const message = created.error ?? "The source returned no issue.";
+		const refused =
+			!created.success &&
+			!created.created &&
+			code !== "network" &&
+			code !== "internal";
+		fail(code, refused ? `Issue not created: ${message}` : message);
 	}
 
 	const issue = created.issue;

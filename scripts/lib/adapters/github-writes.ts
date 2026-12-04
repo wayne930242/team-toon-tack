@@ -33,9 +33,9 @@ import { assigneeLogins, type GhIssue, labelName } from "./github-types.js";
 import type {
 	ClaimOutcome,
 	CreateIssueOptions,
+	CreateIssueResult,
 	PullRequestState,
 	SourceIssue,
-	SourceWrite,
 	UpdateIssueFields,
 } from "./types.js";
 
@@ -90,7 +90,7 @@ async function subIssuesAvailable(
 export function createIssue(
 	ctx: GitHubWriteContext,
 	options: CreateIssueOptions,
-): Promise<SourceWrite & { issue?: SourceIssue }> {
+): Promise<CreateIssueResult> {
 	return guarded(async () => {
 		if (options.priority)
 			return { success: false, error: noPriority(ctx.repo) };
@@ -149,6 +149,7 @@ export function createIssue(
 			if (linked.status < 200 || linked.status >= 300) {
 				return {
 					success: false,
+					created: true as const,
 					error: `created ${issue.id} (${issue.url}), but GitHub did not make it a sub-issue of ${ticketOf(ctx, parent)} (HTTP ${linked.status})`,
 				};
 			}

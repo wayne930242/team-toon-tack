@@ -9,7 +9,7 @@ import {
 	sourceCapabilities,
 	sourceOf,
 } from "./adapters/registry.js";
-import { fail } from "./machine/index.js";
+import { TttError } from "./machine/index.js";
 
 const CAPABILITY_WORDS: Record<CapabilityNeed, string> = {
 	claims: "has no In Progress status",
@@ -33,7 +33,7 @@ export function refuseWithout(
 	const why =
 		source.missingCapability?.(capability, config) ??
 		`${source.name} ${CAPABILITY_WORDS[capability]}`;
-	fail("refused", `Error: '${command}' is refused: ${why}.`, {
+	throw new TttError("refused", `Error: '${command}' is refused: ${why}.`, {
 		capability,
 		source: source.name,
 	});
