@@ -18,7 +18,7 @@ arguments:
     description: "Filter by priority (0=None, 1=Urgent, 2=High, 3=Medium, 4=Low)"
     required: false
   - name: remote
-    description: Fetch from Linear API instead of local data
+    description: Read from the source; with one issue ID, show its details and comments
     required: false
   - name: query
     description: Search titles and descriptions across configured teams. Needs remote; Linear only
@@ -65,7 +65,7 @@ ttt show {{ issue-id }} \
 ```bash
 ttt show                                    # List all local issues
 ttt show MP-624                             # Show specific issue
-ttt show MP-624 --remote                    # Fetch fresh from Linear
+ttt show MP-624 --remote                    # Show fresh details and comments
 ttt show MP-624 --export                    # Export as markdown
 ttt show --label frontend                   # Filter by label
 ttt show --status "In Progress" --user me   # My in-progress issues
@@ -86,7 +86,7 @@ Arguments:
   issue-id              Optional. Show specific issue (e.g., MP-624)
 
 Options:
-  --remote              Fetch from Linear instead of local data
+  --remote              Read from the source; with one issue ID, show its details and comments.
   --export              Output as markdown format
   --label <label>       Filter by label
   --status <status>     Filter by status

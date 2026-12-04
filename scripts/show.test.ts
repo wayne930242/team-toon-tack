@@ -378,6 +378,21 @@ test("ttt show --any-cycle without --remote fails instead of being ignored", asy
 	assert.match(stderr, /--any-cycle needs --remote/);
 });
 
+test("ttt show --help documents the comments in a plain --remote ticket read", async () => {
+	const ws = makeLinearWorkspace({
+		"MP-1": { state: "s-todo", comments: ["Follow up on Monday"] },
+	});
+	const ticket = await runCli(ws, "show.ts", ["MP-1", "--remote"]);
+	assert.equal(ticket.exitCode, 0, ticket.stderr);
+	assert.match(ticket.stdout, /Follow up on Monday/);
+	const help = await runCli(ws, "show.ts", ["--help"]);
+	assert.equal(help.exitCode, 0, help.stderr);
+	assert.match(
+		help.stdout.match(/^ {2}--remote\s+.*$/m)?.[0] ?? "",
+		/comments/i,
+	);
+});
+
 test("ttt show <id> --remote --toon prints the ticket and its comments as one TOON document", async () => {
 	const ws = makeGitHubWorkspace(
 		{

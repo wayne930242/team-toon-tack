@@ -332,7 +332,7 @@ Arguments:
   issue-id    Optional. Show specific issue (e.g., MP-624)
 
 Options:
-  --remote          Fetch from Linear instead of local data
+  --remote          Read from the source; with one issue ID, show its details and comments.
   --toon            With --remote and one ticket: print it and its comments
                     as one TOON document (ticket, comments) for programs
   --export          Output as markdown format
@@ -356,7 +356,7 @@ searching another assignee needs --remote.
 Examples:
   ttt show                       # Show all issues in local cycle data
   ttt show MP-624                # Show specific issue from local data
-  ttt show MP-624 --remote       # Fetch specific issue from Linear
+  ttt show MP-624 --remote       # Show the issue and its comments from Linear
   ttt show MP-624 --export       # Export issue as markdown
   ttt show --label frontend      # Filter local issues by label
   ttt show --status "In Progress" --user me   # My in-progress issues
