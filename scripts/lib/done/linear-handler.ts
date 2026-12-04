@@ -319,8 +319,8 @@ export async function handleLinearCompletion(
 			result = await handleSimpleCompletion(context);
 	}
 
-	// Add comment with commit info (only if promptMessage provided)
-	if (result.success && commit && promptMessage) {
+	// A message stands on its own; a commit is optional.
+	if (result.success && promptMessage) {
 		const comment = await postCompletionComment(
 			createAdapter(context.config),
 			task,
@@ -331,9 +331,7 @@ export async function handleLinearCompletion(
 			return commentMissing(task, result.status ?? task.status, comment.reason);
 		}
 		console.log(
-			comment.posted
-				? "Linear: 已新增 commit 留言"
-				: "Linear: commit 留言已存在",
+			comment.posted ? "Linear: 已新增完成留言" : "Linear: 完成留言已存在",
 		);
 	}
 

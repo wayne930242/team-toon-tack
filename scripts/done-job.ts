@@ -366,7 +366,7 @@ async function ensureCompletionComment(
 ): Promise<DoneOutcome> {
 	const { config, localConfig, commit, promptMessage } = run;
 	if ((localConfig.status_source || "remote") !== "remote") return outcome;
-	if (!commit || !promptMessage) return outcome;
+	if (!promptMessage) return outcome;
 	if (!(outcome.task.sourceId ?? outcome.task.linearId)) return outcome;
 
 	const comment = await postCompletionComment(
@@ -383,7 +383,7 @@ async function ensureCompletionComment(
 		);
 	}
 	if (comment.posted) {
-		console.log(`${getSourceName(config)}: 已新增 commit 留言 (${outcome.id})`);
+		console.log(`${getSourceName(config)}: 已新增完成留言 (${outcome.id})`);
 	}
 	return outcome;
 }
@@ -452,13 +452,15 @@ async function doneJob() {
 		}
 	}
 
-	// Get the commit to record: HEAD by default, or the one named with --commit
-	const commit = getLatestCommit({ ref: commitRef, cwd: repo });
-	if ((commitRef || repo) && !commit) {
+	// A checkout's HEAD is not evidence for the ticket being closed.
+	const commit = commitRef
+		? getLatestCommit({ ref: commitRef, cwd: repo })
+		: null;
+	if (commitRef && !commit) {
 		fail(
 			"not_found",
-			`Cannot read commit ${commitRef ?? "HEAD"} from ${repo ?? "the current directory"}. Nothing was changed.`,
-			{ commit: commitRef ?? "HEAD" },
+			`Cannot read commit ${commitRef} from ${repo ?? "the current directory"}. Nothing was changed.`,
+			{ commit: commitRef },
 		);
 	}
 

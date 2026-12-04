@@ -35,21 +35,21 @@ export type CommentOutcome =
 export async function postCompletionComment(
 	adapter: TaskSourceAdapter,
 	task: Pick<Task, "id" | "sourceId" | "linearId">,
-	commit: CommitInfo,
+	commit: CommitInfo | null,
 	promptMessage: string,
 ): Promise<CommentOutcome> {
 	const sourceId = task.sourceId ?? task.linearId;
-	const marker = completionCommentMarker(commit);
+	const body = buildCompletionComment(commit, promptMessage);
 	try {
 		const issue = await adapter.searchIssue(task.id);
 		if (!issue) {
 			return { ok: false, reason: "cannot read the ticket's comments" };
 		}
-		if (hasMarker(issue.comments, marker)) return { ok: true, posted: false };
-		const result = await adapter.addComment(
-			sourceId,
-			buildCompletionComment(commit, promptMessage),
-		);
+		const exists = commit
+			? hasMarker(issue.comments, completionCommentMarker(commit))
+			: issue.comments?.some((c) => c.body === body);
+		if (exists) return { ok: true, posted: false };
+		const result = await adapter.addComment(sourceId, body);
 		return result.success
 			? { ok: true, posted: true }
 			: { ok: false, reason: result.error ?? "the source refused it" };
@@ -71,6 +71,6 @@ export function commentMissing(
 		success: false,
 		status,
 		errorCode: "refused",
-		message: `${task.id} is ${status}, but the completion comment is missing (${reason}). Rerun 'ttt done ${task.id} -m ...' to post it; it is not posted twice.`,
+		message: `${task.id} is ${status}, but the completion comment is missing (${reason}). Rerun 'ttt done ${task.id}' with the same message and options to post it; it is not posted twice.`,
 	};
 }

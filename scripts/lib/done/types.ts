@@ -11,7 +11,7 @@ export interface DoneArgs {
 	issueIds: string[];
 	message?: string;
 	fromRemote: boolean;
-	/** Commit-ish to record instead of HEAD */
+	/** Explicit commit-ish to record. Omit for a close without a commit. */
 	commit?: string;
 	/** Git repository to read the commit from */
 	repo?: string;

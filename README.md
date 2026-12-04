@@ -403,7 +403,7 @@ Decimal hours are accepted; these are local estimates, not the source's estimate
 
 ### `ttt done`
 
-Complete tickets using the configured completion mode and record the commit.
+Complete tickets using the configured completion mode.
 
 ```bash
 ttt done                                     # Complete the sole in-progress task
@@ -414,7 +414,8 @@ ttt done MP-123 --force                       # Complete a ticket a work order s
 ```
 
 Without `--from-remote`, tickets must be in progress unless they qualify for a skip; `--from-remote` can complete a Todo ticket without an intermediate In Progress transition.
-The default commit is `HEAD` and the default repository is the current directory.
+Without `--commit`, no commit is attached; `-m` posts just the completion message.
+With `--commit`, Git reads the named commit from `--repo` or the current directory.
 
 Options apply to every ID, and IDs repeated with different capitalization count once.
 Every ID must resolve before any ticket moves; an unknown or ineligible ID aborts the batch before completion starts.

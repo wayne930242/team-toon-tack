@@ -64,8 +64,8 @@ export async function handleAdapterCompletion(
 			};
 		}
 
-		// Add comment with commit info (only if promptMessage provided)
-		if (commit && promptMessage) {
+		// A message stands on its own; a commit is optional.
+		if (promptMessage) {
 			const comment = await postCompletionComment(
 				adapter,
 				task,
@@ -77,8 +77,8 @@ export async function handleAdapterCompletion(
 			}
 			console.log(
 				comment.posted
-					? `${sourceName}: 已新增 commit 留言`
-					: `${sourceName}: commit 留言已存在`,
+					? `${sourceName}: 已新增完成留言`
+					: `${sourceName}: 完成留言已存在`,
 			);
 		}
 

@@ -49,8 +49,7 @@ Options:
                     Use when issue exists in Linear but not in local sync data.
                     Also completes a ticket that is still Todo without 'ttt claim'
                     (no extra In Progress transition)
-  --commit <sha>    Record this commit instead of the current HEAD
-                    (for closing a ticket whose commit was merged earlier)
+  --commit <sha>    Record this commit. Without --commit, no commit is attached.
   --repo <path>     Git repository to read the commit from (default: cwd)
   --force           Complete a ticket a work order on this machine still holds.
                     Without it, such a ticket is refused: the order's writer

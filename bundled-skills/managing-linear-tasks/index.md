@@ -65,7 +65,7 @@ ttt status MP-624 --set +1  # Advance status
 ttt comment MP-624 -m "msg" # Add comment to issue
 ttt comment -m "msg"        # Comment on current task
 ttt done -m "summary"       # Complete with message
-ttt done MP-624 --commit <sha> [--repo <path>]  # Close a ticket with an earlier commit
+ttt done MP-624 --commit <sha> [--repo <path>]  # Attach this commit; omit --commit for a message-only close
 ttt done MP-624 --from-remote  # Complete a Todo ticket without claiming it first
 ttt done MP-624 MP-625 -m "summary"  # Complete several tickets; done ones are skipped, exit non-zero if any failed
                             # exit 0 with -m means the completion comment is at the source; "comment is missing" → rerun the same command
@@ -160,7 +160,7 @@ Dropped and returned tickets are never completed and do not keep the order open.
 | "I'll create the issue in the Linear/Trello UI instead" | Bypassing `ttt create` leaves the new issue outside local cycle data. Use the CLI so it gets tracked. |
 | "The MR is open, so I'll `ttt done` each train ticket now" | The ticket is done when its train merges. Record it in the order (`ttt order review`) and let `ttt order close` complete the batch. |
 | "It left the train, I'll just `ttt claim --order auto` it again" | A fresh claim starts an empty record: branch, MR, head, review, and test runs are lost. `ttt order carry` takes them along. |
-| "Task is obvious, skip `ttt done`" | `ttt done` syncs local + remote status, posts a completion comment, reads git commit info. Skipping leaves state inconsistent. |
+| "Task is obvious, skip `ttt done`" | `ttt done` syncs local + remote status, posts the completion message, and reads a Git commit only with `--commit`. Skipping leaves state inconsistent. |
 | "I know what the task needs without reading it" | Fabricated assumptions produce wrong work. Run `ttt show <id>` before starting. |
 | "Fetch issue details via Linear MCP / web UI" | The CLI is authoritative and token-efficient. Use `ttt show` / `ttt sync`, not alternate data paths. |
 

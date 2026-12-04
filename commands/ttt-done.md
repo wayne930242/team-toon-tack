@@ -12,7 +12,7 @@ arguments:
     description: Fetch issue from Linear (bypass local data check)
     required: false
   - name: commit
-    description: Commit to record instead of HEAD (e.g., an already merged commit)
+    description: Commit to attach; omit for a message without a commit
     required: false
   - name: repo
     description: Git repository to read the commit from (default - cwd)
@@ -58,7 +58,7 @@ Options:
   -m, --message         Completion message describing what was done
   -r, --from-remote     Fetch issue from Linear (bypass local data check;
                         also completes a Todo ticket without `ttt claim`)
-  --commit <sha>        Record this commit instead of HEAD
+  --commit <sha>        Attach this commit; no commit is attached by default
   --repo <path>         Git repository to read the commit from (default: cwd)
 ```
 
@@ -73,7 +73,7 @@ For a train batch tracked in a work order, close it with `/ttt:order` (`ttt orde
 ## Before Running
 
 Ensure:
-1. Code changes are committed (`git add && git commit`)
+1. If the ticket has a commit to record, pass its SHA with `--commit`
 2. Code quality checks passed (lint, type-check) if applicable
 
 ## What It Does
@@ -88,8 +88,8 @@ Based on configured completion mode:
 | `upstream_not_strict` | → Done | → Testing (no fallback) |
 
 Additionally:
-- Reads latest git commit info
-- Posts completion comment to Linear with commit details
+- Posts the completion message to Linear when one is supplied
+- Includes commit details only when `--commit` is supplied
 - Syncs task back from Linear to update local status
 
 ## Error Handling
@@ -101,5 +101,5 @@ Additionally:
 | `Issue not found` | Use `--from-remote` flag |
 | `❌ MP-x failed` in a batch | Fix the cause and rerun the same command; done tickets are skipped |
 | `不在進行中狀態` (task is Todo) | `ttt claim <id>` first, or `ttt done <id> --from-remote` |
-| `No commits found` | Commit your changes first |
+| `Cannot read commit` | Check the supplied `--commit` and `--repo`, or omit `--commit` if the ticket has none |
 | `the completion comment is missing` (exit 3) | The status moved but the comment did not land; rerun the same command, which posts it once |

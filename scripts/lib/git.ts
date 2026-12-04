@@ -101,9 +101,10 @@ export function formatCommitLink(commit: CommitInfo): string {
 }
 
 export function buildCompletionComment(
-	commit: CommitInfo,
+	commit: CommitInfo | null,
 	promptMessage?: string,
 ): string {
+	if (!commit) return `## ✅ 任務完成\n\n${promptMessage ?? ""}`;
 	const commitLink = formatCommitLink(commit);
 
 	const commentParts = [

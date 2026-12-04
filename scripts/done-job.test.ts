@@ -114,6 +114,34 @@ test("ttt done on a pending ticket fails with a hint naming claim and --from-rem
 	assert.doesNotMatch(stdout, /沒有進行中的任務/);
 });
 
+test("standalone close without a commit posts its message once, never the checkout HEAD", async () => {
+	const repo = makeRepo();
+	const ws = makeLinearWorkspace({ "MP-1": { state: "s-progress" } });
+	try {
+		for (const extra of [[], ["--from-remote", "--repo", repo.dir]]) {
+			const r = await runCli(
+				ws,
+				"../bin/cli.ts",
+				["done", "MP-1", "-m", "Analysis complete", "--json", ...extra],
+				{},
+				undefined,
+				repo.dir,
+			);
+			assert.equal(r.exitCode, 0, r.stderr);
+			assert.equal(JSON.parse(r.stdout).data.commit, null);
+			const { comments } = readRemote(ws)["MP-1"];
+			assert.equal(comments.length, 1);
+			assert.match(comments[0], /Analysis complete/);
+			assert.doesNotMatch(
+				comments[0],
+				/Commit|Changes|newer unrelated commit/i,
+			);
+		}
+	} finally {
+		rmSync(repo.dir, { recursive: true, force: true });
+	}
+});
+
 test("ttt done --commit/--repo records that commit, not HEAD of the cwd", async () => {
 	const dir = makeWorkspace("in-progress");
 	const repo = makeRepo();

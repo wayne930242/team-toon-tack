@@ -404,7 +404,7 @@ ttt estimate MP-123 --clear                  # 移除估計
 
 ### `ttt done`
 
-依設定的完成模式完成任務，並記下 commit。
+依設定的完成模式完成任務。
 
 ```bash
 ttt done                                     # 完成唯一一張進行中的票
@@ -415,7 +415,8 @@ ttt done MP-123 --force                       # 完成仍在工單上的票
 ```
 
 不用 `--from-remote` 時，除非票已符合略過條件，否則必須在進行中；用 `--from-remote` 可以直接完成 Todo 的票，不必先轉為 In Progress。
-預設記下 `HEAD`，並從目前的目錄讀取 Git 儲存庫。
+沒有 `--commit` 就不附上 commit；用 `-m` 只會貼出結案說明。
+指定 `--commit` 時，Git 會從 `--repo` 或目前目錄讀取該筆提交。
 
 參數套用到每個 ID；同一 ID 重複出現，即使大小寫不同也只算一次。
 所有 ID 都須先查到並確認可處理；有任何 ID 不存在或不符合條件，整批都不會開始更新。
