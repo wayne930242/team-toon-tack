@@ -142,6 +142,20 @@ test("standalone close without a commit posts its message once, never the checko
 	}
 });
 
+test("message-only done rerun tolerates surrounding whitespace on the posted comment", async () => {
+	const body = "\n## ✅ 任務完成\n\nAnalysis complete\n";
+	const ws = makeLinearWorkspace({
+		"MP-1": { state: "s-done", comments: [body] },
+	});
+	const run = await runCli(ws, "done-job.ts", [
+		"MP-1",
+		"-m",
+		"Analysis complete  ",
+	]);
+	assert.equal(run.exitCode, 0, run.stderr);
+	assert.deepEqual(readRemote(ws)["MP-1"].comments, [body]);
+});
+
 test("ttt done --commit/--repo records that commit, not HEAD of the cwd", async () => {
 	const dir = makeWorkspace("in-progress");
 	const repo = makeRepo();

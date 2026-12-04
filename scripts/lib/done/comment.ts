@@ -47,7 +47,7 @@ export async function postCompletionComment(
 		}
 		const exists = commit
 			? hasMarker(issue.comments, completionCommentMarker(commit))
-			: issue.comments?.some((c) => c.body === body);
+			: issue.comments?.some((c) => c.body.trim() === body.trim());
 		if (exists) return { ok: true, posted: false };
 		const result = await adapter.addComment(sourceId, body);
 		return result.success
