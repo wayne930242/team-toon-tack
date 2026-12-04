@@ -448,12 +448,15 @@ ttt show MP-123 --export                             # Export cached details as 
 ttt show --label frontend --priority 1                # Find urgent frontend issues
 ttt show --remote --status Backlog --user me          # Find your assigned backlog tickets
 ttt show --remote --any-cycle --creator me             # Find tickets you created across cycles
+ttt show --remote --query "print layout" --status Done  # Search completed tickets by keyword
 ```
 
 Remote searches default to the current cycle, configured assignee, and Todo/In Progress; `--status` and `--user` override their respective filters.
 `--user` accepts `me` and `unassigned`; search remotely for another assignee if their tickets are not cached.
 `--priority` takes `0` (none), `1` (urgent), `2` (high), `3` (medium), or `4` (low).
 
+`--remote --query <text>` searches Linear titles and descriptions across all teams in `config.teams`, regardless of cycle, status or assignee.
+Add `--label`, `--status`, `--user`, `--priority` or `--creator` to narrow the results.
 `--creator` and `--any-cycle` require `--remote`; `--creator` is Linear-only and accepts `me`, an email, or a name.
 With `--creator` and no `--user`, the search is not scoped by assignee.
 `--status Backlog` lifts the remote cycle filter; `--any-cycle` has no effect on Trello, which has no cycles.

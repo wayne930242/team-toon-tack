@@ -12,6 +12,7 @@ import {
 import { createLinearClient } from "../linear-auth.js";
 import { fetchIssuesPaged, MAX_FETCHED_ISSUES } from "../linear-paging.js";
 import { failedWrite } from "../machine/index.js";
+import { creatorCondition } from "./linear-text-search.js";
 import type {
 	CreateIssueOptions,
 	GetIssuesOptions,
@@ -136,20 +137,8 @@ export class LinearAdapter implements TaskSourceAdapter {
 			filter.assignee = { email: { in: options.assigneeEmails } };
 		}
 
-		if (options.creator?.emails && options.creator.emails.length > 0) {
-			filter.creator = {
-				email: { in: options.creator.emails },
-			};
-		} else if (options.creator?.match) {
-			const needle = options.creator.match;
-			filter.creator = {
-				or: [
-					{ name: { containsIgnoreCase: needle } },
-					{ displayName: { containsIgnoreCase: needle } },
-					{ email: { containsIgnoreCase: needle } },
-				],
-			};
-		}
+		const creator = creatorCondition(options.creator);
+		if (creator) filter.creator = creator;
 
 		const page = await fetchIssuesPaged(
 			this.client,

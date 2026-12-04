@@ -36,6 +36,7 @@ const STATES = [
 interface MockIssue {
 	/** Workflow state id, e.g. "s-review" */
 	state: string;
+	teamId?: string;
 	/** Identifier of the parent ticket */
 	parent?: string;
 	comments?: string[];
@@ -193,7 +194,7 @@ function issueNode(identifier: string, issue: MockIssue) {
 		estimate: issue.estimate,
 		branchName: identifier.toLowerCase(),
 		url: `https://linear.app/x/issue/${identifier}`,
-		team: { id: "team-dev" },
+		team: { id: issue.teamId ?? "team-dev" },
 		state: { id: issue.state },
 		assignee: issue.assigneeId ? { id: issue.assigneeId } : undefined,
 		parent: issue.parent ? { id: uuid(issue.parent) } : undefined,
@@ -228,6 +229,7 @@ interface Variables {
 	first?: number;
 	after?: string;
 	filter?: {
+		team?: { id?: { in?: string[] } };
 		parent?: { id?: { eq?: string } };
 		state?: { name?: { in?: string[] } };
 	};
@@ -503,8 +505,28 @@ function respond(
 			},
 		};
 	}
-	if (query.includes("query syncDetails(")) {
-		const nodes = (variables.ids ?? []).flatMap((id) => {
+	const textSearch = query.includes("query searchIssueText(");
+	if (textSearch || query.includes("query syncDetails(")) {
+		const needles = (variables.term ?? "").toLowerCase();
+		const ids = textSearch
+			? allIssues()
+					.filter((node) => {
+						const matches = `${node.title}\n${node.description ?? ""}`
+							.toLowerCase()
+							.includes(needles);
+						const teams = variables.filter?.team?.id?.in;
+						return (
+							(!teams || teams.includes(node.team.id)) &&
+							(matches ||
+								(!query.includes("includeComments: false") &&
+									state.issues[node.identifier].comments?.some((c) =>
+										c.toLowerCase().includes(needles),
+									)))
+						);
+					})
+					.map((n) => n.id)
+			: (variables.ids ?? []);
+		const nodes = ids.flatMap((id) => {
 			const found = findByUuid(state, id);
 			if (!found) return [];
 			const [key, issue] = found;
@@ -515,7 +537,7 @@ function respond(
 					parent: issue.parent ? { identifier: issue.parent } : null,
 					assignee:
 						issue.assigneeId === "u1"
-							? { email: "me@example.com" }
+							? { id: "u1", email: "me@example.com" }
 							: USERS.find((u) => u.id === issue.assigneeId),
 					labels: {
 						nodes: (state.labels ?? [])
@@ -524,18 +546,26 @@ function respond(
 					},
 					attachments: { nodes: [] },
 					comments: {
-						nodes: (issue.comments ?? [])
-							.slice(0, 50)
-							.map((body, i) => ({
-								id: `comment-${i}`,
-								body,
-								createdAt: "2026-11-01T00:00:00.000Z",
-								user: null,
-							})),
+						nodes: (issue.comments ?? []).slice(0, 50).map((body, i) => ({
+							id: `comment-${i}`,
+							body,
+							createdAt: "2026-11-01T00:00:00.000Z",
+							user: null,
+						})),
 					},
 				},
 			];
 		});
+		if (textSearch) {
+			const start = Number(variables.after ?? 0);
+			const end = start + (variables.first ?? 50);
+			return {
+				searchIssues: {
+					nodes: nodes.slice(start, end),
+					pageInfo: { hasNextPage: end < nodes.length, endCursor: String(end) },
+				},
+			};
+		}
 		return page("issues", nodes.reverse());
 	}
 	if (query.includes("query issues(")) {

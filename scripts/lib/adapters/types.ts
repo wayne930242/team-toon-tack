@@ -209,6 +209,22 @@ export interface CreatorFilter {
 	match?: string;
 }
 
+export type AssigneeScope =
+	| { kind: "user"; emails: string[] }
+	| { kind: "unassigned" }
+	| { kind: "match"; needle: string }
+	| { kind: "any" };
+
+export interface IssueTextSearch {
+	term: string;
+	teamIds: string[];
+	assignee: AssigneeScope;
+	creator?: CreatorFilter;
+	priority?: number;
+	label?: string;
+	status?: string;
+}
+
 /**
  * Options for fetching issues
  */

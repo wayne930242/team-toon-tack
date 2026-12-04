@@ -20,6 +20,9 @@ arguments:
   - name: remote
     description: Fetch from Linear API instead of local data
     required: false
+  - name: query
+    description: Search titles and descriptions across configured teams. Needs remote; Linear only
+    required: false
   - name: creator
     description: "Filter by creator ('me', email, or name). Needs remote; Linear only"
     required: false
@@ -41,7 +44,8 @@ DO NOT simulate or fabricate issue data.
 
 ## Execution
 
-Build the command from arguments and run it:
+Build the command from arguments and run it.
+For a keyword search, pass the entire query as one shell-quoted argument to `--query`.
 
 ```bash
 ttt show {{ issue-id }} \
@@ -49,6 +53,7 @@ ttt show {{ issue-id }} \
   {{ "--status \"" + status + "\"" if status }} \
   {{ "--user " + user if user }} \
   {{ "--priority " + priority if priority }} \
+  {{ "--query <quoted-text>" if query }} \
   {{ "--creator " + creator if creator }} \
   {{ "--any-cycle" if any-cycle }} \
   {{ "--remote" if remote }} \
@@ -69,6 +74,7 @@ ttt show --export                           # Export all as markdown
 ttt show --remote --status Backlog --creator me   # Backlog tickets I created
 ttt show --remote --status Backlog --user me      # Backlog tickets assigned to me
 ttt show --remote --any-cycle --creator me        # My tickets in any cycle
+ttt show --remote --query "print layout" --status Done  # Matching completed issues
 ```
 
 ## Full CLI Reference
@@ -89,6 +95,8 @@ Options:
   --creator <who>       Filter by creator ("me", email, or name). Needs --remote,
                         Linear only. Without --user, the assignee scope is lifted
   --any-cycle           Search outside the current cycle. Needs --remote
+  --query <text>        Search Linear titles and descriptions in all configured teams.
+                        Needs --remote; no default cycle, status or assignee filter.
 ```
 
 `--status Backlog` implies `--any-cycle`. `--creator` and `--any-cycle` fail

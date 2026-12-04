@@ -163,6 +163,123 @@ test("ttt show --remote --status Backlog --creator me searches outside the cycle
 	assert.match(stdout, /MP-7: Backlog follow-up/);
 });
 
+test("ttt show --remote --query searches configured teams, without a cycle, status or assignee default", async () => {
+	const dir = makeRemoteWorkspace();
+	const file = path.join(dir, "config.toon");
+	const config = decode(readFileSync(file, "utf8")) as {
+		teams: Record<string, { id: string; name: string }>;
+	};
+	config.teams.qa = { id: "team-qa", name: "QA" };
+	writeFileSync(file, encode(config));
+	const run = await runShowRemote(dir, ["--remote", "--query", "follow-up"]);
+	assert.equal(run.exitCode, 0, run.stderr);
+	assert.match(run.stdout, /MP-7: Backlog follow-up/);
+	const req = run.requests.find((r) => r.name === "searchIssueText");
+	assert.ok(req, "expected a Linear text search, not an issues list");
+	assert.deepEqual(req.variables.filter, {
+		team: { id: { in: ["team-dev", "team-qa"] } },
+	});
+	assert.equal((req.variables as { term?: string }).term, "follow-up");
+});
+
+test("ttt show --query returns description matches from the second team and later pages, but not other teams or comments", async () => {
+	const dir = makeRemoteWorkspace();
+	const configPath = path.join(dir, "config.toon");
+	const config = decode(readFileSync(configPath, "utf8")) as {
+		teams: Record<string, { id: string; name: string }>;
+	};
+	config.teams.qa = { id: "team-qa", name: "QA" };
+	writeFileSync(configPath, encode(config));
+	const statePath = path.join(dir, "mock.json");
+	const logPath = path.join(dir, "log.jsonl");
+	writeFileSync(logPath, "");
+	const issues = Object.fromEntries(
+		Array.from({ length: 51 }, (_, i) => [
+			`QA-${i + 1}`,
+			{
+				state: "s-done",
+				teamId: "team-qa",
+				description: "needle in description",
+			},
+		]),
+	);
+	writeFileSync(
+		statePath,
+		JSON.stringify({
+			issues: {
+				...issues,
+				"X-1": { state: "s-todo", teamId: "team-unlisted", title: "needle" },
+				"QA-52": { state: "s-done", comments: ["needle"] },
+			},
+		}),
+	);
+	const run = await runCli({ dir, statePath, logPath }, "show.ts", [
+		"--remote",
+		"--query",
+		"needle",
+		"--export",
+	]);
+	assert.equal(run.exitCode, 0, run.stderr);
+	assert.match(run.stdout, /QA-51/);
+	assert.doesNotMatch(run.stdout, /X-1|QA-52/);
+	assert.equal(run.requests.length, 2);
+	assert.equal(run.requests[1].variables.after, "50");
+});
+
+test("ttt show --query combines every explicit filter", async () => {
+	const run = await runShowRemote(makeRemoteWorkspace(), [
+		"--remote",
+		"--query",
+		"follow-up",
+		"--creator",
+		"me",
+		"--user",
+		"unassigned",
+		"--priority",
+		"3",
+		"--label",
+		"Bug",
+		"--status",
+		"Back",
+		"--any-cycle",
+	]);
+	assert.equal(run.exitCode, 0, run.stderr);
+	assert.deepEqual(
+		run.requests.find((r) => r.name === "searchIssueText")?.variables.filter,
+		{
+			team: { id: { in: ["team-dev"] } },
+			creator: { email: { in: ["me@example.com"] } },
+			assignee: { null: true },
+			priority: { eq: 3 },
+			labels: { name: { containsIgnoreCase: "Bug" } },
+			state: { name: { containsIgnoreCase: "Back" } },
+		},
+	);
+});
+
+test("ttt show --query refuses local searches, single-ticket reads, missing text and unsupported sources", async () => {
+	for (const [dir, args, code] of [
+		[makeRemoteWorkspace(), ["--query", "word"], EXIT_CODES.usage],
+		[
+			makeRemoteWorkspace(),
+			["MP-7", "--remote", "--query", "word"],
+			EXIT_CODES.usage,
+		],
+		[makeRemoteWorkspace(), ["--query", "--remote"], EXIT_CODES.usage],
+		[makeRemoteWorkspace(), ["--remote", "--query", "  "], EXIT_CODES.usage],
+		[
+			makeRemoteWorkspace("trello"),
+			["--remote", "--query", "word"],
+			EXIT_CODES.refused,
+		],
+	] as const) {
+		const run = await runShowRemote(dir, [...args]);
+		assert.equal(run.exitCode, code, run.stderr);
+		assert.match(run.stderr, /--query/);
+		assert.equal(run.requests.length, 0);
+	}
+});
+
 test("ttt show --remote keeps the cycle scope for a non-backlog status", async () => {
 	const dir = makeRemoteWorkspace();
 

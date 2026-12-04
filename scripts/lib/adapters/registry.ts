@@ -21,9 +21,12 @@ import {
 import { GitHubAdapter } from "./github-adapter.js";
 import { GitLabAdapter } from "./gitlab-adapter.js";
 import { LinearAdapter } from "./linear-adapter.js";
+import { searchLinearText } from "./linear-text-search.js";
 import { LocalAdapter } from "./local-adapter.js";
 import { TrelloAdapter } from "./trello-adapter.js";
 import type {
+	IssueTextSearch,
+	SourceIssue,
 	TaskSourceAdapter,
 	TaskSourceType,
 	TicketInput,
@@ -98,6 +101,8 @@ export interface SourceEntry {
 	capabilitiesOf: (config: Config) => SourceCapabilities;
 	/** The adapter every command reaches the source through */
 	createAdapter: (config: Config) => TaskSourceAdapter;
+	/** Search titles and descriptions across configured teams, when supported. */
+	searchText?: (options: IssueTextSearch) => Promise<SourceIssue[]>;
 	/** The init flow, loaded when `ttt init` runs */
 	loadInit: () => Promise<InitFlow>;
 	/** The sync, loaded when `ttt sync` runs; null when there is nothing to pull */
@@ -215,6 +220,7 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 	linear: {
 		type: "linear",
 		name: "Linear",
+		searchText: searchLinearText,
 		menu: {
 			label: "Linear (recommended)",
 			description: "Full feature support with cycles and workflows",

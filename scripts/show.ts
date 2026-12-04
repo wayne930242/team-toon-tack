@@ -1,6 +1,8 @@
 import {
+	type AssigneeScope,
 	type CreatorFilter,
 	createAdapter,
+	type SourceIssue,
 	type SourceStatus,
 	sourceCapabilities,
 	sourceOf,
@@ -23,10 +25,12 @@ import {
 import { ticketDocument } from "./show/toon.js";
 import {
 	assigneesOf,
+	type Config,
 	findTaskByIssueId,
 	getSourceName,
 	getSourceType,
 	getUserIdentities,
+	type LocalConfig,
 	loadConfig,
 	loadCycleData,
 	loadLocalConfig,
@@ -34,6 +38,7 @@ import {
 } from "./utils.js";
 
 interface SearchFilters {
+	query?: string;
 	label?: string;
 	status?: string;
 	assignee?: string;
@@ -63,12 +68,6 @@ async function fetchIssueFromRemote(issueId: string): Promise<Task | null> {
  * than "me" overrides that scope rather than narrowing within it, which is
  * what makes `--user <someone-else> --remote` still useful.
  */
-type AssigneeScope =
-	| { kind: "user"; emails: string[] }
-	| { kind: "unassigned" }
-	| { kind: "match"; needle: string }
-	| { kind: "any" };
-
 function resolveAssigneeScope(
 	requested: string | undefined,
 	userEmails: string[],
@@ -187,17 +186,32 @@ function expandNames(needle: string, available: string[]): string[] | null {
 	return matches.length > 0 ? matches : null;
 }
 
-async function searchIssuesFromRemote(
+async function remoteMatches(
+	config: Config,
+	localConfig: LocalConfig,
 	filters: SearchFilters,
 	scope: AssigneeScope,
 	creator?: CreatorFilter,
-): Promise<Task[]> {
-	const config = await loadConfig();
-	const localConfig = await loadLocalConfig();
+): Promise<SourceIssue[]> {
+	if (filters.query) {
+		const search = sourceOf(config).searchText;
+		if (!search)
+			fail(
+				"refused",
+				`--query is not supported for ${getSourceName(config)}; use a Linear workspace.`,
+			);
+		return search({
+			term: filters.query,
+			teamIds: [...new Set(Object.values(config.teams).map((team) => team.id))],
+			assignee: scope,
+			creator,
+			status: filters.status,
+			label: filters.label,
+			priority: filters.priority,
+		});
+	}
 	const adapter = createAdapter(config);
-	const sourceType = getSourceType(config);
 	const teamId = config.teams[localConfig.team]?.id;
-	const me = getUserIdentities(config, localConfig);
 
 	if (!teamId) {
 		console.error(`Team "${localConfig.team}" not found in config.`);
@@ -238,7 +252,7 @@ async function searchIssuesFromRemote(
 		labelNames = expanded;
 	}
 
-	const issues = await adapter.getIssues({
+	return adapter.getIssues({
 		teamId,
 		cycleId: noCycleScope ? undefined : config.current_cycle?.id,
 		statusNames,
@@ -246,7 +260,24 @@ async function searchIssuesFromRemote(
 		assigneeEmails: scope.kind === "user" ? scope.emails : undefined,
 		creator,
 	});
+}
 
+async function searchIssuesFromRemote(
+	filters: SearchFilters,
+	scope: AssigneeScope,
+	creator?: CreatorFilter,
+): Promise<Task[]> {
+	const config = await loadConfig();
+	const localConfig = await loadLocalConfig();
+	const sourceType = getSourceType(config);
+	const me = getUserIdentities(config, localConfig);
+	const issues = await remoteMatches(
+		config,
+		localConfig,
+		filters,
+		scope,
+		creator,
+	);
 	const tasks: Task[] = issues.map((issue) => ({
 		id: issue.id,
 		linearId: issue.sourceId,
@@ -313,8 +344,10 @@ Options:
                     Linear only). Without --user, the assignee scope is lifted so
                     tickets you created for others or left unassigned show up.
   --any-cycle       Search outside the current cycle (needs --remote)
+  --query <text>    Search Linear titles and descriptions across all teams in config,
+                    cycles and statuses (needs --remote); add --user to narrow by assignee.
 
-Searches are scoped the same way ttt sync is: current cycle, current_user,
+Without --query, searches are scoped the same way ttt sync is: current cycle, current_user,
 and Todo/In Progress. --status and --user replace the corresponding scope.
 --status Backlog also lifts the cycle scope, since backlog tickets usually
 belong to no cycle. The local cache only holds current_user's issues, so
@@ -355,6 +388,12 @@ Examples:
 			filters.assignee = args[++i];
 		} else if (arg === "--priority" && args[i + 1]) {
 			filters.priority = parseInt(args[++i], 10);
+		} else if (arg === "--query") {
+			const value = args[i + 1]?.trim();
+			if (!value || value.startsWith("--"))
+				fail("usage", "--query needs search text.");
+			filters.query = value;
+			i++;
 		} else if (arg === "--creator") {
 			const value = args[i + 1];
 			if (!value || value.startsWith("-")) {
@@ -405,11 +444,13 @@ Examples:
 		);
 	}
 
-	const remoteOnlyFlag = filters.creator
-		? "--creator"
-		: filters.anyCycle
-			? "--any-cycle"
-			: undefined;
+	const remoteOnlyFlag = filters.query
+		? "--query"
+		: filters.creator
+			? "--creator"
+			: filters.anyCycle
+				? "--any-cycle"
+				: undefined;
 	if (remoteOnlyFlag && (!useRemote || issueId)) {
 		fail(
 			"usage",
@@ -440,7 +481,7 @@ Examples:
 		// A creator search is about tickets nobody may have assigned to the user,
 		// so it must not inherit the default current_user assignee scope.
 		const scope =
-			filters.creator && !filters.assignee
+			(filters.query || filters.creator) && !filters.assignee
 				? ({ kind: "any" } as AssigneeScope)
 				: resolveAssigneeScope(filters.assignee, userEmails);
 		let tasks: Task[];

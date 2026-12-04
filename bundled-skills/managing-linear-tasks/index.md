@@ -47,6 +47,7 @@ ttt sync MP-624             # Sync specific issue
 ttt show                    # List all local issues
 ttt show MP-624             # Show issue details
 ttt show --user me          # My issues
+ttt show --remote --query "print layout"  # Linear titles and descriptions, all configured teams, any cycle/status/assignee; combine with filters
 ttt show --remote --status Backlog --creator me  # Backlog tickets I created (any cycle)
 ttt show --remote --status Backlog --user me     # Backlog tickets assigned to me
 ttt claim next              # Claim highest priority pending task

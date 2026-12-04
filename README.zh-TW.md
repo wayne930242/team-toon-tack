@@ -449,12 +449,15 @@ ttt show MP-123 --export                             # 把快取中的資料輸�
 ttt show --label frontend --priority 1                # 找緊急的前端票
 ttt show --remote --status Backlog --user me          # 找指派給你的 Backlog 票
 ttt show --remote --any-cycle --creator me             # 找你建立的票，不限週期
+ttt show --remote --query "print layout" --status Done  # 用關鍵字找已完成的票
 ```
 
 遠端搜尋預設只查目前週期、設定的負責人，以及 Todo／In Progress；`--status` 與 `--user` 可分別取代對應的篩選條件。
 `--user` 接受 `me` 和 `unassigned`；若快取沒有其他負責人的票，請改查遠端。
 `--priority` 接受 `0`（無）、`1`（緊急）、`2`（高）、`3`（中）、`4`（低）。
 
+`--remote --query <text>` 會搜尋 `config.teams` 中所有 Linear 團隊的票，按標題與描述比對，不限週期、狀態或負責人。
+可加上 `--label`、`--status`、`--user`、`--priority` 或 `--creator` 縮小範圍。
 `--creator` 和 `--any-cycle` 都須搭配 `--remote`；`--creator` 僅支援 Linear，接受 `me`、電子郵件地址或姓名。
 有 `--creator` 而沒有 `--user` 時，不會按負責人篩選。
 `--status Backlog` 會解除遠端的週期限制；Trello 沒有週期，`--any-cycle` 對它沒有作用。
