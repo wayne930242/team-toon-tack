@@ -29,6 +29,8 @@ export function parseArgs(args: string[]): DoneArgs {
 	};
 	const commit = pathValue("--commit");
 	const repo = pathValue("--repo");
+	if (repo && !commit)
+		throw new TttError("usage", "--repo only applies with --commit");
 
 	return { issueIds, message, fromRemote, commit, repo, force };
 }
@@ -50,7 +52,7 @@ Options:
                     Also completes a ticket that is still Todo without 'ttt claim'
                     (no extra In Progress transition)
   --commit <sha>    Record this commit. Without --commit, no commit is attached.
-  --repo <path>     Git repository to read the commit from (default: cwd)
+  --repo <path>     Repository for --commit (default: cwd); requires --commit
   --force           Complete a ticket a work order on this machine still holds.
                     Without it, such a ticket is refused: the order's writer
                     closes it after the merge with 'ttt order close'

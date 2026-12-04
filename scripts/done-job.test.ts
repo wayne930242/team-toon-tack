@@ -118,7 +118,7 @@ test("standalone close without a commit posts its message once, never the checko
 	const repo = makeRepo();
 	const ws = makeLinearWorkspace({ "MP-1": { state: "s-progress" } });
 	try {
-		for (const extra of [[], ["--from-remote", "--repo", repo.dir]]) {
+		for (const extra of [[], ["--from-remote"]]) {
 			const r = await runCli(
 				ws,
 				"../bin/cli.ts",
@@ -170,6 +170,21 @@ test("ttt done --commit/--repo records that commit, not HEAD of the cwd", async 
 	assert.match(stdout, new RegExp(`Commit: ${repo.firstHash.slice(0, 7)}`));
 	assert.match(stdout, /older ticket commit/);
 	assert.doesNotMatch(stdout, /newer unrelated commit/);
+});
+
+test("ttt done refuses --repo alone before reading or changing the ticket", async () => {
+	const ws = makeLinearWorkspace({ "MP-1": { state: "s-progress" } });
+	const r = await runCli(ws, "done-job.ts", [
+		"MP-1",
+		"-m",
+		"fixed",
+		"--repo",
+		ws.dir,
+	]);
+	assert.equal(r.exitCode, EXIT_CODES.usage);
+	assert.match(r.stderr, /--repo only applies with --commit/);
+	assert.deepEqual(r.requests, []);
+	assert.equal(readRemote(ws)["MP-1"].status, "In Progress");
 });
 
 test("ttt done --commit with an unreadable commit changes nothing and exits non-zero", async () => {
@@ -332,7 +347,16 @@ test("local-mode ttt done --from-remote without cycle.toon records nothing and e
 test("ttt done --from-remote -m rerun on a Done ticket posts the missing comment once (A-F002)", async () => {
 	const workspace = makeLinearWorkspace({ "MP-1": { state: "s-progress" } });
 	const repo = makeRepo();
-	const args = ["MP-1", "--from-remote", "-m", "merged", "--repo", repo.dir];
+	const args = [
+		"MP-1",
+		"--from-remote",
+		"-m",
+		"merged",
+		"--commit",
+		repo.firstHash,
+		"--repo",
+		repo.dir,
+	];
 
 	const first = await runCli(workspace, "done-job.ts", args, {
 		MOCK_LINEAR_FAIL_QUERY: "createComment",
@@ -362,7 +386,16 @@ test("ttt done --from-remote -m on a Done ticket whose comment cannot be posted 
 	const { exitCode, stdout, stderr } = await runCli(
 		workspace,
 		"done-job.ts",
-		["MP-1", "--from-remote", "-m", "merged", "--repo", repo.dir],
+		[
+			"MP-1",
+			"--from-remote",
+			"-m",
+			"merged",
+			"--commit",
+			repo.firstHash,
+			"--repo",
+			repo.dir,
+		],
 		{ MOCK_LINEAR_FAIL_QUERY: "createComment" },
 	);
 
