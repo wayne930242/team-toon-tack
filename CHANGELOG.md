@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.24.0
+
+- `ttt sync` reads Linear issue details in batches of 10 instead of one request per issue (147 issues: about 15 s, previously over 3 min) and reports progress on stderr.
+- `ttt show --remote --query <text>` searches Linear issue text across the configured teams. `--remote` help says the read includes comments.
+- `ttt create` keeps the new issue's id when a later step fails: it names the created issue, the step left undone and how to finish it. When the create call's outcome is unknown it says the issue may have been created and gives a search command; it never retries. A definite refusal prints `Issue not created:`.
+- `ttt done` without `--commit` attaches no commit (it no longer records the current HEAD), and a rerun posts no duplicate comment. `--repo` without `--commit` is refused.
+
 ## 3.23.0
 
 - `handoff --risk` records the worker’s functional risk at the exact head. `declare` previews a new declaration and posts it by digest; `pickup` and `show` read the latest signed declaration. Work orders retain it per ticket through export, import, and close. The CLI advertises this as `risk-declaration`.
