@@ -19,7 +19,7 @@ import { withFileLock } from "./file-lock.js";
 import { type ErrorCode, TttError } from "./machine/index.js";
 import { refuseDuringMigration } from "./migration-marker.js";
 import { getPaths } from "./paths.js";
-import { planeCacheView } from "./plane/scope.js";
+import { planeCacheTarget, planeCacheView } from "./plane/scope.js";
 
 async function readCacheConfig(
 	configPath: string,
@@ -67,8 +67,20 @@ export async function saveCycleData(data: CycleData): Promise<void> {
  */
 export async function updateCycleData(
 	change: (current: CycleData | null) => CycleData | null | undefined,
+	expectedCacheTarget?: string,
 ): Promise<CycleData | null> {
-	const { cyclePath } = getPaths();
+	const { cyclePath, configPath } = getPaths();
+	const assertTarget = async () => {
+		if (
+			expectedCacheTarget !== undefined &&
+			planeCacheTarget(await readCacheConfig(configPath)) !==
+				expectedCacheTarget
+		)
+			throw new TttError(
+				"conflict",
+				"Cache target changed during this command. No ticket cache was written.",
+			);
+	};
 	return withFileLock(
 		`${cyclePath}.lock`,
 		(holder) =>
@@ -78,9 +90,11 @@ export async function updateCycleData(
 		async () => {
 			// A migration's unfinished switch: the ids may not agree (A-F018)
 			await refuseDuringMigration();
+			await assertTarget();
 			const current = await loadCycleData();
 			const next = change(current);
 			if (!next) return current;
+			await assertTarget();
 			if (
 				next.tasks.some((task) => task.sourceBinding) &&
 				planeCacheView(next.tasks, await readCacheConfig(getPaths().configPath))
@@ -273,6 +287,7 @@ function checkOwned(writer: Writer, write: TicketWrite): void {
 export async function writeTickets<W extends Writer>(
 	writer: W,
 	change: (current: CycleData | null) => CacheWrite<W> | null | undefined,
+	expectedCacheTarget?: string,
 ): Promise<CycleData | null> {
 	return updateCycleData((current) => {
 		const write = change(current && structuredClone(current));
@@ -293,6 +308,16 @@ export async function writeTickets<W extends Writer>(
 				index = tasks.length;
 				rows.set(ticket.id, index);
 				tasks.push(ticket.add);
+			} else if (tasks[index].sourceBinding !== ticket.add?.sourceBinding) {
+				// A command mutating a previously seen issue may not write to another
+				// row under the same display ID. A fresh pull can replace that row,
+				// but then it must not inherit the other issue’s local fields.
+				if (writer !== "sync" || !ticket.add?.sourceBinding)
+					throw new TttError(
+						"conflict",
+						`Cached identity changed for ${ticket.id}. No ticket cache was written.`,
+					);
+				tasks[index] = ticket.add;
 			}
 			tasks[index] = withFields(tasks[index], ticket.fields);
 			touched.add(index);
@@ -324,7 +349,7 @@ export async function writeTickets<W extends Writer>(
 			updatedAt: new Date().toISOString(),
 			tasks,
 		};
-	});
+	}, expectedCacheTarget);
 }
 
 /** A write would leave two tickets in cycle.toon under one id. */

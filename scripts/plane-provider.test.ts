@@ -372,7 +372,19 @@ test("standalone handoff keeps the generic digest check and reads back the authe
 			"--json",
 		];
 		const preview = json(await ws.run([...args, "--dry-run"]));
-		expect(preview).toMatchObject({ posted: false, dryRun: true });
+		expect(preview).toMatchObject({
+			posted: false,
+			dryRun: true,
+			target: {
+				source: "plane",
+				origin: api.origin,
+				workspace: "lab",
+				projectId: DEV,
+				ticket: "DEV-1",
+				sourceId: FIRST,
+				actor: ALICE,
+			},
+		});
 		const bad = await ws.run([
 			...args,
 			"--digest",
@@ -383,6 +395,10 @@ test("standalone handoff keeps the generic digest check and reads back the authe
 		expect(bad.code).not.toBe(0);
 		expect(api.writes()).toEqual([]);
 		const approved = [...args, "--digest", preview.digest, "--at", preview.at];
+		api.flags.exact = { id: SECOND };
+		json(await ws.run(approved), "conflict");
+		expect(api.writes()).toEqual([]);
+		api.flags.exact = undefined;
 		expect(json(await ws.run(approved))).toMatchObject({ posted: true });
 		expect(json(await ws.run(approved))).toMatchObject({
 			posted: false,
@@ -394,4 +410,104 @@ test("standalone handoff keeps the generic digest check and reads back the authe
 			handoffs: [{ by: ALICE, next: "Verify fixture" }],
 		});
 		expect(api.writes()).toHaveLength(1);
+	}));
+
+test("risk declaration confirmation binds the origin and deduplicates signed readbacks", () =>
+	fixture(async (api, root) => {
+		const ws = work(root);
+		const other = planeFixture();
+		try {
+			json(await ws.init(api.origin));
+			const risk = `medium @ ${"a".repeat(40)} | scope: Plane preview | signals: scoped write`;
+			const args = ["declare", "DEV-1", "--risk", risk, "--json"];
+			const preview = json(await ws.run([...args, "--dry-run"]));
+			const approved = [
+				...args,
+				"--digest",
+				preview.digest,
+				"--at",
+				preview.at,
+			];
+			json(await ws.init(other.origin, ["--force"]));
+			json(await ws.run(approved), "conflict");
+			expect(other.writes()).toEqual([]);
+			json(await ws.init(api.origin, ["--force"]));
+			api.flags.loseComment = true;
+			json(await ws.run(approved), "network");
+			api.flags.loseComment = false;
+			expect(json(await ws.run(approved))).toMatchObject({
+				posted: false,
+				alreadyPosted: true,
+			});
+			const nextRisk = risk.replace("medium", "heavy");
+			const nextArgs = ["declare", "DEV-1", "--risk", nextRisk, "--json"];
+			const nextPreview = json(await ws.run([...nextArgs, "--dry-run"]));
+			expect(
+				json(
+					await ws.run([
+						...nextArgs,
+						"--digest",
+						nextPreview.digest,
+						"--at",
+						nextPreview.at,
+					]),
+				),
+			).toMatchObject({ posted: true });
+			expect(json(await ws.run(approved))).toMatchObject({
+				posted: false,
+				alreadyPosted: true,
+			});
+			expect(
+				json(await ws.run(["show", "DEV-1", "--remote", "--json"])),
+			).toMatchObject({ risk: nextRisk });
+			expect(api.writes()).toHaveLength(2);
+		} finally {
+			other.close();
+		}
+	}));
+
+test("claim cannot write its result into a new target's same-number cache row", () =>
+	fixture(async (api, root) => {
+		const ws = work(root);
+		const other = planeFixture();
+		try {
+			json(await ws.init(api.origin));
+			json(await ws.run(["sync", "--json"]));
+			let reached = () => {};
+			let resume = () => {};
+			const patch = new Promise<void>((resolve) => {
+				reached = resolve;
+			});
+			const release = new Promise<void>((resolve) => {
+				resume = resolve;
+			});
+			api.flags.beforePatchResponse = async () => {
+				reached();
+				await release;
+			};
+			const claim = ws.run(["claim", "DEV-1", "--json"]);
+			try {
+				await Promise.race([
+					patch,
+					claim.then((result) => {
+						throw new Error(`Claim exited before PATCH: ${result.stderr}`);
+					}),
+				]);
+				json(await ws.init(other.origin, ["--force"]));
+				json(await ws.run(["sync", "--json"]));
+			} finally {
+				resume();
+				await claim;
+			}
+			json(await claim, "conflict");
+			expect(api.first.state).toBe(STARTED);
+			expect(other.writes()).toEqual([]);
+			expect(readToon<CycleData>(ws.cycle).tasks[0]).toMatchObject({
+				id: "DEV-1",
+				status: "Todo",
+				localStatus: "pending",
+			});
+		} finally {
+			other.close();
+		}
 	}));

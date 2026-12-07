@@ -6,6 +6,7 @@
  * so a new source is one entry here and one adapter.
  */
 import type { Config, LocalConfig, UserConfig } from "../../utils.js";
+import type { CommentTarget } from "../handoff/target.js";
 import type { InitOptions, InitPaths } from "../init/types.js";
 import { exitAs, TttError } from "../machine/index.js";
 import { registerSecret } from "../machine/redact.js";
@@ -33,7 +34,11 @@ import { GitLabAdapter } from "./gitlab-adapter.js";
 import { LinearAdapter } from "./linear-adapter.js";
 import { searchLinearText } from "./linear-text-search.js";
 import { LocalAdapter } from "./local-adapter.js";
-import { describePlane, planeAdapter } from "./plane-entry.js";
+import {
+	describePlane,
+	planeAdapter,
+	planeCommentTarget,
+} from "./plane-entry.js";
 import { TrelloAdapter } from "./trello-adapter.js";
 import type {
 	IssueTextSearch,
@@ -130,6 +135,8 @@ export interface SourceEntry {
 	explicitRemoteClaim?: boolean;
 	/** When show takes a positional, always validate it as a source ticket. */
 	strictShowTicket?: boolean;
+	/** When present, approved comments bind to the live issue and authenticated actor. */
+	commentApprovalTarget?: (config: Config, issue: SourceIssue) => CommentTarget;
 	/** Workspace metadata for offline capabilities. */
 	describe?: (config: Config) => { project: string; key: string; auth: string };
 	/** The init flow, loaded when `ttt init` runs */
@@ -501,6 +508,7 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 		explicitRemoteClaim: true,
 		strictShowTicket: true,
 		describe: describePlane,
+		commentApprovalTarget: planeCommentTarget,
 	},
 };
 

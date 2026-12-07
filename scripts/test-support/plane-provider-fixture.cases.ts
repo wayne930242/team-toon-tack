@@ -71,6 +71,7 @@ export function planeFixture() {
 		exact: undefined as Partial<Issue> | undefined,
 		redirect: false,
 		losePatch: false,
+		beforePatchResponse: undefined as (() => Promise<void>) | undefined,
 		loseComment: false,
 		denied: false,
 	};
@@ -135,6 +136,7 @@ export function planeFixture() {
 					"assignees" in body
 				) {
 					Object.assign(first, body);
+					await flags.beforePatchResponse?.();
 					return flags.losePatch
 						? json({ error: PAT }, { status: 502 })
 						: json(first);

@@ -11,7 +11,6 @@ import type { SourceIssue, TaskSourceAdapter } from "./lib/adapters/types.js";
  */
 import { commentAuthor } from "./lib/handoff/author.js";
 import {
-	digestOf,
 	type Handoff,
 	handoffBody,
 	localTimestamp,
@@ -27,6 +26,11 @@ import {
 } from "./lib/handoff/preview.js";
 import { releaseOnForge } from "./lib/handoff/release.js";
 import { checkRisk } from "./lib/handoff/risk.js";
+import {
+	commentDigest,
+	readCommentTarget,
+	readPostingIssue,
+} from "./lib/handoff/target.js";
 import {
 	HandoffRefusal,
 	verifyAncestor,
@@ -349,10 +353,12 @@ async function handoff(): Promise<void> {
 			: undefined,
 	);
 	const body = handoffBody(block);
-	const digest = digestOf(body);
+	const approval = await readCommentTarget(config, ticket);
+	const digest = commentDigest(body, approval?.target);
+	const target = approval ? { target: approval.target } : {};
 
 	if (args.dryRun) {
-		printPreview(args, "handoff", body, digest, block.at);
+		printPreview(args, "handoff", body, digest, block.at, approval?.target);
 		result({
 			ticket,
 			dryRun: true,
@@ -360,17 +366,18 @@ async function handoff(): Promise<void> {
 			digest,
 			at: block.at,
 			body,
+			...target,
 			handoff: block,
 		});
 		return;
 	}
 	checkDigest(args.digest, digest);
 
-	const adapter = standaloneAdapter ?? createAdapter(config);
-	const issue = standaloneIssue ?? (await adapter.searchIssue(ticket));
-	if (!issue) {
-		throw new HandoffRefusal(`${ticket} not found at the source.`, "not_found");
-	}
+	const { adapter, issue } =
+		approval ??
+		(standaloneAdapter && standaloneIssue
+			? { adapter: standaloneAdapter, issue: standaloneIssue }
+			: await readPostingIssue(config, ticket));
 	const already = handoffsOf(issue, config).some((h) => sameMarker(h, block));
 	const mine = issue.assignees.some(
 		(a) => a.toLowerCase() === me.toLowerCase(),
@@ -384,7 +391,7 @@ async function handoff(): Promise<void> {
 	// the release read its own result back; a refused release posts nothing
 	if (args.release && mine) await release(config, issue, me);
 	if (already) {
-		if (block.risk && !standalone)
+		if (block.risk && !standalone && !approval)
 			await recordPostedRisk(config, adapter, issue.id);
 		console.error(
 			`${ticket}: this handoff (head ${block.head.slice(0, 12)}, same next step) is posted already; nothing posted.`,
@@ -393,6 +400,7 @@ async function handoff(): Promise<void> {
 			ticket,
 			posted: false,
 			alreadyPosted: true,
+			...target,
 			digest,
 			at: block.at,
 			released: args.release && mine,
@@ -411,12 +419,13 @@ async function handoff(): Promise<void> {
 			writeErrorCode(posted),
 		);
 	}
-	if (block.risk && !standalone)
+	if (block.risk && !standalone && !approval)
 		await recordPostedRisk(config, adapter, issue.id);
 	console.error(`${ticket}: handoff posted.`);
 	result({
 		ticket,
 		posted: true,
+		...target,
 		digest,
 		at: block.at,
 		released: args.release && mine,

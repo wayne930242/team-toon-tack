@@ -81,6 +81,19 @@ export function assertPlaneLocal(
 		);
 }
 
+export function planeCacheTarget(
+	config: Config | undefined,
+): string | undefined {
+	if (config?.source?.type !== "plane") return undefined;
+	const plane = planeConfigOf(config);
+	return JSON.stringify([
+		plane.base_url,
+		plane.workspace,
+		plane.project_id,
+		plane.key,
+	]);
+}
+
 /** Adapted from the donor's cycle scope: bind both names of one row as well as its destination. */
 export function planeBinding(
 	plane: PlaneConfig,

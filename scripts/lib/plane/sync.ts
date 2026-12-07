@@ -2,7 +2,7 @@ import type { Config, LocalConfig } from "../../utils.js";
 import { TttError } from "../machine/index.js";
 import { syncThroughAdapter } from "../sync/adapter.js";
 import type { SyncOptions } from "../sync/merge.js";
-import { planeConfigOf } from "./scope.js";
+import { planeCacheTarget, planeConfigOf } from "./scope.js";
 
 export async function syncPlane(
 	config: Config,
@@ -18,6 +18,7 @@ export async function syncPlane(
 	await syncThroughAdapter(config, local, options, {
 		sourceName: "Plane",
 		sourceType: "plane",
+		cacheTarget: planeCacheTarget(config),
 		noun: { one: "issue", many: "issues" },
 		connectionHelp: [
 			"Check PLANE_API_KEY belongs to the configured project member.",
