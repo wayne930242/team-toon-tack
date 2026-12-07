@@ -1,56 +1,139 @@
-import { execFile } from "node:child_process";
-import { delimiter, isAbsolute } from "node:path";
+import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
+import { request as httpsRequest } from "node:https";
 import { TttError } from "../machine/index.js";
 import { registerSecret } from "../machine/redact.js";
 import { ForgeHttpError } from "./forge/transport.js";
 import type { ForgejoRepo } from "./forgejo-config.js";
 
 type Method = "GET" | "POST" | "PATCH" | "DELETE";
-interface IncludedResponse {
-	status: number;
-	headers: Map<string, string>;
-	body: string;
-}
+
+const PAGE_SIZE = 50;
+const MAX_PAGES = 100;
+const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
+const REQUEST_TIMEOUT_MS = 20_000;
+const API_SEGMENT = /^[A-Za-z0-9_.-]+$/;
 
 function malformed(): TttError {
 	return new TttError(
 		"network",
-		"Forgejo CLI returned an invalid HTTP response.",
+		"Forgejo returned an invalid HTTP response; check the source before repeating a write.",
 	);
 }
 
-function parseIncluded(stdout: string): IncludedResponse {
-	const separator = /\r?\n\r?\n/.exec(stdout);
-	if (!separator) throw malformed();
-	const [line, ...headerLines] = stdout
-		.slice(0, separator.index)
-		.split(/\r?\n/);
-	const status = /^HTTP\/\d(?:\.\d)? ([1-5]\d{2})(?: [^\r\n]*)?$/.exec(line);
-	if (!status) throw malformed();
-	const headers = new Map<string, string>();
-	for (const raw of headerLines) {
-		const header = /^([\w-]+):\s*([^\r\n]*)$/.exec(raw);
-		if (!header) throw malformed();
-		const key = header[1].toLowerCase();
-		// Preserve duplicates so the pagination validator cannot miss conflicting metadata.
-		headers.set(
-			key,
-			[headers.get(key), header[2].trim()]
-				.filter((v) => v !== undefined)
-				.join(","),
-		);
+function requireAllowedMethod(method: Method): void {
+	// Preserve Go strconv.ParseBool's spellings from Forge's old environment gate.
+	switch (process.env.FORGE_READ_ONLY) {
+		case undefined:
+		case "":
+		case "0":
+		case "f":
+		case "F":
+		case "false":
+		case "False":
+		case "FALSE":
+			return;
+		case "1":
+		case "t":
+		case "T":
+		case "true":
+		case "True":
+		case "TRUE":
+			if (method === "GET") return;
+			throw new TttError("refused", "FORGE_READ_ONLY blocks Forgejo writes.");
+		default:
+			throw new TttError(
+				"usage",
+				"Invalid FORGE_READ_ONLY; use true or false.",
+			);
 	}
-	return {
-		status: Number(status[1]),
-		headers,
-		body: stdout.slice(separator.index + separator[0].length),
-	};
 }
 
-const PAGE_SIZE = 50;
-const MAX_PAGES = 100;
+interface HttpResponse {
+	status: number;
+	headers: IncomingHttpHeaders;
+	body: string;
+}
 
-/** Only the trusted executable receives the configured credential, and only in its environment. */
+function requestOnce(
+	url: URL,
+	method: Method,
+	token: string,
+	expected: number,
+	body: unknown,
+): Promise<HttpResponse> {
+	const send = url.protocol === "https:" ? httpsRequest : httpRequest;
+	const payload = body === undefined ? undefined : JSON.stringify(body);
+	const failed = () =>
+		new TttError(
+			"network",
+			"Forgejo request did not complete; check the source before repeating a write.",
+		);
+	return new Promise((resolve, reject) => {
+		const request = send(
+			url,
+			{
+				method,
+				// A direct, single-use socket: no proxy, redirect handling or retry.
+				agent: false,
+				maxHeaderSize: 16 * 1024,
+				rejectUnauthorized: true,
+				signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+				headers: {
+					Authorization: `token ${token}`,
+					Accept: "application/json",
+					...(payload === undefined
+						? {}
+						: {
+								"Content-Type": "application/json",
+								"Content-Length": Buffer.byteLength(payload),
+							}),
+				},
+			},
+			(response) => {
+				const status = response.statusCode;
+				response.on("error", () => reject(failed()));
+				if (status === undefined) {
+					reject(malformed());
+					response.destroy();
+					return;
+				}
+				// Never consume or echo error bodies or redirect targets.
+				if (status !== expected) {
+					resolve({ status, headers: response.headers, body: "" });
+					response.destroy();
+					return;
+				}
+				const chunks: Buffer[] = [];
+				let size = 0;
+				response.on("data", (chunk: Buffer) => {
+					size += chunk.byteLength;
+					if (size > MAX_RESPONSE_BYTES) {
+						reject(malformed());
+						response.destroy();
+						return;
+					}
+					chunks.push(chunk);
+				});
+				response.on("end", () => {
+					if (!response.complete) {
+						reject(failed());
+						return;
+					}
+					resolve({
+						status,
+						headers: response.headers,
+						body: Buffer.concat(chunks, size).toString("utf8"),
+					});
+				});
+			},
+		);
+		request.on("error", () => reject(failed()));
+		request.on("close", () => reject(failed()));
+		request.end(payload);
+	});
+}
+
+/** REST API v1 on the configured origin; the token travels only in Authorization. */
 export class ForgejoTransport {
 	constructor(private readonly repo: ForgejoRepo) {}
 
@@ -59,7 +142,8 @@ export class ForgejoTransport {
 		endpoint: string,
 		expected: number,
 		body?: unknown,
-	): Promise<{ value: unknown; headers: Map<string, string> }> {
+		page?: number,
+	): Promise<{ value: unknown; headers: IncomingHttpHeaders }> {
 		const token = process.env.FORGEJO_TOKEN;
 		if (!token)
 			throw new TttError(
@@ -67,81 +151,27 @@ export class ForgejoTransport {
 				"Forgejo needs FORGEJO_TOKEN in the calling environment.",
 			);
 		registerSecret(token);
-		const override = process.env.TTT_FORGE_PATH;
-		if (override !== undefined && !isAbsolute(override)) {
-			throw new TttError(
-				"usage",
-				"TTT_FORGE_PATH must name an absolute executable path.",
-			);
+		if (/[^!-~]/.test(token))
+			throw new TttError("auth", "Invalid FORGEJO_TOKEN.");
+		requireAllowedMethod(method);
+		if (
+			(endpoint !== "user" &&
+				!endpoint.startsWith(`repos/${this.repo.project}/`)) ||
+			!endpoint
+				.split("/")
+				.every(
+					(part) => API_SEGMENT.test(part) && part !== "." && part !== "..",
+				)
+		)
+			throw new TttError("refused", "Invalid Forgejo API path.");
+
+		// forgejoRepoOf validated and normalized the private workspace origin.
+		const url = new URL(`/api/v1/${endpoint}`, this.repo.origin);
+		if (page !== undefined) {
+			url.searchParams.set("limit", String(PAGE_SIZE));
+			url.searchParams.set("page", String(page));
 		}
-		const searchPath = (process.env.PATH ?? "")
-			.split(delimiter)
-			.filter(isAbsolute)
-			.join(delimiter);
-		if (!override && !searchPath) {
-			throw new TttError(
-				"auth",
-				"Forge CLI needs an absolute PATH entry or TTT_FORGE_PATH.",
-			);
-		}
-		const env: NodeJS.ProcessEnv = { PATH: searchPath, FORGE_TOKEN: token };
-		for (const key of [
-			"FORGE_READ_ONLY",
-			"SSL_CERT_FILE",
-			"SSL_CERT_DIR",
-		] as const) {
-			if (process.env[key] !== undefined) env[key] = process.env[key];
-		}
-		const args = [
-			"--forge-type",
-			"forgejo",
-			"--host",
-			this.repo.origin,
-			"--repo",
-			this.repo.project,
-			"api",
-			"--method",
-			method,
-			"--include",
-			"--no-redirect",
-			...(body === undefined ? [] : ["--input", "-"]),
-			endpoint,
-		];
-		const run = await new Promise<{ code: number; out: string }>(
-			(resolve, reject) => {
-				const child = execFile(
-					override ?? "forge",
-					args,
-					{
-						env,
-						maxBuffer: 4 * 1024 * 1024,
-						timeout: 20_000,
-						windowsHide: true,
-					},
-					(error, out) => {
-						if (!error || typeof error.code === "number") {
-							resolve({ code: error ? Number(error.code) : 0, out });
-							return;
-						}
-						reject(
-							error.code === "ENOENT"
-								? new TttError(
-										"auth",
-										"Forge CLI is unavailable; put forge on PATH or set TTT_FORGE_PATH.",
-									)
-								: new TttError(
-										"network",
-										"Forge CLI did not complete; check the source before repeating a write.",
-									),
-						);
-					},
-				);
-				// An early refusal may close the pipe without reading; the exit and response decide.
-				child.stdin?.on("error", () => {});
-				child.stdin?.end(body === undefined ? undefined : JSON.stringify(body));
-			},
-		);
-		const parsed = parseIncluded(run.out);
+		const parsed = await requestOnce(url, method, token, expected, body);
 		if (parsed.status < 200 || (parsed.status >= 300 && parsed.status < 400)) {
 			throw new TttError(
 				"refused",
@@ -149,13 +179,12 @@ export class ForgejoTransport {
 			);
 		}
 		if (parsed.status >= 400) {
-			// Forge may exit nonzero for HTTP failures, notably 404. Never echo the response.
 			throw new ForgeHttpError(
 				parsed.status,
 				`Forgejo API refused ${method} (HTTP ${parsed.status}).`,
 			);
 		}
-		if (run.code !== 0 || parsed.status !== expected) throw malformed();
+		if (parsed.status !== expected) throw malformed();
 		let value: unknown = null;
 		if (expected !== 204) {
 			try {
@@ -189,8 +218,10 @@ export class ForgejoTransport {
 		for (let page = 1; page <= MAX_PAGES; page++) {
 			const { value, headers } = await this.included(
 				"GET",
-				`${endpoint}?limit=${PAGE_SIZE}&page=${page}`,
+				endpoint,
 				200,
+				undefined,
+				page,
 			);
 			if (!Array.isArray(value) || value.length > PAGE_SIZE) throw malformed();
 			for (const raw of value) {
@@ -200,8 +231,14 @@ export class ForgejoTransport {
 				seen.add(key);
 				items.push(item);
 			}
-			const next = this.nextPage(headers.get("link"), endpoint, page);
-			const total = headers.get("x-total-count");
+			const link = headers.link;
+			const next = this.nextPage(
+				Array.isArray(link) ? link.join(",") : link,
+				endpoint,
+				page,
+			);
+			const total = headers["x-total-count"];
+			if (Array.isArray(total)) throw malformed();
 			if (
 				total !== undefined &&
 				(!/^\d+$/.test(total) ||

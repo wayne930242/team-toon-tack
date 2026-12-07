@@ -232,8 +232,8 @@ current_user: alice
 ```
 
 請透過執行環境的 `FORGEJO_TOKEN` 提供個人 Forgejo 權杖，不要寫入這兩個檔案。
-TTT 執行 PATH 上的 `forge` CLI（也可用 `TTT_FORGE_PATH` 指定可信任的絕對路徑），並以 `FORGE_TOKEN` 傳入權杖。
-它會傳入 `--forge-type forgejo --host <origin> --repo <owner/repo> api --method <method> --include --no-redirect`；JSON 請求會以 `--input -` 從標準輸入傳入。
+TTT 直接呼叫 Forgejo REST API，只在 Authorization 標頭傳送權杖，也不會跟隨重新導向。
+設定 `FORGE_READ_ONLY=true` 可保留讀取功能，並在送出請求前阻擋所有 Forgejo 寫入。
 主機必須是 HTTPS origin，只有明確的 loopback 位址可以用 HTTP。
 寫入前，已驗證的 Forgejo 帳號必須和設定的帳號相符；如果設定了 `users.<key>.id`，Forgejo 的數字使用者 ID 也必須相符。
 

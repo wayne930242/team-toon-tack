@@ -232,8 +232,8 @@ current_user: alice
 ```
 
 Supply a personal Forgejo token in the calling environment as `FORGEJO_TOKEN`, not in either file.
-TTT invokes the `forge` CLI on PATH (or the trusted absolute path in `TTT_FORGE_PATH`) with that token as `FORGE_TOKEN`.
-It passes `--forge-type forgejo --host <origin> --repo <owner/repo> api --method <method> --include --no-redirect`; JSON requests use `--input -` and stdin.
+TTT calls the Forgejo REST API directly, sends the token only in the Authorization header, and does not follow redirects.
+Set `FORGE_READ_ONLY=true` to allow reads and block all Forgejo writes before they are sent.
 The host must be an HTTPS origin, with HTTP allowed only for explicit loopback.
 For writes, the authenticated Forgejo login must match the configured login; if `users.<key>.id` is set, the numeric Forgejo user ID must also match.
 
