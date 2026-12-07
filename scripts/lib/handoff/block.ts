@@ -19,6 +19,8 @@ export interface HandoffTest {
 
 export interface Handoff {
 	ticket: string;
+	/** A standalone forge ticket URL that the approved body is scoped to. */
+	target?: string;
 	/**
 	 * The poster: the current user's owner identity (a forge login, an
 	 * email elsewhere), the same identity commentAuthor gives its comment
@@ -47,6 +49,7 @@ export const FENCE = "toon ttt-handoff";
 function fields(h: Handoff): Record<string, unknown> {
 	return {
 		ticket: h.ticket,
+		...(h.target ? { target: h.target } : {}),
 		by: h.by,
 		at: h.at,
 		branch: h.branch,
@@ -165,6 +168,8 @@ export function readsBack(h: Handoff): boolean {
 export function sameMarker(a: Handoff, b: Handoff): boolean {
 	return (
 		a.ticket === b.ticket &&
+		a.target === b.target &&
+		(a.target === undefined || a.by.toLowerCase() === b.by.toLowerCase()) &&
 		a.head === b.head &&
 		a.next === b.next &&
 		a.risk === b.risk

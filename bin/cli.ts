@@ -2,6 +2,8 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { decode } from "@toon-format/toon";
+import { sourceOf } from "../scripts/lib/adapters/registry.js";
 import {
 	enterCommand,
 	isResolveInit,
@@ -21,7 +23,11 @@ import { verifiedPlan } from "../scripts/lib/migrate/personal-plan.js";
 import { readMarkerSync } from "../scripts/lib/migration-marker.js";
 import { readProject } from "../scripts/lib/project-settings.js";
 import { checkedProject } from "../scripts/lib/project-store.js";
-import { findAncestorWithTtt, getPaths } from "../scripts/utils.js";
+import {
+	type Config,
+	findAncestorWithTtt,
+	getPaths,
+} from "../scripts/utils.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -80,6 +86,30 @@ const OFFLINE_COMMANDS: ReadonlySet<string> = new Set([
 	"-h",
 	"--version",
 	"-v",
+]);
+
+function standaloneWorkspace() {
+	try {
+		const configured = decode(readFileSync(getPaths().configPath, "utf8"), {
+			strict: false,
+		}) as unknown as Config;
+		const { name, standalone } = sourceOf(configured);
+		return standalone && { name, ...standalone };
+	} catch {
+		// Other commands retain their existing handling of a missing/invalid config.
+		return undefined;
+	}
+}
+
+const STANDALONE_COMMANDS: ReadonlySet<Command> = new Set([
+	"show",
+	"pickup",
+	"claim",
+	"work-on",
+	"handoff",
+	"capabilities",
+	"skills",
+	"skill",
 ]);
 
 function printHelp() {
@@ -296,7 +326,24 @@ async function main() {
 		});
 	}
 
+	const pathsOnly = command === "config" && commandArgs[0] === "paths";
+	const help =
+		commandArgs.length === 1 &&
+		(commandArgs[0] === "--help" || commandArgs[0] === "-h");
+	const standalone =
+		dir !== null && !pathsOnly ? standaloneWorkspace() : undefined;
 	try {
+		if (standalone && !help) {
+			if (!STANDALONE_COMMANDS.has(command)) {
+				fail(
+					"refused",
+					`ttt ${command} is not supported in a standalone ${standalone.name} workspace.`,
+				);
+			}
+			standalone.requirePersonalConfig();
+			if (command === "show" && !commandArgs.includes("--remote"))
+				commandArgs.push("--remote");
+		}
 		// An explicit target mismatch must not even create a lease. This preflight
 		// only refuses: personal init rechecks the snapshot it uses under the lease.
 		if (
@@ -322,11 +369,11 @@ async function main() {
 	// env — otherwise we'd mirror the previously-saved key over LINEAR_API_KEY
 	// and the user's shell-level key would appear to point to the saved
 	// workspace.
-	const pathsOnly = command === "config" && commandArgs[0] === "paths";
-	if (dir !== null && !pathsOnly) checkLegacyPersonal(getPaths());
+	if (dir !== null && !pathsOnly && !standalone)
+		checkLegacyPersonal(getPaths());
 	const offlineResume =
 		command === "migrate" && Boolean(verifiedPlan(readMarkerSync()));
-	if (dir !== null && !offlineResume && !pathsOnly) {
+	if (dir !== null && !offlineResume && !pathsOnly && !standalone) {
 		const paths = getPaths();
 		if (
 			(command !== "init" && !OFFLINE_COMMANDS.has(command)) ||
@@ -353,7 +400,8 @@ async function main() {
 		!OFFLINE_COMMANDS.has(command) &&
 		command !== "init" &&
 		!offlineResume &&
-		!pathsOnly
+		!pathsOnly &&
+		!standalone
 	) {
 		await prepareLinearAuth({ lenient: true });
 	}

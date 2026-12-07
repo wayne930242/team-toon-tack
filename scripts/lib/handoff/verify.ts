@@ -137,6 +137,8 @@ export interface PullRequestRead {
 	branch: string;
 	/** Its head branch is in the configured repo, not a fork */
 	sameRepo: boolean;
+	/** When supplied, the current full head reported by the provider. */
+	headSha?: string;
 }
 
 /** Refused unless PR `number` is open with `branch` as its head branch. */
@@ -144,6 +146,7 @@ export function verifyPullRequest(
 	number: number,
 	branch: string,
 	pr: PullRequestRead | null,
+	head?: string,
 ): number {
 	if (!pr)
 		throw new HandoffRefusal(
@@ -159,6 +162,12 @@ export function verifyPullRequest(
 	if (pr.branch !== branch) {
 		throw new HandoffRefusal(
 			`--pr ${number} is the pull request of ${pr.branch}, not ${branch}.`,
+		);
+	}
+	if (pr.headSha !== undefined && pr.headSha !== head) {
+		throw new HandoffRefusal(
+			`--pr ${number} does not hold the verified origin head.`,
+			"conflict",
 		);
 	}
 	return number;

@@ -1,4 +1,9 @@
-import { HELP, parseClaimArgs, resolveIssueIds } from "./claim/args.js";
+import {
+	HELP,
+	NEXT_ALIASES,
+	parseClaimArgs,
+	resolveIssueIds,
+} from "./claim/args.js";
 import {
 	decide,
 	getPendingTasks,
@@ -13,6 +18,8 @@ import {
 	readAtSource,
 	storeClaims,
 } from "./claim/source.js";
+import { createAdapter } from "./lib/adapters/index.js";
+import { type StandaloneSource, sourceOf } from "./lib/adapters/registry.js";
 import { displayTaskFull } from "./lib/display.js";
 import { ticketData } from "./lib/machine/data.js";
 import {
@@ -30,9 +37,10 @@ import {
 	withdrawClaimedTickets,
 } from "./lib/order/store.js";
 import { refuseWithout } from "./lib/source-writes.js";
-import { resolveTicketInputs } from "./lib/ticket-input.js";
+import { resolveTicketInput, resolveTicketInputs } from "./lib/ticket-input.js";
 import {
 	assigneesOf,
+	type Config,
 	getSourceName,
 	getUserIdentities,
 	loadConfig,
@@ -40,6 +48,62 @@ import {
 	loadLocalConfig,
 	type Task,
 } from "./utils.js";
+
+/** A standalone repository has no local cycle or work order to claim into. */
+async function claimStandalone(
+	config: Config,
+	standalone: StandaloneSource,
+	{ positional, dryRun, target }: ReturnType<typeof parseClaimArgs>,
+): Promise<void> {
+	const name = getSourceName(config);
+	if (target)
+		fail("refused", `${name} standalone claim does not support --order.`);
+	if (positional.length !== 1 || NEXT_ALIASES.includes(positional[0])) {
+		fail(
+			"usage",
+			`${name} standalone claim needs exactly one explicit issue ID.`,
+		);
+	}
+	const local = await loadLocalConfig();
+	if (local.status_source !== undefined && local.status_source !== "remote") {
+		fail("refused", `${name} standalone claim requires remote status_source.`);
+	}
+	const ticket = resolveTicketInput(config, positional[0]);
+	const { login, id } = standalone.identityOf(config, local);
+	const adapter = createAdapter(config);
+	if (!adapter.claimIssue || !adapter.authenticateActor) {
+		fail("internal", `${name} claim provider is unavailable.`);
+	}
+	if (dryRun) {
+		await adapter.authenticateActor(login, id);
+		const issue = await adapter.searchIssue(ticket);
+		if (!issue) fail("not_found", `${ticket} not found at the source.`);
+		console.log(`${ticket}: ${issue.status} (dry-run: no changes made)`);
+		result({
+			dryRun: true,
+			ticket,
+			status: issue.status,
+			assignees: issue.assignees,
+		});
+		return;
+	}
+	const outcome = await adapter.claimIssue(
+		{ id: ticket, sourceId: ticket },
+		login,
+		id,
+	);
+	if (outcome.kind === "refused")
+		fail(outcome.errorCode ?? "refused", outcome.reason);
+	if (outcome.kind === "contested")
+		fail("conflict", `${ticket} claim contested by ${outcome.by}.`);
+	console.log(`${ticket}: ${outcome.kind} at ${name}.`);
+	result({
+		dryRun: false,
+		ticket,
+		outcome: outcome.kind,
+		assignees: outcome.assignees,
+	});
+}
 
 async function claim() {
 	const args = process.argv.slice(2);
@@ -53,6 +117,11 @@ async function claim() {
 
 	const config = await loadConfig();
 	refuseWithout(config, "claims", "ttt claim");
+	const { standalone } = sourceOf(config);
+	if (standalone) {
+		await claimStandalone(config, standalone, { positional, dryRun, target });
+		return;
+	}
 	const data = await loadCycleData();
 
 	if (!data) fail("not_found", "No cycle data found. Run ttt sync first.");

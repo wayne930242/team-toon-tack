@@ -2,7 +2,7 @@
 
 [繁體中文](./README.zh-TW.md) | English
 
-`ttt` is a task CLI for Linear, Trello, a local board, GitHub issues, or GitLab issues, built for coding agents such as Claude Code and Codex.
+`ttt` is a task CLI for Linear, Trello, a local board, GitHub issues, GitLab issues, or standalone Forgejo issues, built for coding agents such as Claude Code and Codex.
 Agents can read cycle data from a local TOON cache instead of making repeated API or MCP calls.
 
 ## Why ttt
@@ -204,6 +204,53 @@ The claim is the GitHub claim, with one change: GitLab's write sets the whole as
 On GitLab Free an issue keeps one assignee. Init reads the plan of the project's namespace and writes `source.gitlab.multi_assignee`; when GitLab does not show the plan, it writes `false`.
 With one assignee, a claim of an issue assigned to someone else is refused before any write, and refused again when someone was assigned between the claim's label write and its assignee write, so a claim never replaces another person.
 When `multi_assignee` is `true` but GitLab keeps only one assignee, the claim is refused, takes its label back, and names the key to set to `false`.
+
+### Forgejo (standalone)
+
+Use `ttt config paths` to find this workspace's personal configuration directory outside the checkout.
+Create these files there, not in the checkout or as a shared `.ttt/project.toon`:
+
+`config.toon`:
+
+```toon
+source:
+  type: forgejo
+  forgejo:
+    host: "https://forgejo.example.com"
+    repo: team/app
+    labels:
+      in_progress: doing
+users:
+  alice:
+    login: alice
+```
+
+`local.toon`:
+
+```toon
+current_user: alice
+```
+
+Supply a personal Forgejo token in the calling environment as `FORGEJO_TOKEN`, not in either file.
+TTT invokes the `forge` CLI on PATH (or the trusted absolute path in `TTT_FORGE_PATH`) with that token as `FORGE_TOKEN`.
+It passes `--forge-type forgejo --host <origin> --repo <owner/repo> api --method <method> --include --no-redirect`; JSON requests use `--input -` and stdin.
+The host must be an HTTPS origin, with HTTP allowed only for explicit loopback.
+For writes, the authenticated Forgejo login must match the configured login; if `users.<key>.id` is set, the numeric Forgejo user ID must also match.
+
+```bash
+ttt capabilities
+ttt show APP-42 --remote --toon
+ttt claim APP-42
+ttt handoff APP-42 --branch feat/example --head <sha> --pr 17 --next "Run integration" --dry-run --toon
+```
+
+Claim requires an existing, non-exclusive repository label for `in_progress` and an explicit issue ID.
+Forgejo replaces the whole assignee list: TTT reads and preserves the current roster, writes once, and checks the result, but it cannot make another client's concurrent edit atomic.
+Handoff checks the Forgejo PR's full head SHA against the fetched origin head when `--pr` is supplied.
+From a fixture or repository checkout, replace `ttt` with `bun --no-env-file /path/to/team-toon-tack/bin/cli.ts` to run the source CLI without loading the checkout's `.env`.
+After a person approves the exact preview, repeat the handoff with its `--digest` and `--at` in place of `--dry-run --toon`; the digest includes the target issue URL.
+Forgejo does not support `init`, `sync`, work orders, `done` or issue closure, `--release`, raw comments, or other issue mutations through TTT.
+Use the CLI directly; installed `pi-team-work` setup and routing do not support this source.
 
 ### GitHub and GitLab labels
 

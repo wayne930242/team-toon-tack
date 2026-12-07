@@ -113,6 +113,8 @@ export interface SourceConfig {
 	github?: GitHubSourceConfig;
 	// GitLab: the one project this workspace takes plain issues from
 	gitlab?: GitLabSourceConfig;
+	/** Forgejo: one repository configured in personal settings */
+	forgejo?: import("./lib/adapters/forgejo-config.js").ForgejoSourceConfig;
 }
 
 /** `source.github` in config.toon. */

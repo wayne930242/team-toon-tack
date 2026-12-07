@@ -11,7 +11,8 @@ export type TaskSourceType =
 	| "trello"
 	| "local"
 	| "github"
-	| "gitlab";
+	| "gitlab"
+	| "forgejo";
 
 // ============================================
 // Source-agnostic data types
@@ -91,7 +92,7 @@ export interface SourceComment {
 	/**
 	 * The source's id of the author, where `user` is a display name: a
 	 * configured user with this id is the author (Linear, Trello, the local
-	 * board). Forges leave it out: their `user` is the login itself
+	 * board). Forgejo pairs this id with the API login; other forges use the login.
 	 */
 	authorId?: string;
 	/** Posted through the GitHub App whose installation token ttt runs as */
@@ -110,11 +111,11 @@ export interface SourceRelation {
 }
 
 /**
- * Where a forge ticket lives: GitHub or GitLab, the host, the repo or
+ * Where a forge ticket lives: the provider, the host, the repo or
  * project path, and the issue's number there (GitLab: its IID).
  */
 export interface TicketRef {
-	provider: "github" | "gitlab";
+	provider: "github" | "gitlab" | "forgejo";
 	host: string;
 	project: string;
 	number: number;
@@ -166,6 +167,8 @@ export interface PullRequestState {
 	open: boolean;
 	branch: string;
 	sameRepo: boolean;
+	/** Providers reporting a full head SHA require it to match the verified git head. */
+	headSha?: string;
 }
 
 /**
@@ -391,6 +394,7 @@ export interface TaskSourceAdapter {
 	claimIssue?(
 		issue: Pick<SourceIssue, "id" | "sourceId">,
 		me: string,
+		id?: string,
 	): Promise<ClaimOutcome>;
 
 	/**
@@ -416,6 +420,11 @@ export interface TaskSourceAdapter {
 	 * sources without them.
 	 */
 	readPullBody?(number: number): Promise<string | null>;
+
+	/** Standalone sources bind handoff preview/post to a verified tracker actor. */
+	authenticateActor?(login: string, id?: string): Promise<void>;
+	/** Only called by the native handoff approval path, not by `ttt comment`. */
+	postHandoff?(sourceId: string, body: string): Promise<SourceWrite>;
 
 	/** Replace a pull or merge request's description with `body`. */
 	writePullBody?(number: number, body: string): Promise<void>;

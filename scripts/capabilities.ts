@@ -2,12 +2,7 @@
 import { readFileSync } from "node:fs";
 import { decode, encode } from "@toon-format/toon";
 import { readForgeAuth } from "./lib/adapters/forge/auth.js";
-import {
-	githubRepoOf,
-	gitlabProjectOf,
-	SOURCES,
-	sourceOf,
-} from "./lib/adapters/registry.js";
+import { forgeRepoOf, SOURCES, sourceOf } from "./lib/adapters/registry.js";
 import { fail, result } from "./lib/machine/index.js";
 import { getPaths } from "./lib/paths.js";
 /**
@@ -61,12 +56,7 @@ function readConfig(): Config | null {
 function workspaceOf(config: Config | null) {
 	if (!config) return null;
 	const entry = sourceOf(config);
-	const forge =
-		entry.type === "github"
-			? githubRepoOf(config)
-			: entry.type === "gitlab"
-				? gitlabProjectOf(config)
-				: undefined;
+	const forge = forgeRepoOf(config);
 	return {
 		source: entry.type,
 		name: entry.name,
@@ -74,7 +64,9 @@ function workspaceOf(config: Config | null) {
 			? {
 					project: forge.project,
 					key: forge.key,
-					auth: readForgeAuth(getPaths().localPath).mode,
+					auth: entry.standalone
+						? "token"
+						: readForgeAuth(getPaths().localPath).mode,
 				}
 			: {}),
 		capabilities: entry.capabilitiesOf(config),

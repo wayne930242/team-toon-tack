@@ -56,6 +56,8 @@ async function init() {
 		return;
 	}
 	let options = parseArgs(args);
+	if (options.source && SOURCES[options.source].standalone)
+		await SOURCES[options.source].loadInit();
 	const paths = getPaths({ search: false });
 	if (isResolveInit("init", args)) {
 		checkedProject(paths);
@@ -252,6 +254,7 @@ async function init() {
 			"usage",
 			"--json and label creation options require --source github or --source gitlab.",
 		);
+	const flow = await SOURCES[source].loadInit();
 	ensurePersonalDir(personal);
 	await mergeLegacyEnv();
 	const initPaths: InitPaths = {
@@ -259,7 +262,6 @@ async function init() {
 		persist,
 		legacyConfigPath: legacy ? paths.configPath : undefined,
 	};
-	const flow = await SOURCES[source].loadInit();
 	await flow(options, initPaths);
 }
 // A plain error init throws refuses an option or a setting: usage
