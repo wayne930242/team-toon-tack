@@ -92,7 +92,7 @@ async function comment() {
 	if (args.includes("--help") || args.includes("-h")) {
 		console.log(`Usage: ttt comment [issue-id] -m <message> | --file <path|->
 
-Add a comment to a Linear, Trello, GitHub, or GitLab issue.
+Add a comment to an issue.
 
 Arguments:
   issue-id              Issue ID (e.g., MP-624). If omitted, uses current in-progress task.
@@ -162,7 +162,7 @@ Examples:
 	}
 
 	const adapter = createAdapter(config);
-	const added = await adapter.addComment(sourceId, message);
+	const added = await adapter.addComment(sourceId, message, issueId);
 
 	if (added.success) {
 		const sourceName = getSourceName(config);

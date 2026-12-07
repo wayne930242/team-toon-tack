@@ -60,15 +60,16 @@ function workspaceOf(config: Config | null) {
 	return {
 		source: entry.type,
 		name: entry.name,
-		...(forge
-			? {
-					project: forge.project,
-					key: forge.key,
-					auth: entry.standalone
-						? "token"
-						: readForgeAuth(getPaths().localPath).mode,
-				}
-			: {}),
+		...(entry.describe?.(config) ??
+			(forge
+				? {
+						project: forge.project,
+						key: forge.key,
+						auth: entry.standalone
+							? "token"
+							: readForgeAuth(getPaths().localPath).mode,
+					}
+				: {})),
 		capabilities: entry.capabilitiesOf(config),
 	};
 }

@@ -285,6 +285,10 @@ async function handoff(): Promise<void> {
 	const args = parseHandoffArgs(argv);
 	const config = await loadConfig();
 	const localConfig = await loadLocalConfig();
+	if (sourceOf(config).explicitRemoteClaim && (args.release || args.order))
+		throw new HandoffRefusal(
+			"This source supports standalone handoff only, without --release or --order.",
+		);
 	const ticket = resolveTicketInput(config, args.ticket as string);
 	const { name, standalone } = sourceOf(config);
 	if (standalone && (args.order !== undefined || args.release)) {
@@ -398,7 +402,7 @@ async function handoff(): Promise<void> {
 	}
 	const posted = adapter.postHandoff
 		? await adapter.postHandoff(issue.sourceId, body)
-		: await adapter.addComment(issue.sourceId, body);
+		: await adapter.addComment(issue.sourceId, body, issue.id);
 	if (!posted.success) {
 		throw new HandoffRefusal(
 			args.release

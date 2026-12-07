@@ -12,7 +12,8 @@ export type TaskSourceType =
 	| "local"
 	| "github"
 	| "gitlab"
-	| "forgejo";
+	| "forgejo"
+	| "plane";
 
 // ============================================
 // Source-agnostic data types
@@ -140,6 +141,8 @@ export interface SourceIssue {
 	assignees: string[];
 	/** A forge ticket's place at its host */
 	ref?: TicketRef;
+	/** Binding of a cached row to its source and exact issue identity, when required. */
+	sourceBinding?: string;
 	/** The number names a pull or merge request, not an issue */
 	isPullRequest?: boolean;
 	priority: number; // Normalized to 0-4 (0=none, 1=urgent, 2=high, 3=medium, 4=low)
@@ -350,7 +353,14 @@ export interface TaskSourceAdapter {
 	/**
 	 * Add a comment to an issue
 	 */
-	addComment(sourceId: string, body: string): Promise<SourceWrite>;
+	addComment(
+		sourceId: string,
+		body: string,
+		ticketId?: string,
+	): Promise<SourceWrite>;
+
+	/** Additional actor verification before an explicit remote claim or re-claim. */
+	verifyMutationActor?(): Promise<void>;
 
 	/**
 	 * Create a new issue/card

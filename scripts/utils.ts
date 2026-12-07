@@ -28,6 +28,7 @@ import {
 import { classify, describeError, exitAs, fail } from "./lib/machine/index.js";
 import { refuseDuringMigration } from "./lib/migration-marker.js";
 import { type AncestorSearch, getPaths } from "./lib/paths.js";
+import type { PlaneConfig } from "./lib/plane/http.js";
 import {
 	effectiveConfig,
 	effectiveLocal,
@@ -115,6 +116,7 @@ export interface SourceConfig {
 	gitlab?: GitLabSourceConfig;
 	/** Forgejo: one repository configured in personal settings */
 	forgejo?: import("./lib/adapters/forgejo-config.js").ForgejoSourceConfig;
+	plane?: PlaneConfig;
 }
 
 /** `source.github` in config.toon. */
@@ -237,6 +239,8 @@ export interface Task {
 	assignees?: string[];
 	/** A forge ticket's place at its host */
 	ref?: TicketRef;
+	/** Binding of a cached row to its source and exact issue identity, when required. */
+	sourceBinding?: string;
 	priority: number;
 	labels: string[];
 	branch?: string;

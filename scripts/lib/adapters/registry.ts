@@ -9,6 +9,8 @@ import type { Config, LocalConfig, UserConfig } from "../../utils.js";
 import type { InitOptions, InitPaths } from "../init/types.js";
 import { exitAs, TttError } from "../machine/index.js";
 import { registerSecret } from "../machine/redact.js";
+import { ISSUE_KEY } from "../plane/http.js";
+import { planeConfigOf, planeTicketId } from "../plane/scope.js";
 import type { SyncOptions } from "../sync/linear.js";
 import { workspaceTransport } from "./forge/auth.js";
 import { forgeCapabilities, forgeMissingCapability } from "./forge/entry.js";
@@ -31,6 +33,7 @@ import { GitLabAdapter } from "./gitlab-adapter.js";
 import { LinearAdapter } from "./linear-adapter.js";
 import { searchLinearText } from "./linear-text-search.js";
 import { LocalAdapter } from "./local-adapter.js";
+import { describePlane, planeAdapter } from "./plane-entry.js";
 import { TrelloAdapter } from "./trello-adapter.js";
 import type {
 	IssueTextSearch,
@@ -121,6 +124,14 @@ export interface SourceEntry {
 	createAdapter: (config: Config) => TaskSourceAdapter;
 	/** Search titles and descriptions across configured teams, when supported. */
 	searchText?: (options: IssueTextSearch) => Promise<SourceIssue[]>;
+	/** The source takes settings only from personal init, never project.toon. */
+	privateSettings?: boolean;
+	/** No inferred, local-only or work-order claims. */
+	explicitRemoteClaim?: boolean;
+	/** When show takes a positional, always validate it as a source ticket. */
+	strictShowTicket?: boolean;
+	/** Workspace metadata for offline capabilities. */
+	describe?: (config: Config) => { project: string; key: string; auth: string };
 	/** The init flow, loaded when `ttt init` runs */
 	loadInit: () => Promise<InitFlow>;
 	/** The sync, loaded when `ttt sync` runs; null when there is nothing to pull */
@@ -445,6 +456,51 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 			);
 		},
 		ownerIdentity: byLogin,
+	},
+	plane: {
+		type: "plane",
+		name: "Plane",
+		menu: {
+			label: "Plane (preview)",
+			description: "Work items in one Plane project, using a personal API key",
+		},
+		singleIssueId: ISSUE_KEY,
+		parseTicketInput: (input, config) => {
+			const id = planeTicketId(input, planeConfigOf(config));
+			return id
+				? { ok: true, id }
+				: {
+						ok: false,
+						reason:
+							"Use an issue identifier of the configured Plane project (e.g. DEV-42).",
+					};
+		},
+		capabilitiesOf: () => ({
+			cycles: false,
+			parents: false,
+			creatorFilter: false,
+			completionModes: false,
+			fullReadBack: false,
+			createNeedsCycleData: false,
+			appActor: false,
+			localBoard: false,
+			handsOutUnassigned: false,
+			claims: true,
+			reviews: false,
+			cancels: false,
+			priorities: false,
+			multiAssignee: true,
+			linearConfig: false,
+			pullDescriptions: false,
+		}),
+		createAdapter: planeAdapter,
+		loadInit: async () => (await import("../init/plane-init.js")).initPlane,
+		loadSync: async () => (await import("../plane/sync.js")).syncPlane,
+		ownerIdentity: (user) => user.id,
+		privateSettings: true,
+		explicitRemoteClaim: true,
+		strictShowTicket: true,
+		describe: describePlane,
 	},
 };
 

@@ -84,7 +84,7 @@ async function declare(argv: string[]) {
 			(c) => c.body === body && signedBy(c, by, author(c)),
 		) ?? false;
 	if (!alreadyPosted) {
-		const post = await adapter.addComment(issue.sourceId, body);
+		const post = await adapter.addComment(issue.sourceId, body, issue.id);
 		if (!post.success)
 			throw new HandoffRefusal(
 				`posting the declaration failed: ${post.error}`,

@@ -259,6 +259,31 @@ TTT 每次修改負責人前都會讀取清單，寫入後也會驗證，但讀�
 TTT 的 Forgejo 來源不支援 `init`、`sync`、工單、`done` 或關閉 issue、`--release`、一般留言或其他 issue 寫入。
 請直接使用 CLI；既有的 `pi-team-work` 設定和指令路由不支援這個來源。
 
+### Plane（預覽）
+
+在環境中設定 `PLANE_API_KEY`，使用該專案現有成員的個人 API 金鑰。
+ttt 只在私人設定中儲存目標及金鑰持有人的 ID，不會儲存金鑰。
+
+```bash
+ttt init --source plane --workspace lab --project DEV -y
+ttt sync
+ttt show DEV-42 --remote
+ttt claim DEV-42
+ttt comment DEV-42 -m "Verified the fix"
+```
+
+自架站請用 `--base-url` 指定 HTTPS API origin。
+初始化時使用專案代號或 UUID；操作票件時使用完整票號，例如 `DEV-42`。
+`ttt show` 讀取本機快取；加上 `--remote` 可即時查看資料和留言。
+列表和拉取預設只追蹤金鑰持有人的票；`sync --all` 只放寬狀態篩選，不放寬負責人篩選。
+要張貼已驗證的交接留言，請先用獨立的 `ttt handoff` 預覽，然後用預覽給出的摘要值張貼。
+
+明確指定票號領票會把待辦或未開始的票移到已開始狀態，並指派給金鑰持有人。
+ttt 會拒絕已指派他人的票，但 Plane 沒有條件式領票 API，因此仍可能在最後一次讀取後遇到其他寫入。
+如果寫入失敗且結果不明，請先讀取該票再重試。
+此預覽不支援共用設定、OAuth、週期、附件、父票或關聯編輯、工單自動化、取消領票，或透過 `sync --update` 推送變更。
+也不支援建立、編輯、指派、領票以外的狀態變更或關閉票件。
+
 ### GitHub 與 GitLab 標籤
 
 互動式初始化時，每個狀態都能選擇既有標籤、建立新標籤，或暫不綁定。

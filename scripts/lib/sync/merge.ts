@@ -159,6 +159,10 @@ export function mergeTicket(
 	reviewPushedAt?: string,
 ): Task | undefined {
 	if (!local) return base ? undefined : read.task;
+	// A source may bind an issue to a stronger identity than its display ID.
+	// Never carry local state to a different issue reusing that ID.
+	if (local.sourceBinding !== read.task.sourceBinding)
+		return local.sourceBinding !== base?.sourceBinding ? local : read.task;
 	const b = base as Fields | undefined;
 	const l = local as unknown as Fields;
 	const r = read.task as unknown as Fields;

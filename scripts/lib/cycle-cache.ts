@@ -13,15 +13,29 @@ import fs from "node:fs/promises";
 // decode uses { strict: false } because encode() produces inline arrays
 // that strict mode rejects (RangeError: Expected 0 inline array items).
 import { decode, encode } from "@toon-format/toon";
-import type { CycleData, Task } from "../utils.js";
+import type { Config, CycleData, Task } from "../utils.js";
 import { writeFileAtomic } from "./atomic-file.js";
 import { withFileLock } from "./file-lock.js";
-import type { ErrorCode } from "./machine/index.js";
+import { type ErrorCode, TttError } from "./machine/index.js";
 import { refuseDuringMigration } from "./migration-marker.js";
 import { getPaths } from "./paths.js";
+import { planeCacheView } from "./plane/scope.js";
+
+async function readCacheConfig(
+	configPath: string,
+): Promise<Config | undefined> {
+	try {
+		return decode(await fs.readFile(configPath, "utf8"), {
+			strict: false,
+		}) as unknown as Config;
+	} catch {
+		// No usable settings: no Plane row has a verified destination.
+		return undefined;
+	}
+}
 
 export async function loadCycleData(): Promise<CycleData | null> {
-	const { cyclePath } = getPaths();
+	const { cyclePath, configPath } = getPaths();
 	try {
 		await fs.access(cyclePath);
 	} catch {
@@ -29,7 +43,9 @@ export async function loadCycleData(): Promise<CycleData | null> {
 	}
 	try {
 		const fileContent = await fs.readFile(cyclePath, "utf-8");
-		return decode(fileContent, { strict: false }) as unknown as CycleData;
+		const data = decode(fileContent, { strict: false }) as unknown as CycleData;
+		const config = await readCacheConfig(configPath);
+		return { ...data, tasks: planeCacheView(data.tasks, config) };
 	} catch (error) {
 		console.error(
 			`Warning: Failed to decode ${cyclePath}: ${error instanceof Error ? error.message : error}`,
@@ -65,6 +81,15 @@ export async function updateCycleData(
 			const current = await loadCycleData();
 			const next = change(current);
 			if (!next) return current;
+			if (
+				next.tasks.some((task) => task.sourceBinding) &&
+				planeCacheView(next.tasks, await readCacheConfig(getPaths().configPath))
+					.length !== next.tasks.length
+			)
+				throw new TttError(
+					"conflict",
+					"Cache target changed during this command. No ticket cache was written.",
+				);
 			await saveCycleData(next);
 			return next;
 		},
@@ -92,6 +117,7 @@ export const FIELD_GROUP = {
 	assignee: "source",
 	assignees: "source",
 	ref: "source",
+	sourceBinding: "source",
 	priority: "source",
 	points: "source",
 	labels: "source",

@@ -117,16 +117,26 @@ async function claim() {
 
 	const config = await loadConfig();
 	refuseWithout(config, "claims", "ttt claim");
-	const { standalone } = sourceOf(config);
+	const { standalone, explicitRemoteClaim } = sourceOf(config);
 	if (standalone) {
 		await claimStandalone(config, standalone, { positional, dryRun, target });
 		return;
 	}
+	const localConfig = await loadLocalConfig();
+	if (
+		explicitRemoteClaim &&
+		(target ||
+			!positional.length ||
+			NEXT_ALIASES.includes(positional[0]) ||
+			localConfig.status_source !== "remote")
+	)
+		fail(
+			"refused",
+			`${getSourceName(config)} requires explicit ticket IDs in remote mode, without a work order.`,
+		);
 	const data = await loadCycleData();
 
 	if (!data) fail("not_found", "No cycle data found. Run ttt sync first.");
-
-	const localConfig = await loadLocalConfig();
 	const pendingTasks = getPendingTasks(data, config, localConfig);
 
 	const issueIds = resolveTicketInputs(

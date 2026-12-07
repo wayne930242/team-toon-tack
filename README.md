@@ -259,6 +259,31 @@ After a person approves the exact preview, repeat the handoff with its `--digest
 Forgejo does not support `init`, `sync`, work orders, `done` or issue closure, `--release`, raw comments, or other issue mutations through TTT.
 Use the CLI directly; installed `pi-team-work` setup and routing do not support this source.
 
+### Plane (preview)
+
+Set `PLANE_API_KEY` in your environment to a personal API key belonging to an active member of the project.
+ttt stores the target and the key owner's ID in private settings, never the key.
+
+```bash
+ttt init --source plane --workspace lab --project DEV -y
+ttt sync
+ttt show DEV-42 --remote
+ttt claim DEV-42
+ttt comment DEV-42 -m "Verified the fix"
+```
+
+For a self-hosted instance, pass its HTTPS API origin with `--base-url`.
+Use a project key or UUID at init, and the full issue key (such as `DEV-42`) in ticket commands.
+`ttt show` reads the local cache; add `--remote` for live data and comments.
+The default list and pull track the PAT owner's issues; `sync --all` lifts the status filter, not the assignee filter.
+Use a standalone `ttt handoff` preview and its digest to post a verified handoff comment.
+
+An explicit claim moves a backlog or unstarted item to a started state and assigns it to the PAT owner.
+ttt refuses items already assigned to another member, but Plane does not provide a conditional claim, so another write can race the last read.
+If a write fails with an unknown outcome, read the issue before retrying.
+This preview does not support shared settings, OAuth, cycles, attachments, parent or relation edits, work-order automation, releasing a claim, or pushing changes with `sync --update`.
+Other issue mutations, including create, edit, assign, status changes outside claim, and close, are not supported.
+
 ### GitHub and GitLab labels
 
 Interactive init lets you bind an existing label, create one, or leave the status unmapped.

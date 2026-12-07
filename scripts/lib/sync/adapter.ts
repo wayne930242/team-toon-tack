@@ -335,6 +335,9 @@ export async function syncThroughAdapter(
 					),
 					...assigneeFields(issue, userEmails),
 					...(issue.ref ? { ref: { ...issue.ref } } : {}),
+					...(issue.sourceBinding
+						? { sourceBinding: issue.sourceBinding }
+						: {}),
 					priority: issue.priority,
 					labels: issue.labels,
 					description: issue.description,
