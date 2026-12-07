@@ -276,5 +276,6 @@ test.skipIf(!enabled)(
 			rmSync(root, { recursive: true, force: true });
 		}
 	},
-	180_000,
+	// A full run took about 177 s on Plane Cloud in 2026-12.
+	300_000,
 );
