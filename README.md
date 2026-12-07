@@ -235,6 +235,7 @@ Supply a personal Forgejo token in the calling environment as `FORGEJO_TOKEN`, n
 TTT calls the Forgejo REST API directly, sends the token only in the Authorization header, and does not follow redirects.
 Set `FORGE_READ_ONLY=true` to allow reads and block all Forgejo writes before they are sent.
 The host must be an HTTPS origin, with HTTP allowed only for explicit loopback.
+For a private certificate authority, point `NODE_EXTRA_CA_CERTS` at its PEM file before starting TTT under Node; TLS verification stays enabled.
 For writes, the authenticated Forgejo login must match the configured login; if `users.<key>.id` is set, the numeric Forgejo user ID must also match.
 
 ```bash

@@ -235,6 +235,7 @@ current_user: alice
 TTT 直接呼叫 Forgejo REST API，只在 Authorization 標頭傳送權杖，也不會跟隨重新導向。
 設定 `FORGE_READ_ONLY=true` 可保留讀取功能，並在送出請求前阻擋所有 Forgejo 寫入。
 主機必須是 HTTPS origin，只有明確的 loopback 位址可以用 HTTP。
+若使用私有憑證授權單位，請在 Node 啟動 TTT 前，將 `NODE_EXTRA_CA_CERTS` 指向該 CA 的 PEM 檔；TLS 驗證仍會啟用。
 寫入前，已驗證的 Forgejo 帳號必須和設定的帳號相符；如果設定了 `users.<key>.id`，Forgejo 的數字使用者 ID 也必須相符。
 
 ```bash

@@ -79,7 +79,6 @@ function requestOnce(
 				rejectUnauthorized: true,
 				signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 				headers: {
-					Authorization: `token ${token}`,
 					Accept: "application/json",
 					...(payload === undefined
 						? {}
@@ -129,6 +128,8 @@ function requestOnce(
 		);
 		request.on("error", () => reject(failed()));
 		request.on("close", () => reject(failed()));
+		// NODE_DEBUG=https can print the connection options before TLS setup.
+		request.setHeader("Authorization", `token ${token}`);
 		request.end(payload);
 	});
 }

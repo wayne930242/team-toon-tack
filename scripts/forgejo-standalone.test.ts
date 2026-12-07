@@ -232,6 +232,21 @@ describe("standalone Forgejo over native HTTP", () => {
 			expect(shown.stderr + shown.stdout).toContain("Standalone ticket");
 			expect(shown.status).toBe(0);
 			expect(writes(f)).toEqual([]);
+
+			// Use the plain loopback fixture as a deliberately failed TLS endpoint.
+			f.config.source.forgejo.host = f.origin.replace("http:", "https:");
+			writeFileSync(f.configPath, encode(f.config));
+			const debug = await f.invoke(
+				["show", "7", "--remote"],
+				{
+					NODE_DEBUG: "https",
+				},
+				["node", path.join(trusted, "dist/bin/cli.js")],
+			);
+			expect(debug.error).toBeUndefined();
+			expect(debug.status).not.toBe(0);
+			expect(debug.stderr.includes("createConnection")).toBe(true);
+			expect((debug.stderr + debug.stdout).includes(FIXTURE_TOKEN)).toBe(false);
 		},
 		CLI_TEST_TIMEOUT,
 	);
