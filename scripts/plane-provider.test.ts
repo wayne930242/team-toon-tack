@@ -107,6 +107,26 @@ function work(root: string) {
 	};
 }
 
+function retainedOrder(base: string) {
+	const dir = path.join(base, "orders/old-tracker");
+	mkdirSync(dir, { recursive: true });
+	const file = path.join(dir, "2026-11-30-a.toon");
+	const snapshot = `id: old-tracker/2026-11-30-a
+owner: tester@box
+stage: open
+rev: 1
+train:
+tickets[1]:
+  - id: DEV-1
+    state: in-progress
+    tests[0]:
+log[1]{at,by,event}:
+  "2026-11-30T01:00:00.000Z",tester@box,opened
+`;
+	writeFileSync(file, snapshot);
+	return () => expect(readFileSync(file, "utf8")).toBe(snapshot);
+}
+
 function readToon<T>(file: string): T {
 	return decode(readFileSync(file, "utf8"), { strict: false }) as unknown as T;
 }
@@ -360,6 +380,7 @@ test("standalone handoff keeps the generic digest check and reads back the authe
 		git("--git-dir", origin, "fetch", ws.cwd, "work:work");
 		const head = git("rev-parse", "HEAD");
 		json(await ws.init(api.origin));
+		const orderUnchanged = retainedOrder(ws.base);
 		const args = [
 			"handoff",
 			"DEV-1",
@@ -369,6 +390,8 @@ test("standalone handoff keeps the generic digest check and reads back the authe
 			head,
 			"--next",
 			"Verify fixture",
+			"--risk",
+			`light @ ${head} | scope: Plane fixture | signals: verified head`,
 			"--json",
 		];
 		const preview = json(await ws.run([...args, "--dry-run"]));
@@ -410,6 +433,7 @@ test("standalone handoff keeps the generic digest check and reads back the authe
 			handoffs: [{ by: ALICE, next: "Verify fixture" }],
 		});
 		expect(api.writes()).toHaveLength(1);
+		orderUnchanged();
 	}));
 
 test("risk declaration confirmation binds the origin and deduplicates signed readbacks", () =>
@@ -418,6 +442,7 @@ test("risk declaration confirmation binds the origin and deduplicates signed rea
 		const other = planeFixture();
 		try {
 			json(await ws.init(api.origin));
+			const orderUnchanged = retainedOrder(ws.base);
 			const risk = `medium @ ${"a".repeat(40)} | scope: Plane preview | signals: scoped write`;
 			const args = ["declare", "DEV-1", "--risk", risk, "--json"];
 			const preview = json(await ws.run([...args, "--dry-run"]));
@@ -461,6 +486,7 @@ test("risk declaration confirmation binds the origin and deduplicates signed rea
 				json(await ws.run(["show", "DEV-1", "--remote", "--json"])),
 			).toMatchObject({ risk: nextRisk });
 			expect(api.writes()).toHaveLength(2);
+			orderUnchanged();
 		} finally {
 			other.close();
 		}
