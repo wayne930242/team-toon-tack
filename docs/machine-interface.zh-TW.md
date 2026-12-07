@@ -167,7 +167,7 @@ stderr 上的錯誤只顯示訊息與代碼；其他物件只顯示種類。
 |------|------|
 | `initialized` | boolean |
 | `aborted` | boolean，只在拒絕覆寫時出現 |
-| `source` | `linear`、`trello`、`local`、`github` 或 `gitlab` |
+| `source` | `linear`、`trello`、`local`、`github`、`gitlab` 或 `plane` |
 | `team` | string |
 | `user` | string 或 string[] |
 | `shared` | boolean：`project.toon` 共用 |
