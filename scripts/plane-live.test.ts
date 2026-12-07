@@ -13,6 +13,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { decode } from "@toon-format/toon";
 import { UUID } from "./lib/plane/http.js";
 
 const enabled = process.env.TTT_PLANE_E2E === "1";
@@ -24,7 +25,8 @@ const CLI = path.join(import.meta.dir, "../bin/cli.ts");
 
 async function plane(method: string, route: string, body?: unknown) {
 	const response = await fetch(
-		`${baseUrl}/api/v1/workspaces/${workspace}/${route}`,
+		// `users/me/` is the one route outside the workspace.
+		`${baseUrl}/api/v1/${route === "users/me/" ? route : `workspaces/${workspace}/${route}`}`,
 		{
 			method,
 			headers: {
@@ -39,6 +41,41 @@ async function plane(method: string, route: string, body?: unknown) {
 	if (!response.ok)
 		throw new Error(`Plane ${method} failed (HTTP ${response.status}).`);
 	return (await response.json()) as Record<string, unknown>;
+}
+
+/** Every row of a Plane list, following its cursors. */
+async function all(route: string): Promise<Record<string, unknown>[]> {
+	const rows: Record<string, unknown>[] = [];
+	const seen = new Set<string>();
+	let cursor = "";
+	for (;;) {
+		const page = await plane(
+			"GET",
+			cursor ? `${route}?cursor=${encodeURIComponent(cursor)}` : route,
+		);
+		if (Array.isArray(page)) return page as Record<string, unknown>[];
+		rows.push(...((page.results as Record<string, unknown>[]) ?? []));
+		if (page.next_page_results !== true) return rows;
+		cursor = String(page.next_cursor ?? "");
+		if (!cursor || seen.has(cursor))
+			throw new Error(`Plane pagination for ${route} did not advance.`);
+		seen.add(cursor);
+	}
+}
+
+const idOf = (value: unknown) =>
+	value && typeof value === "object"
+		? String((value as { id?: unknown }).id)
+		: String(value);
+
+/** The TOON document `ttt show --toon` prints after its progress line. */
+function showDocument(stdout: string) {
+	const start = stdout.search(/^ticket:/m);
+	expect(start).toBeGreaterThanOrEqual(0);
+	return decode(stdout.slice(start), { strict: false }) as {
+		ticket: { id: string; status: string };
+		handoffs: Record<string, unknown>[];
+	};
 }
 
 async function sh(cwd: string, cmd: string[], env: Record<string, string>) {
@@ -72,6 +109,12 @@ test.skipIf(!enabled)(
 		)
 			throw new Error(
 				"Set PLANE_API_KEY and valid TTT_PLANE_E2E_WORKSPACE and TTT_PLANE_E2E_PROJECT values.",
+			);
+		// A key pasted into a selector would reach process arguments; refuse
+		// before spawning anything, without echoing either value.
+		if (workspace.includes(key) || project.includes(key))
+			throw new Error(
+				"TTT_PLANE_E2E_WORKSPACE or TTT_PLANE_E2E_PROJECT contains the API key.",
 			);
 		const root = mkdtempSync(path.join(tmpdir(), "ttt-plane-live-"));
 		try {
@@ -131,12 +174,11 @@ test.skipIf(!enabled)(
 			expect(init.code, init.stderr).toBe(0);
 
 			// The project's own identifier, as Plane numbers its work items.
-			const projects = (await plane("GET", "projects/")) as {
-				results?: { id: string; identifier: string; name: string }[];
-			};
-			const matches = projects.results?.filter((p) => p.identifier === project);
-			const target = matches?.[0];
-			if (matches?.length !== 1 || !target || !UUID.test(target.id))
+			const matches = (await all("projects/")).filter(
+				(p) => p.identifier === project,
+			) as { id: string; identifier: string }[];
+			const target = matches[0];
+			if (matches.length !== 1 || !target || !UUID.test(target.id))
 				throw new Error(
 					"Expected exactly one Plane project with the requested identifier.",
 				);
@@ -157,9 +199,14 @@ test.skipIf(!enabled)(
 				);
 			const ticket = `${target.identifier}-${created.sequence_id}`;
 			const itemPath = `projects/${projectId}/work-items/${created.id}/`;
-			const comments = async () =>
-				((await plane("GET", `${itemPath}comments/`)).results as unknown[])
-					.length;
+			const comments = () => all(`${itemPath}comments/`);
+			const viewer = idOf((await plane("GET", "users/me/")).id);
+			const started = new Map(
+				(await all(`projects/${projectId}/states/`))
+					.filter((s) => s.group === "started")
+					.map((s) => [String(s.id), String(s.name)]),
+			);
+			expect(started.size).toBeGreaterThan(0);
 
 			const shown = await ttt(["show", ticket, "--remote", "--toon"]);
 			expect(shown.code, shown.stderr).toBe(0);
@@ -170,10 +217,14 @@ test.skipIf(!enabled)(
 			const claimed = await ttt(["claim", ticket]);
 			expect(claimed.code, claimed.stderr).toBe(0);
 			const item = await plane("GET", itemPath);
-			expect((item.assignees as unknown[]).length).toBe(1);
+			expect((item.assignees as unknown[]).map(idOf)).toEqual([viewer]);
+			const state = idOf(item.state);
+			expect(started.has(state)).toBe(true);
 			const assigned = await ttt(["show", ticket, "--remote", "--toon"]);
 			expect(assigned.code, assigned.stderr).toBe(0);
-			expect(assigned.stdout).toContain("status: In Progress");
+			expect(showDocument(assigned.stdout).ticket.status).toBe(
+				started.get(state),
+			);
 
 			const handoff = [
 				"handoff",
@@ -187,7 +238,7 @@ test.skipIf(!enabled)(
 			];
 			const preview = await ttt([...handoff, "--dry-run"]);
 			expect(preview.code, preview.stderr).toBe(0);
-			expect(await comments()).toBe(0);
+			expect(await comments()).toHaveLength(0);
 			const digest = preview.stdout.match(/^digest: (\S+)$/m)?.[1] ?? "";
 			// The summary line, not the quoted `at:` inside the TOON block.
 			const at = preview.stdout.match(/^at: ([^"\s]+)$/m)?.[1] ?? "";
@@ -195,15 +246,32 @@ test.skipIf(!enabled)(
 
 			const posted = await ttt([...handoff, "--digest", digest, "--at", at]);
 			expect(posted.code, posted.stderr).toBe(0);
-			expect(await comments()).toBe(1);
+			const stored = await comments();
+			expect(stored).toHaveLength(1);
+			expect(idOf(stored[0].actor)).toBe(viewer);
+			expect(String(stored[0].comment_html)).toContain(
+				"Verify the Plane handoff readback.",
+			);
 			const replay = await ttt([...handoff, "--digest", digest, "--at", at]);
 			expect(replay.code, replay.stderr).toBe(0);
 			expect(replay.stdout + replay.stderr).toContain("posted already");
-			expect(await comments()).toBe(1);
+			expect(await comments()).toHaveLength(1);
 
+			// The stored comment parses back to exactly the previewed block.
 			const readback = await ttt(["show", ticket, "--remote", "--toon"]);
 			expect(readback.code, readback.stderr).toBe(0);
-			expect(readback.stdout).toContain(`head: ${head}`);
+			const { handoffs } = showDocument(readback.stdout);
+			expect(handoffs).toHaveLength(1);
+			expect(handoffs[0]).toMatchObject({
+				ticket,
+				by: viewer,
+				at,
+				branch: "e2e-demo",
+				head,
+				next: "Verify the Plane handoff readback.",
+				tests: [],
+				blockers: [],
+			});
 		} finally {
 			rmSync(root, { recursive: true, force: true });
 		}
