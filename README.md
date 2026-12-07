@@ -245,9 +245,15 @@ ttt handoff APP-42 --branch feat/example --head <sha> --pr 17 --next "Run integr
 ```
 
 Claim requires an existing, non-exclusive repository label for `in_progress` and an explicit issue ID.
-Forgejo replaces the whole assignee list: TTT reads and preserves the current roster, writes once, and checks the result, but it cannot make another client's concurrent edit atomic.
+Forgejo replaces the whole assignee list and has no compare-and-set.
+TTT reads the current roster before each assignment write and checks the result, but a concurrent edit between the read and write can still be lost, including during claim cleanup.
+If a claim no longer qualifies, TTT refuses it, checks the issue again, and takes back only acknowledged changes it can identify safely.
+If cleanup cannot be verified, check the issue before repeating the claim.
 Handoff checks the Forgejo PR's full head SHA against the fetched origin head when `--pr` is supplied.
-From a fixture or repository checkout, replace `ttt` with `bun --no-env-file /path/to/team-toon-tack/bin/cli.ts` to run the source CLI without loading the checkout's `.env`.
+To run from source, run `bun run build` in a trusted TTT source checkout with its dependencies and without any Forge or ticket credentials.
+From the ticket checkout, replace `ttt` with `node /absolute/ttt/dist/bin/cli.js`, using the absolute path to that trusted build.
+Do not run Bun or build TTT from the ticket checkout: Bun can load checkout startup configuration.
+An installed `ttt` command does not need this build step.
 After a person approves the exact preview, repeat the handoff with its `--digest` and `--at` in place of `--dry-run --toon`; the digest includes the target issue URL.
 Forgejo does not support `init`, `sync`, work orders, `done` or issue closure, `--release`, raw comments, or other issue mutations through TTT.
 Use the CLI directly; installed `pi-team-work` setup and routing do not support this source.

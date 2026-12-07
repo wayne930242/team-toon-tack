@@ -388,6 +388,7 @@ export class ForgejoAdapter implements TaskSourceAdapter {
 		let first: Issue | undefined;
 		let labelId: number | undefined;
 		let preservedAssignees: User[] | undefined;
+		let assignmentConfirmed = false;
 		const pastLabels = [this.mapping.in_review, this.mapping.canceled].filter(
 			(name): name is string => name !== undefined,
 		);
@@ -400,24 +401,41 @@ export class ForgejoAdapter implements TaskSourceAdapter {
 					(after) => u.id === after.id && same(u.login, after.login),
 				),
 			);
+		const hasActor = (issue: Issue) => hasUsers(issue.assignees, [actor]);
+		const validateActor = (issue: Issue) => {
+			if (
+				issue.assignees.some((u) => same(u.login, me) !== (u.id === actor.id))
+			)
+				throw malformed();
+		};
+		// Bind all reads, including cleanup reads, to the original issue and actor.
 		const read = async (): Promise<Issue | null> => {
 			const issue = await this.read(number);
 			if (!issue) return null;
 			if (first && (issue.id !== first.id || issue.repoId !== first.repoId))
 				throw malformed();
+			validateActor(issue);
 			first ??= issue;
-			if (
-				issue.assignees.some((u) => same(u.login, me) !== (u.id === actor.id))
-			)
-				throw malformed();
 			return issue;
 		};
+		const present = async (): Promise<Issue> => {
+			const issue = await read();
+			if (!issue)
+				throw new TttError(
+					"not_found",
+					"Forgejo issue disappeared during claim.",
+				);
+			return issue;
+		};
+		const hasClaimLabel = (issue: Issue) =>
+			issue.labels.some((l) => l.id === labelId && same(l.name, mapped));
 		const snapshot = async (): Promise<ClaimRead | null> => {
 			const fresh = await read();
 			if (
 				fresh &&
 				labelId !== undefined &&
 				(movedOn(fresh) ||
+					!hasClaimLabel(fresh) ||
 					(preservedAssignees &&
 						!hasUsers(fresh.assignees, preservedAssignees)))
 			) {
@@ -436,16 +454,11 @@ export class ForgejoAdapter implements TaskSourceAdapter {
 		};
 		const assignment = async (add: boolean): Promise<void> => {
 			// Forgejo only supports replacing the whole list, not adding/removing one user.
-			const fresh = await read();
-			if (!fresh)
-				throw new TttError(
-					"not_found",
-					"Forgejo issue disappeared during claim.",
-				);
+			const fresh = await present();
 			if (
 				add &&
 				(movedOn(fresh) ||
-					!fresh.labels.some((l) => l.id === labelId) ||
+					!hasClaimLabel(fresh) ||
 					!first ||
 					!hasUsers(first.assignees, fresh.assignees) ||
 					!hasUsers(fresh.assignees, first.assignees))
@@ -455,8 +468,12 @@ export class ForgejoAdapter implements TaskSourceAdapter {
 					"Forgejo issue changed during claim; not replacing its assignees.",
 				);
 			}
-			const hasActor = fresh.assignees.some((u) => u.id === actor.id);
-			if (hasActor === add) return;
+			if (hasActor(fresh) === add) return;
+			if (!add && !assignmentConfirmed)
+				throw new TttError(
+					"conflict",
+					"Forgejo assignment was not confirmed; it may belong to someone else.",
+				);
 			if (add) preservedAssignees = fresh.assignees;
 			const requested = add
 				? [...fresh.assignees, actor]
@@ -473,19 +490,45 @@ export class ForgejoAdapter implements TaskSourceAdapter {
 				patched.repoId !== fresh.repoId
 			)
 				throw malformed();
-			if (
-				!hasUsers(patched.assignees, requested) ||
-				(!add && patched.assignees.some((u) => u.id === actor.id))
-			) {
+			validateActor(patched);
+			if (add) assignmentConfirmed = hasActor(patched);
+			const keptRoster = (issue: Issue) =>
+				hasUsers(issue.assignees, requested) && (add || !hasActor(issue));
+			if (!keptRoster(patched) || (!add && !keptRoster(await present()))) {
 				throw new TttError(
 					"conflict",
 					"Forgejo did not keep the requested assignee roster; check the issue before repeating the claim.",
 				);
 			}
 		};
+		const removeLabel = async (): Promise<void> => {
+			if (labelId === undefined || !first) throw malformed();
+			const originalAssignees = first.assignees;
+			const fresh = await present();
+			if (!fresh.labels.some((l) => l.id === labelId)) return;
+			if (!hasClaimLabel(fresh)) throw malformed();
+			// The native claim protocol leaves the shared label to a newcomer.
+			if (
+				fresh.assignees.some(
+					(u) => u.id !== actor.id && !hasUsers(originalAssignees, [u]),
+				)
+			)
+				return;
+			await this.api.request("DELETE", `${endpoint}/labels/${labelId}`, 204);
+			if ((await present()).labels.some((l) => l.id === labelId))
+				throw new TttError(
+					"conflict",
+					"Forgejo did not confirm label removal.",
+				);
+		};
 		return claimOnForge(
 			{
 				read: snapshot,
+				compensate: async () => {
+					if (!first) throw malformed();
+					if (!hasActor(first)) await assignment(false);
+					await removeLabel();
+				},
 				addLabel: async () => {
 					const available = await this.api.list(
 						`${this.root}/labels`,
@@ -498,27 +541,30 @@ export class ForgejoAdapter implements TaskSourceAdapter {
 							"refused",
 							"Forgejo claim needs one existing, non-exclusive repository label matching source.forgejo.labels.in_progress.",
 						);
-					labelId = matches[0].id;
+					const id = matches[0].id;
+					const fresh = await present();
+					if (
+						movedOn(fresh) ||
+						fresh.labels.some((l) => l.id === id || same(l.name, mapped))
+					)
+						throw new TttError(
+							"conflict",
+							"Forgejo issue changed during claim; not adding its label.",
+						);
 					const confirmed = labels(
 						await this.api.request("POST", `${endpoint}/labels`, 200, {
-							labels: [labelId],
+							labels: [id],
 						}),
 					);
 					if (
 						!confirmed.some(
-							(entry) => entry.id === labelId && same(entry.name, mapped),
+							(entry) => entry.id === id && same(entry.name, mapped),
 						)
 					)
 						throw malformed();
+					labelId = id;
 				},
-				removeLabel: async () => {
-					if (labelId === undefined) throw malformed();
-					await this.api.request(
-						"DELETE",
-						`${endpoint}/labels/${labelId}`,
-						204,
-					);
-				},
+				removeLabel,
 				addAssignee: () => assignment(true),
 				removeAssignee: () => assignment(false),
 			},

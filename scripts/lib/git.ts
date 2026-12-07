@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { gitChildEnv } from "./git-env.js";
 
 export interface CommitInfo {
 	shortHash: string;
@@ -18,6 +19,7 @@ export interface CommitLookupOptions {
 function git(args: string[], cwd?: string): string {
 	return execFileSync("git", args, {
 		cwd,
+		env: gitChildEnv(),
 		encoding: "utf-8",
 		stdio: ["ignore", "pipe", "ignore"],
 	}).trim();

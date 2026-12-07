@@ -61,7 +61,7 @@ const issue = () => ({
 	number: 7,
 	title: "Standalone ticket",
 	body: "Ticket details",
-	state: "open",
+	state: state.issueState ?? "open",
 	html_url: `http://127.0.0.1:7311/${state.offTarget ? "other" : "team"}/app/issues/7`,
 	repository: {
 		id: 12,
@@ -72,6 +72,8 @@ const issue = () => ({
 	assignees: state.assignees,
 });
 const label = { id: 17, name: "doing", exclusive: false };
+const actorId = (login: string) =>
+	login === "alice" ? 71 : login === "bob" ? 91 : 89;
 const actor = {
 	login: state.actor ?? "alice",
 	id: state.actorId ?? 71,
@@ -113,7 +115,10 @@ if (method === "GET" && endpoint === "repos/team/app/pulls/4")
 if (method === "POST" && endpoint === `${issuePath}/labels`) {
 	if (JSON.stringify(body) !== JSON.stringify({ labels: [17] })) answer(422);
 	state.labels.push(label);
-	answer(200, state.labels);
+	const confirmed = [...state.labels];
+	if (state.advanceAfter === "label")
+		state.labels.push({ id: 82, name: "review" });
+	answer(200, confirmed);
 }
 if (method === "DELETE" && endpoint === `${issuePath}/labels/17`) {
 	state.labels = state.labels.filter((item: { id: number }) => item.id !== 17);
@@ -123,9 +128,20 @@ if (method === "PATCH" && endpoint === issuePath) {
 	if (!state.dropAssignment)
 		state.assignees = (body.assignees as string[]).map((login) => ({
 			login,
-			id: login === "alice" ? 71 : 89,
+			id: actorId(login),
 		}));
-	answer(201, issue());
+	const confirmed = issue();
+	if (state.unconfirmedAssignee) {
+		state.assignees = [...(state.assignees ?? []), state.unconfirmedAssignee];
+		delete state.unconfirmedAssignee;
+	}
+	if (state.advanceAfter === "assignment" && body.assignees.includes("alice")) {
+		state.issueState = "closed";
+		state.labels = [...state.labels, { id: 82, name: "human-added" }];
+		if (state.advanceAssignees)
+			state.assignees = [{ id: 71, login: "alice" }, ...state.advanceAssignees];
+	}
+	answer(201, confirmed);
 }
 if (method === "POST" && endpoint === `${issuePath}/comments`) {
 	const comment = {

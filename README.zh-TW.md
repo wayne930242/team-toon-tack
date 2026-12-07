@@ -245,9 +245,15 @@ ttt handoff APP-42 --branch feat/example --head <sha> --pr 17 --next "Run integr
 ```
 
 領票必須明確指定 issue 編號，並將 `in_progress` 對應到儲存庫裡既有的非互斥標籤。
-Forgejo 會整份替換負責人清單；TTT 先讀取並保留現有清單，再寫入一次並確認結果，但無法保證與其他用戶端的同時編輯互不影響。
+Forgejo 會整份替換負責人清單，不支援先比對再寫入的原子操作。
+TTT 每次修改負責人前都會讀取清單，寫入後也會驗證，但讀寫之間的其他編輯仍可能遺失，撤回認領時也一樣。
+若 issue 已不符合認領條件，TTT 會拒絕認領、重新讀取 issue，只撤回已確認寫入且能安全辨識的變更。
+若無法驗證撤回結果，請先檢查 issue，再重試認領。
 交接若帶 `--pr`，會比對 Forgejo PR 的完整 head SHA 和從 origin 取回的 head。
-若要從測試或儲存庫的 checkout 執行原始碼版本，將 `ttt` 換成 `bun --no-env-file /path/to/team-toon-tack/bin/cli.ts`，以免載入 checkout 的 `.env`。
+若要從原始碼執行，請在已備妥相依套件的可信 TTT 原始碼 checkout 中執行 `bun run build`，建置時不要帶入 Forge 或工單憑證。
+接著在工單 checkout 中用 `node /absolute/ttt/dist/bin/cli.js` 取代 `ttt`，指定該可信建置的絕對路徑。
+不要在工單 checkout 中執行 Bun 或建置 TTT：Bun 可能載入該 checkout 的啟動設定。
+若已安裝 `ttt` 指令，就不需要這個建置步驟。
 人員確認預覽的確切內容後，以預覽的 `--digest` 和 `--at` 取代 `--dry-run --toon` 再執行一次；摘要碼包含目標 issue 網址。
 TTT 的 Forgejo 來源不支援 `init`、`sync`、工單、`done` 或關閉 issue、`--release`、一般留言或其他 issue 寫入。
 請直接使用 CLI；既有的 `pi-team-work` 設定和指令路由不支援這個來源。

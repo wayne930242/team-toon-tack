@@ -330,8 +330,9 @@ async function main() {
 	const help =
 		commandArgs.length === 1 &&
 		(commandArgs[0] === "--help" || commandArgs[0] === "-h");
-	const standalone =
-		dir !== null && !pathsOnly ? standaloneWorkspace() : undefined;
+	// The scripts use getPaths() even without a .ttt ancestor: a private
+	// workspace config can already exist for the fallback cwd/.ttt.
+	const standalone = pathsOnly ? undefined : standaloneWorkspace();
 	try {
 		if (standalone && !help) {
 			if (!STANDALONE_COMMANDS.has(command)) {
