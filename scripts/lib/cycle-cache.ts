@@ -44,6 +44,9 @@ export async function loadCycleData(): Promise<CycleData | null> {
 	try {
 		const fileContent = await fs.readFile(cyclePath, "utf-8");
 		const data = decode(fileContent, { strict: false }) as unknown as CycleData;
+		// A malformed tasks field stays as read, so writers refuse it instead of
+		// treating the cache as missing and overwriting it.
+		if (!Array.isArray(data.tasks)) return data;
 		const config = await readCacheConfig(configPath);
 		return { ...data, tasks: planeCacheView(data.tasks, config) };
 	} catch (error) {
