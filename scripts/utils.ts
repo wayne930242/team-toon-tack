@@ -335,6 +335,8 @@ export async function loadConfig(): Promise<Config> {
 			path: configPath,
 		});
 	}
+	// A hand-written standalone config (Forgejo) has no Linear-style teams.
+	config.teams ??= {};
 	return config;
 }
 

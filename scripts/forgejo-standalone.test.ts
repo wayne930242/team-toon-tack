@@ -330,6 +330,38 @@ process.exit(git.status ?? 1);
 	);
 
 	test(
+		"the README's minimal config shows and claims without teams or status_source",
+		async () => {
+			const f = setup();
+			writeFileSync(
+				f.configPath,
+				encode({
+					source: {
+						type: "forgejo",
+						forgejo: {
+							host: f.origin,
+							repo: "team/app",
+							labels: { in_progress: "doing" },
+						},
+					},
+					users: { alice: { login: "alice" } },
+				}),
+			);
+			writeFileSync(f.localPath, encode({ current_user: "alice" }));
+			for (const args of [
+				["show", "7", "--remote"],
+				["show", "7", "--remote", "--toon"],
+			]) {
+				const shown = await f.invoke(args);
+				if (shown.status !== 0) throw new Error(shown.stderr);
+			}
+			const claim = await f.run(["claim", "7"]);
+			if (claim.status !== 0) throw new Error(claim.diagnostics);
+		},
+		CLI_TEST_TIMEOUT,
+	);
+
+	test(
 		"capabilities and qualified show reach Forgejo; claim reads back without any cycle cache",
 		async () => {
 			const f = setup();
