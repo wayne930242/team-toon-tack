@@ -4,6 +4,8 @@ import { redactText, registerSecret } from "../machine/redact.js";
 export const PLANE_CLOUD = "https://api.plane.so";
 export const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 export const ISSUE_KEY = /^[a-z\d][a-z\d_]*-[1-9]\d*$/i;
+// Live Plane Cloud requests can exceed 10 s. Writes still never retry.
+const REQUEST_TIMEOUT_MS = 30_000;
 
 export interface PlaneScope {
 	base_url: string;
@@ -79,6 +81,13 @@ export function uuid(value: unknown): string {
 	return id.toLowerCase();
 }
 
+/** Plane can return an assignee as a UUID or as a member object. */
+export function assigneeId(value: unknown): string {
+	if (value && typeof value === "object" && !Array.isArray(value))
+		return uuid((value as { id?: unknown }).id);
+	return uuid(value);
+}
+
 export function rows(value: unknown): Row[] {
 	if (!Array.isArray(value)) throw invalid();
 	return value.map(row);
@@ -143,7 +152,7 @@ export class PlaneHttp {
 				},
 				body: outgoing,
 				redirect: "manual",
-				signal: AbortSignal.timeout(10_000),
+				signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 			});
 		} catch {
 			throw new TttError(

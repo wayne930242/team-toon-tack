@@ -15,6 +15,7 @@ import {
 import { classify, TttError } from "../machine/index.js";
 import {
 	assertNoPlaneCredential,
+	assigneeId,
 	ISSUE_KEY,
 	optional,
 	type PlaneConfig,
@@ -299,7 +300,7 @@ export class PlaneAdapter extends PlaneReader implements TaskSourceAdapter {
 				"refused",
 				"Plane issue omitted a readable state, assignees or labels.",
 			);
-		const assignees = item.assignees.map(uuid);
+		const assignees = item.assignees.map(assigneeId);
 		const labelNames = item.labels.map((lid) => {
 			const label = labels.find((l) => l.id === uuid(lid));
 			if (!label)

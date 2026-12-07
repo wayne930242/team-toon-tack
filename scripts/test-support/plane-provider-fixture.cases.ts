@@ -74,12 +74,24 @@ export function planeFixture() {
 		beforePatchResponse: undefined as (() => Promise<void>) | undefined,
 		loseComment: false,
 		denied: false,
+		// Plane Cloud returns assignees as member objects, not UUIDs.
+		expandAssignees: false,
 	};
 	const roster = [
 		{ id: ALICE, display_name: "Alice" },
 		{ id: BOB, display_name: "Bob" },
 	];
 	const json = Response.json;
+	const out = (issue: Issue) =>
+		flags.expandAssignees
+			? {
+					...issue,
+					assignees: issue.assignees.map((id) => ({
+						id,
+						display_name: roster.find((m) => m.id === id)?.display_name,
+					})),
+				}
+			: issue;
 	const missing = () => json({ message: "missing" }, { status: 404 });
 	const page = (results: unknown[], more = false) =>
 		json({
@@ -109,8 +121,8 @@ export function planeFixture() {
 					{ id: QA, identifier: "QA", name: "Quality" },
 				]);
 			if (route === "work-items/DEV-1/")
-				return json({ ...first, ...flags.exact });
-			if (route === "work-items/DEV-2/") return json(second);
+				return json(out({ ...first, ...flags.exact }));
+			if (route === "work-items/DEV-2/") return json(out(second));
 			const prefix = `projects/${DEV}/`;
 			if (!route.startsWith(prefix)) return missing();
 			const resource = route.slice(prefix.length);
@@ -124,10 +136,10 @@ export function planeFixture() {
 			if (resource === "labels/") return page([]);
 			if (resource === "work-items/")
 				return searchParams.has("cursor")
-					? page([second])
-					: page([first], true);
+					? page([out(second)])
+					: page([out(first)], true);
 			if (resource === `work-items/${FIRST}/`) {
-				if (method === "GET") return json(first);
+				if (method === "GET") return json(out(first));
 				if (
 					method === "PATCH" &&
 					body &&
@@ -139,10 +151,10 @@ export function planeFixture() {
 					await flags.beforePatchResponse?.();
 					return flags.losePatch
 						? json({ error: PAT }, { status: 502 })
-						: json(first);
+						: json(out(first));
 				}
 			}
-			if (resource === `work-items/${SECOND}/`) return json(second);
+			if (resource === `work-items/${SECOND}/`) return json(out(second));
 			if (resource === `work-items/${SECOND}/comments/`) return page([]);
 			if (resource === `work-items/${FIRST}/comments/`) {
 				if (method === "GET") return page(comments);

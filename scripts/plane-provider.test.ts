@@ -276,6 +276,23 @@ test("cache rows are not shown after origin, workspace, project or identity chan
 		expect(api.requests).toHaveLength(start);
 	}));
 
+test("claim and show read Plane Cloud's member-object assignees", () =>
+	fixture(async (api, root) => {
+		// Live Plane Cloud (2026-12) returns assignees as member objects; the
+		// claim used to write, fail its readback, and report the issue unchanged.
+		api.flags.expandAssignees = true;
+		const ws = work(root);
+		json(await ws.init(api.origin));
+		json(await ws.run(["sync", "--json"]));
+		api.first.assignees = [];
+		expect(json(await ws.run(["claim", "DEV-1", "--json"]))).toMatchObject({
+			claimed: [{ id: "DEV-1", localStatus: "in-progress" }],
+		});
+		expect(api.first).toMatchObject({ state: STARTED, assignees: [ALICE] });
+		const shown = json(await ws.run(["show", "DEV-1", "--remote", "--json"]));
+		expect(JSON.stringify(shown)).toContain("DEV-1");
+	}));
+
 test("claim only writes to the exact issue for the authenticated owner", () =>
 	fixture(async (api, root) => {
 		const ws = work(root);
