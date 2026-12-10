@@ -74,13 +74,14 @@ test("newest ten summaries, exclusive cursor, stable ids, and only signed handof
 		length: [...body].length,
 		preview: `${"🦊".repeat(79)}…`,
 		handoff: false,
+		attachments: 0,
 	});
 	expect(list.comments[1].handoff).toBe(true);
 	expect(list.comments[2].handoff).toBe(false);
 	const page = await output(ws, "3", "--before", "3", "-n", "1");
 	expect(page.trimEnd().split("\n")).toHaveLength(1);
 	expect(page).toMatch(
-		/^2\s+wayne930242\s+2026-11-30T08:00:00\+08:00\s+6\s+note 2\n$/,
+		/^2\s+wayne930242\s+2026-11-30T08:00:00\+08:00\s+6\s+0\s+note 2\n$/,
 	);
 	expect(await output(ws, "3", "--before", "12", "-n", "1")).toContain(
 		"[handoff]",

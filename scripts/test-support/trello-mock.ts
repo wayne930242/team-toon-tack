@@ -27,6 +27,7 @@ interface MockCard {
 	title?: string;
 	labels?: string[];
 	comments?: string[];
+	attachments?: { id: string; name: string; url: string }[];
 }
 
 interface MockBoard {
@@ -173,7 +174,8 @@ function respond(
 			}
 			return json(cardNode(shortLink, card));
 		}
-		if (method === "GET" && rest === "/attachments") return json([]);
+		if (method === "GET" && rest === "/attachments")
+			return json(card.attachments ?? []);
 		if (method === "GET" && rest === "/actions") {
 			return json(
 				(card.comments ?? []).map((text, index) => ({

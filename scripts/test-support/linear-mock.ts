@@ -40,6 +40,7 @@ interface MockIssue {
 	/** Identifier of the parent ticket */
 	parent?: string;
 	comments?: string[];
+	attachments?: { id: string; title: string; url: string }[];
 	/** Ids of `comments`, same order, for comments created with an id */
 	commentIds?: string[];
 	/** UUID; default uuid-<identifier> */
@@ -757,7 +758,23 @@ function respond(
 			),
 		};
 	}
-	// Empty relation connections: `issue_attachments(`, `issue_children(`, ...
+	if (query.includes("query issue_attachments(")) {
+		const all = findByUuid(state, variables.id)?.[1].attachments ?? [];
+		const start = Number(variables.after ?? 0),
+			end = Math.min(start + (variables.first ?? 50), all.length);
+		return {
+			issue: {
+				attachments: {
+					__typename: "AttachmentConnection",
+					pageInfo: { hasNextPage: end < all.length, endCursor: String(end) },
+					nodes: all
+						.slice(start, end)
+						.map((a) => ({ __typename: "Attachment", ...a })),
+				},
+			},
+		};
+	}
+	// Other empty relation connections, e.g. `issue_children(`.
 	const relation = /query issue_(\w+)\(/.exec(query)?.[1];
 	if (relation) return { issue: page(relation, []) };
 	throw new Error(`Unmocked Linear query: ${query.slice(0, 80)}`);

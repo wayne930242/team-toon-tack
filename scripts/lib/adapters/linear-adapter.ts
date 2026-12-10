@@ -200,7 +200,9 @@ export class LinearAdapter implements TaskSourceAdapter {
 			const labels = await issue.labels();
 			const labelNames = labels.nodes.map((l) => l.name);
 			const parent = await issue.parent;
-			const attachmentsData = await issue.attachments();
+			const attachmentsData = await issue.attachments({ first: 100 });
+			while (attachmentsData.pageInfo.hasNextPage)
+				await attachmentsData.fetchNext();
 			// Every page: callers look for their own marker among old comments
 			const commentsData = await issue.comments({ first: 100 });
 			while (commentsData.pageInfo.hasNextPage) {

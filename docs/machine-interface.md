@@ -258,9 +258,19 @@ A failed ticket sets the exit code from its own `code`.
 
 ### `comments`
 
-`{ "ticket", "comments": [{ "id", "user", "createdAt", "length", "preview", "handoff" }] }` for the index, newest first; `{ "ticket", "comment": { "id", "user", "createdAt", "body" } }` with `--show`.
+`{ "ticket", "comments": [{ "id", "user", "createdAt", "length", "preview", "handoff", "attachments" }] }` for the index, newest first; `{ "ticket", "comment": { "id", "user", "createdAt", "body" } }` with `--show`.
 The ticket and comment IDs are strings; `createdAt` includes the local UTC offset.
 A page past the oldest comment is empty; an unknown cursor, ID or relative position returns `not_found`.
+
+`attachments` is the count of distinct recognized file references in that comment, not a count of successful downloads.
+With `--show ... --attachments <dir>`, the full comment document also has the two top-level arrays described below.
+
+### `attachments`
+
+`{ "ticket", "attachments": [{ "name", "url", "path", "bytes", "mime" }], "links": ["..."] }` with `--out <dir>`; `--comment <id>` restricts the source to one comment.
+`name` is the saved filename, `path` is absolute, and `bytes` counts the saved bytes.
+`links` lists references that were not fetched; manifest URLs omit credentials, queries and fragments.
+A failed download exits nonzero without a success document.
 
 ### `comment`
 

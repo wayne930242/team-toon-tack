@@ -304,6 +304,7 @@ ttt done MP-123 --message 'Fixed the login redirect'
 | [`show`](#ttt-show) | 查詢或搜尋任務。 |
 | [`comment`](#ttt-comment) | 新增留言。 |
 | [`comments`](#ttt-comments) | 列出最近的留言，或讀取單則全文。 |
+| [`attachments`](#ttt-attachments) | 下載整張票或單則留言的附件。 |
 | [`handoff`](#ttt-handoff) | 留下經過驗證的狀態給下一個工作階段。 |
 | [`declare`、`pickup`](#ttt-declare-與-ttt-pickup) | 補申報完工風險，或讀取最新申報。 |
 | [`create`](#ttt-create) | 建立任務。 |
@@ -488,7 +489,7 @@ printf '%s\n' "Line one" "Line two" | ttt comment SKALD-42 --file -
 ### `ttt comments`
 
 直接從來源讀取一張票最近 10 則留言，由新到舊排列，不必先同步或認領。
-每列依序顯示來源的留言 ID、作者、本機時間與 UTC 時差、全文長度（以 Unicode 碼位計），以及首行預覽（最多 80 字）。
+每列依序顯示來源的留言 ID、作者、本機時間與 UTC 時差、全文長度（以 Unicode 碼位計）、附件數，以及首行預覽（最多 80 字）。
 `[handoff]` 表示這則留言含有 `ttt pickup` 認可的作者署名交接紀錄。
 
 ```bash
@@ -501,6 +502,23 @@ ttt comments MP-123 --show 'last~1' --toon     # 倒數第二則，以 TOON 輸�
 
 兩種讀法都支援 `--toon`：`ticket` 是票號，`comments` 是留言索引，讀取單則時則用 `comment` 傳回全文。
 要看更早的留言，把末列 ID 傳給 `--before`，下一頁不會重複這一則。
+
+### `ttt attachments`
+
+```bash
+ttt comments MP-123 --show last --attachments ./files --toon  # 最新留言的全文與附件
+ttt attachments MP-123 --out ./files                         # 票的內文、附件清單及所有留言
+ttt attachments MP-123 --comment "$id" --out ./files --toon   # 只讀指定留言的附件
+```
+
+票本身的檔案存入 `./files/ticket/`，留言的檔案則按留言 ID 分目錄存放。
+留言索引只計算能辨認的附件連結，同一網址只算一次，不會下載。
+下載 Linear 上傳檔、GitHub 附件、GitLab 專案上傳檔或 Trello 卡片檔案時，沿用工作區的登入身分。
+外站網址只列為連結；轉址到另一台主機時不會轉送憑證。
+本機看板可寫 `[計畫書](attachments/plan.pdf)` 這樣的相對連結；程式只會複製工作區 `attachments/` 目錄內的一般檔案。
+每個檔案上限 50 MiB，下載逾時為 30 秒；失敗時指令以非零狀態結束，已下載的檔案保留。
+檔名會移除不適合用在路徑裡的字元，遇到同名檔則加編號，不覆寫。
+`--toon` 會傳回檔案清單；不加時，`comments --show` 維持 stdout 輸出留言原文，清單另寫到 stderr。
 
 ### `ttt declare` 與 `ttt pickup`
 
@@ -698,7 +716,7 @@ ttt capabilities --toon   # 同樣內容，輸出為一份 TOON 文件
 ```
 
 它只讀已安裝的版本與工作區設定，不連到任務來源，也不寫入檔案。
-`--toon` 印出 `ttt`（版本）、`features`（`capabilities`、`show-toon`、`comment-file`、`comment-read`、`handoff`、`json`、`risk-declaration`）、`sources`，以及 `workspace`：來源、forge 上的專案、代碼與 `auth`，還有來源的能力（`claims`、`reviews`、`cancels` 等）。不在工作區內時，`workspace` 為 `null`。
+`--toon` 印出 `ttt`（版本）、`features`（`capabilities`、`show-toon`、`comment-file`、`comment-read`、`attachments`、`handoff`、`json`、`risk-declaration`）、`sources`，以及 `workspace`：來源、forge 上的專案、代碼與 `auth`，還有來源的能力（`claims`、`reviews`、`cancels` 等）。不在工作區內時，`workspace` 為 `null`。
 
 ## 設定
 

@@ -21,6 +21,7 @@ export interface MockIssueSeed {
 	state: string;
 	parent?: string;
 	comments?: string[];
+	attachments?: { id: string; title: string; url: string }[];
 	/** The assignee's user id; u1 is the workspace's own user (me@example.com) */
 	assigneeId?: string;
 }

@@ -258,9 +258,19 @@ GitHub、GitLab 與 Trello `--resolve` 印的是 [3.22 以前的文件](#322-以
 
 ### `comments`
 
-索引為 `{ "ticket", "comments": [{ "id", "user", "createdAt", "length", "preview", "handoff" }] }`，由新到舊排列；加上 `--show` 則為 `{ "ticket", "comment": { "id", "user", "createdAt", "body" } }`。
+索引為 `{ "ticket", "comments": [{ "id", "user", "createdAt", "length", "preview", "handoff", "attachments" }] }`，由新到舊排列；加上 `--show` 則為 `{ "ticket", "comment": { "id", "user", "createdAt", "body" } }`。
 票號與留言 ID 都是字串，`createdAt` 含本機的 UTC 時差。
 從最舊的留言再往前翻會得到空頁；若游標或指定的留言不存在，則傳回 `not_found`。
+
+索引的 `attachments` 是這則留言中可辨認的附件連結數，同一網址不重算，不代表已下載。
+用 `--show ... --attachments <dir>` 時，全文文件最外層會多出下節的兩個陣列。
+
+### `attachments`
+
+`--out <dir>` 傳回 `{ "ticket", "attachments": [{ "name", "url", "path", "bytes", "mime" }], "links": ["..."] }`；加 `--comment <id>` 只讀指定留言。
+`name` 是存檔後的檔名，`path` 是絕對路徑，`bytes` 是實際檔案大小。
+`links` 列出未下載的連結；清單內的網址不含登入資料、查詢參數與片段識別碼。
+下載失敗時指令以非零狀態結束，不會輸出成功文件。
 
 ### `comment`
 

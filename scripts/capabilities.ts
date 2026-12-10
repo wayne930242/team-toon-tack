@@ -31,6 +31,7 @@ export const FEATURES = [
 	"show-toon",
 	"comment-file",
 	"comment-read",
+	"attachments",
 	"handoff",
 	"json",
 	"risk-declaration",

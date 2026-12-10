@@ -51,6 +51,7 @@ const COMMANDS = [
 	"capabilities",
 	"comment",
 	"comments",
+	"attachments",
 	"handoff",
 	"declare",
 	"pickup",
@@ -101,6 +102,7 @@ COMMANDS:
   show       Show issue details or search issues by filters
   comment    Add a comment to an issue
   comments   List recent comments or read one in full by id, last or last~N
+  attachments  Download files from a ticket or one comment
   handoff    Leave the ticket's verified state for the next session (preview, then post)
   pickup     Read one ticket and its latest risk declaration at the source
   declare    Re-declare the ticket's functional risk (preview, then post)
@@ -400,6 +402,7 @@ async function main() {
 				process.argv = ["node", "capabilities.js", ...commandArgs];
 				await importScript("capabilities.js");
 				break;
+			case "attachments":
 			case "comments":
 			case "comment":
 				process.argv = ["node", `${command}.js`, ...commandArgs];

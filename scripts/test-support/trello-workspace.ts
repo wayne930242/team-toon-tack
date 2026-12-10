@@ -36,6 +36,7 @@ export interface TrelloCardSeed {
 	/** List id: list-todo, list-progress, list-review, list-done */
 	list: string;
 	comments?: string[];
+	attachments?: { id: string; name: string; url: string }[];
 }
 
 /**
