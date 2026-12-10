@@ -46,6 +46,7 @@ test("ttt capabilities --toon names the version, features, sources, and the work
 			"capabilities",
 			"show-toon",
 			"comment-file",
+			"comment-read",
 			"handoff",
 			"json",
 			"risk-declaration",

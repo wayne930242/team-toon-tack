@@ -50,6 +50,7 @@ const COMMANDS = [
 	"show",
 	"capabilities",
 	"comment",
+	"comments",
 	"handoff",
 	"declare",
 	"pickup",
@@ -99,6 +100,7 @@ COMMANDS:
   status     Show or modify task status
   show       Show issue details or search issues by filters
   comment    Add a comment to an issue
+  comments   List recent comments or read one in full by id, last or last~N
   handoff    Leave the ticket's verified state for the next session (preview, then post)
   pickup     Read one ticket and its latest risk declaration at the source
   declare    Re-declare the ticket's functional risk (preview, then post)
@@ -398,9 +400,10 @@ async function main() {
 				process.argv = ["node", "capabilities.js", ...commandArgs];
 				await importScript("capabilities.js");
 				break;
+			case "comments":
 			case "comment":
-				process.argv = ["node", "comment.js", ...commandArgs];
-				await importScript("comment.js");
+				process.argv = ["node", `${command}.js`, ...commandArgs];
+				await importScript(`${command}.js`);
 				break;
 			case "handoff":
 				process.argv = ["node", "handoff.js", ...commandArgs];

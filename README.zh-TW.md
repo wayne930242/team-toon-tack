@@ -303,6 +303,7 @@ ttt done MP-123 --message 'Fixed the login redirect'
 | [`status`](#ttt-status) | 查看或變更狀態。 |
 | [`show`](#ttt-show) | 查詢或搜尋任務。 |
 | [`comment`](#ttt-comment) | 新增留言。 |
+| [`comments`](#ttt-comments) | 列出最近的留言，或讀取單則全文。 |
 | [`handoff`](#ttt-handoff) | 留下經過驗證的狀態給下一個工作階段。 |
 | [`declare`、`pickup`](#ttt-declare-與-ttt-pickup) | 補申報完工風險，或讀取最新申報。 |
 | [`create`](#ttt-create) | 建立任務。 |
@@ -483,6 +484,23 @@ ttt comment -m 'Still investigating'                 # 在目前的票留言
 ttt comment SKALD-42 --file notes.md
 printf '%s\n' "Line one" "Line two" | ttt comment SKALD-42 --file -
 ```
+
+### `ttt comments`
+
+直接從來源讀取一張票最近 10 則留言，由新到舊排列，不必先同步或認領。
+每列依序顯示來源的留言 ID、作者、本機時間與 UTC 時差、全文長度（以 Unicode 碼位計），以及首行預覽（最多 80 字）。
+`[handoff]` 表示這則留言含有 `ttt pickup` 認可的作者署名交接紀錄。
+
+```bash
+ttt comments MP-123                            # 最近 10 則
+ttt comments MP-123 --before "$id" -n 5        # 從這則留言往前看 5 則
+ttt comments MP-123 --show "$id"               # 顯示表頭與完整原文
+ttt comments MP-123 --show last                # 最新一則
+ttt comments MP-123 --show 'last~1' --toon     # 倒數第二則，以 TOON 輸出
+```
+
+兩種讀法都支援 `--toon`：`ticket` 是票號，`comments` 是留言索引，讀取單則時則用 `comment` 傳回全文。
+要看更早的留言，把末列 ID 傳給 `--before`，下一頁不會重複這一則。
 
 ### `ttt declare` 與 `ttt pickup`
 
@@ -680,7 +698,7 @@ ttt capabilities --toon   # 同樣內容，輸出為一份 TOON 文件
 ```
 
 它只讀已安裝的版本與工作區設定，不連到任務來源，也不寫入檔案。
-`--toon` 印出 `ttt`（版本）、`features`（`capabilities`、`show-toon`、`comment-file`、`handoff`、`json`、`risk-declaration`）、`sources`，以及 `workspace`：來源、forge 上的專案、代碼與 `auth`，還有來源的能力（`claims`、`reviews`、`cancels` 等）。不在工作區內時，`workspace` 為 `null`。
+`--toon` 印出 `ttt`（版本）、`features`（`capabilities`、`show-toon`、`comment-file`、`comment-read`、`handoff`、`json`、`risk-declaration`）、`sources`，以及 `workspace`：來源、forge 上的專案、代碼與 `auth`，還有來源的能力（`claims`、`reviews`、`cancels` 等）。不在工作區內時，`workspace` 為 `null`。
 
 ## 設定
 

@@ -31,6 +31,7 @@ Manage developer task workflows using the `ttt` CLI.
 | Record an estimate | `ttt estimate` | "estimate MP-624 as 6h", "save 2.5h estimate" |
 | Check/change status | `ttt status` | "what's my current task", "set MP-624 to blocked" |
 | Add a comment | `ttt comment` | "comment on MP-624", "add note to task" |
+| Read comments | `ttt comments <ticket> [--toon]` | Index; page back with `--before <comment-id> -n 10`, or read one with `--show <comment-id\|last\|last~N>` |
 | Hand a ticket to another session | `ttt handoff` | "交接", "hand off SKALD-42", "leave a handoff" |
 | Complete task(s) | `ttt done` | "done", "mark complete", "finish task", "close MP-624 MP-625" |
 | Track a train batch | `ttt order` | "開工單", "seal the order", "hand off the train", "close the batch after merge" |

@@ -256,6 +256,12 @@ A failed ticket sets the exit code from its own `code`.
 
 `{ "ttt", "features", "sources", "workspace" }`: the fields of `--toon`.
 
+### `comments`
+
+`{ "ticket", "comments": [{ "id", "user", "createdAt", "length", "preview", "handoff" }] }` for the index, newest first; `{ "ticket", "comment": { "id", "user", "createdAt", "body" } }` with `--show`.
+The ticket and comment IDs are strings; `createdAt` includes the local UTC offset.
+A page past the oldest comment is empty; an unknown cursor, ID or relative position returns `not_found`.
+
 ### `comment`
 
 `{ "id", "sourceId", "commented": true, "length" }`

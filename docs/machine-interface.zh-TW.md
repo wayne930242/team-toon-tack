@@ -256,6 +256,12 @@ GitHub、GitLab 與 Trello `--resolve` 印的是 [3.22 以前的文件](#322-以
 
 `{ "ttt", "features", "sources", "workspace" }`：與 `--toon` 的欄位相同。
 
+### `comments`
+
+索引為 `{ "ticket", "comments": [{ "id", "user", "createdAt", "length", "preview", "handoff" }] }`，由新到舊排列；加上 `--show` 則為 `{ "ticket", "comment": { "id", "user", "createdAt", "body" } }`。
+票號與留言 ID 都是字串，`createdAt` 含本機的 UTC 時差。
+從最舊的留言再往前翻會得到空頁；若游標或指定的留言不存在，則傳回 `not_found`。
+
 ### `comment`
 
 `{ "id", "sourceId", "commented": true, "length" }`

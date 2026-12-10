@@ -302,6 +302,7 @@ Every command takes `--json` (one JSON document on stdout) and exits with a fixe
 | [`status`](#ttt-status) | Read or change status. |
 | [`show`](#ttt-show) | Look up or search issues. |
 | [`comment`](#ttt-comment) | Post a comment. |
+| [`comments`](#ttt-comments) | List recent comments or read one in full. |
 | [`handoff`](#ttt-handoff) | Leave verified state for the next session. |
 | [`declare`, `pickup`](#ttt-declare-and-ttt-pickup) | Update a worker’s risk declaration or read the latest one. |
 | [`create`](#ttt-create) | Create an issue. |
@@ -482,6 +483,23 @@ One of `--message` and `--file` is required; without an ID, the command needs a 
 ttt comment SKALD-42 --file notes.md
 printf '%s\n' "Line one" "Line two" | ttt comment SKALD-42 --file -
 ```
+
+### `ttt comments`
+
+Read the latest 10 comments on a ticket, newest first, without syncing or claiming it.
+Each row shows the source's comment ID, author, local time with UTC offset, body length in Unicode code points, and up to 80 characters of the first line.
+`[handoff]` marks a handoff that `ttt pickup` recognizes as signed by the comment's author.
+
+```bash
+ttt comments MP-123                            # Latest 10
+ttt comments MP-123 --before "$id" -n 5        # Five older than this comment
+ttt comments MP-123 --show "$id"               # Header and exact body
+ttt comments MP-123 --show last                # Newest comment
+ttt comments MP-123 --show 'last~1' --toon     # Previous comment, as TOON
+```
+
+Use `--toon` on either form: `ticket` is the ticket ID, and `comments` holds the index rows or `comment` holds one full comment.
+Use the last row's ID as the next page's `--before`; it is excluded from that page.
 
 ### `ttt declare` and `ttt pickup`
 
@@ -679,7 +697,7 @@ ttt capabilities --toon   # The same as one TOON document
 ```
 
 It reads the installed version and workspace settings without contacting the source or writing files.
-`--toon` prints `ttt` (the version), `features` (`capabilities`, `show-toon`, `comment-file`, `handoff`, `json`, `risk-declaration`), `sources`, and `workspace`: the source, its project, key, and `auth` on a forge, and its capabilities (`claims`, `reviews`, `cancels`, and the rest). Outside a workspace, `workspace` is `null`.
+`--toon` prints `ttt` (the version), `features` (`capabilities`, `show-toon`, `comment-file`, `comment-read`, `handoff`, `json`, `risk-declaration`), `sources`, and `workspace`: the source, its project, key, and `auth` on a forge, and its capabilities (`claims`, `reviews`, `cancels`, and the rest). Outside a workspace, `workspace` is `null`.
 
 ## Configuration
 
