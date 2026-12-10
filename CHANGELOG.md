@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.25.0
+
+- `ttt comments <ticket>` lists a ticket's comments newest first, 10 by default (`-n`), one line each: id, author, time, length, a 79-character preview, whether it holds a trusted handoff, and its attachment count. `--before <comment-id>` pages back. `--show <id|last|last~N>` prints one comment's full body exactly. The singular `ttt comment -m` still posts. Capability `comment-read`.
+- `ttt comments <ticket> --show … --attachments <dir>` downloads the comment's attachments into `<dir>/<comment-id>/`, and `ttt attachments <ticket> [--comment <id>] --out <dir>` downloads those of the ticket body and every comment (or one). Each saved file is listed with name, source URL, local path, bytes and MIME. Capability `attachments`.
+- Downloads use ttt's own credentials only on the tracker's own hosts: Linear uploads, GitHub user attachments (private-repo images through the issue's or comment's rendered HTML when the token is refused), GitLab project uploads, Trello card attachments. Local boards copy only regular files inside `<workspace>/attachments/`. Other URLs are listed as links, never fetched. Credentials are dropped on any cross-host redirect, and `http` redirects are not followed.
+- A file that cannot be downloaded (refused, missing, over 50 MiB, past 30 s) is listed in `links` with its reason. The comment and the other files still come back, with exit 0. Rereading reuses an unchanged saved file (manifest `.ttt-attachments.json`, checked by SHA-256) and never overwrites; a changed one is saved as a new numbered copy.
+
 ## 3.24.0
 
 - `ttt sync` reads Linear issue details in batches of 10 instead of one request per issue (147 issues: about 15 s, previously over 3 min) and reports progress on stderr.
