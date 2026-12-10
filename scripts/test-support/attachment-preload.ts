@@ -8,6 +8,8 @@ interface Route {
 	headers?: Record<string, string>;
 	body?: string;
 	largeStream?: boolean;
+	timeout?: boolean;
+	accept?: string;
 }
 const env = process.env;
 if (!env.MOCK_FILE_TRACKER || !env.MOCK_FILE_ROUTES || !env.MOCK_FILE_CALLS)
@@ -19,7 +21,11 @@ const tracker = fetch,
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 	const url = String(input),
 		route = routes[url];
-	if (!route) return tracker(input, init);
+	if (
+		!route ||
+		(route.accept && new Headers(init?.headers).get("accept") !== route.accept)
+	)
+		return tracker(input, init);
 	appendFileSync(calls, `${url}\n`);
 	if (
 		(new Headers(init?.headers).get("authorization") ?? "") !==
@@ -28,6 +34,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 		init.redirect !== "manual"
 	)
 		return new Response(null, { status: 403 });
+	if (route.timeout) throw new DOMException("Timed out", "TimeoutError");
 	let count = 0;
 	const body = route.largeStream
 		? new ReadableStream<Uint8Array>({

@@ -11,7 +11,9 @@ import {
 	envValue,
 	readForgeAuth,
 } from "./forge/auth.js";
+import { renderedGitHubImage } from "./github-rendered-attachment.js";
 import { forgeRepoOf, sourceTypeOf } from "./registry.js";
+import type { SourceIssue } from "./types.js";
 
 const GH_IMAGES = [
 	"user-images.githubusercontent.com",
@@ -109,8 +111,33 @@ export function attachmentSource(config: Config) {
 		return { kind: "remote", url, authenticated };
 	}
 	// Signed CDN redirects are anonymous. Do not expand a host allowlist from ticket text.
-	function redirectAllowed(next: URL, initial: URL) {
+	function redirectAllowed(next: URL, current: URL, initial: URL) {
 		if (!https(next.href)) return false;
+		// Only the configured forge's upload handler may delegate to storage;
+		// a link in the ticket or another site's redirect has no such authority.
+		if (
+			current.href === initial.href &&
+			next.origin !== initial.origin &&
+			forge &&
+			onHost(initial, [forge.host])
+		) {
+			if (
+				type === "gitlab" &&
+				initial.pathname.startsWith(
+					`/api/v4/projects/${encodeURIComponent(forge.project)}/uploads/`,
+				)
+			)
+				return true;
+			if (
+				type === "github" &&
+				initial.pathname.startsWith("/user-attachments/") &&
+				/(?:^|\.)s3(?:[.-][a-z\d-]+)*\.amazonaws\.com(?:\.cn)?$/.test(
+					next.hostname,
+				) &&
+				!next.port
+			)
+				return true;
+		}
 		if (next.origin === initial.origin && next.pathname === initial.pathname)
 			return true;
 		if (
@@ -150,7 +177,10 @@ export function attachmentSource(config: Config) {
 		return authorization ? { Authorization: authorization } : {};
 	}
 	return {
+		type,
 		classify,
+		renderedImage: (issue: SourceIssue, commentId?: string) =>
+			renderedGitHubImage(forge, issue, commentId, headers),
 		redirectAllowed,
 		headers,
 		workspace: path.dirname(getPaths().baseDir),

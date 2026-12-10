@@ -267,10 +267,11 @@ With `--show ... --attachments <dir>`, the full comment document also has the tw
 
 ### `attachments`
 
-`{ "ticket", "attachments": [{ "name", "url", "path", "bytes", "mime" }], "links": ["..."] }` with `--out <dir>`; `--comment <id>` restricts the source to one comment.
+`{ "ticket", "attachments": [{ "name", "url", "path", "bytes", "mime" }], "links": [{ "url", "reason" }] }` with `--out <dir>`; `--comment <id>` restricts the source to one comment.
 `name` is the saved filename, `path` is absolute, and `bytes` counts the saved bytes.
-`links` lists references that were not fetched; manifest URLs omit credentials, queries and fragments.
-A failed download exits nonzero without a success document.
+`links` lists the URL and reason for each failed or unsupported reference; display URLs omit credentials, queries and fragments.
+File failures, including access denials, are data in a successful response. An invalid invocation or failure to read the ticket itself still exits nonzero.
+`<dir>/<comment-id>/.ttt-attachments.json` (or `<dir>/ticket/` for the ticket body) records URL identity, saved filename, byte count, MIME and content hash, without persisting signed query strings.
 
 ### `comment`
 

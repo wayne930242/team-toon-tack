@@ -26,7 +26,8 @@ marks a handoff signed by its author. --before excludes the named comment.
 --show prints one header line and the exact body. last~1 is the comment
 before last. --toon prints one document with ticket and comments (index)
 or ticket and comment (full text). --attachments saves referenced files under
-<dir>/<comment-id>/ and reports attachments and unfetched links. Without it,
+<dir>/<comment-id>/ and reports attachments and unfetched links (url, reason).
+A file failure does not hide the comment. Verified files are reused. Without it,
 no files are downloaded. To post, use ttt comment -m instead.`;
 
 type Selection =

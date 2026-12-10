@@ -19,7 +19,9 @@ comment files go in <dir>/<comment-id>/. Existing files are never replaced.
 Provider uploads only; other URLs are listed as links. On local boards only
 relative paths under the workspace's attachments/ are copied. Per file:
 50 MiB maximum, 30 seconds for the download. --toon prints ticket, attachments
-(name, url, path, bytes, mime), and links. No changes to the ticket.`;
+(name, url, path, bytes, mime), and links (url, reason). A failed file does not
+stop the rest. Repeated URLs reuse verified files from .ttt-attachments.json
+in each output group. No changes to the ticket.`;
 
 async function main() {
 	const args = process.argv.slice(2);

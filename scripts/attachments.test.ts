@@ -35,7 +35,8 @@ interface Files {
 		bytes: number;
 		mime: string;
 	}[];
-	links: string[];
+	links: { url: string; reason: string }[];
+	comment?: { body: string };
 }
 const cli = (ws: LinearWorkspace, args: string[]) =>
 	runCli(ws, "../bin/cli.ts", args);
@@ -54,6 +55,8 @@ interface Route {
 	headers?: Record<string, string>;
 	body?: string;
 	largeStream?: boolean;
+	timeout?: boolean;
+	accept?: string;
 }
 function files(ws: LinearWorkspace, routes: Record<string, Route>) {
 	const calls = path.join(ws.dir, "file-calls");
@@ -138,14 +141,14 @@ test("local reads only regular workspace attachments; isolated comment dirs, no 
 		path: path.join(out, id, "note.txt"),
 	});
 	expect(readFileSync(doc.attachments[0].path, "utf8")).toBe("local");
-	expect(doc.links.sort()).toEqual(
+	expect(doc.links.map((link) => link.url).sort()).toEqual(
 		[...refused, "../plain-reference.txt"].sort(),
 	);
 	const all = await document(ws, ["attachments", "1", "--out", out]);
 	expect(
 		all.attachments.map((f) => readFileSync(f.path, "utf8")).sort(),
 	).toEqual(["local", "ticket"]);
-	expect(all.attachments.find((f) => f.name !== "body.txt")?.path).not.toBe(
+	expect(all.attachments.find((f) => f.name !== "body.txt")?.path).toBe(
 		doc.attachments[0].path,
 	);
 	expect(
@@ -155,10 +158,18 @@ test("local reads only regular workspace attachments; isolated comment dirs, no 
 	const linked = outDir();
 	const elsewhere = outDir();
 	symlinkSync(elsewhere, path.join(linked, id));
-	expect(
-		(await cli(ws, ["attachments", "1", "--comment", id, "--out", linked]))
-			.exitCode,
-	).not.toBe(0);
+	const refusedGroup = await document(ws, [
+		"attachments",
+		"1",
+		"--comment",
+		id,
+		"--out",
+		linked,
+	]);
+	expect(refusedGroup.attachments).toEqual([]);
+	expect(refusedGroup.links.some((x) => x.reason.includes("directory"))).toBe(
+		true,
+	);
 	expect(readdirSync(elsewhere)).toEqual([]);
 });
 
@@ -213,8 +224,54 @@ test("private GitHub files: resolve markdown and HTML, use a credential only at 
 		expect(f.mime).toBe("image/png");
 		expect(f.bytes).toBe(4);
 	}
-	expect(doc.links).toEqual([external]);
+	expect(doc.links).toEqual([{ url: external, reason: expect.any(String) }]);
 	expect(calls().sort()).toEqual([a, b, cdn].sort());
+	const again = await document(ws, [
+		"attachments",
+		"3",
+		"--comment",
+		"1",
+		"--out",
+		out,
+	]);
+	expect(again.attachments).toEqual(doc.attachments);
+	expect(calls().sort()).toEqual([a, b, cdn].sort());
+	const manifest = readFileSync(
+		path.join(out, "1", ".ttt-attachments.json"),
+		"utf8",
+	);
+	expect(manifest).toContain(a);
+	expect(manifest).not.toContain("signature=fixture");
+	writeFileSync(doc.attachments[0].path, "edit");
+	const repaired = await document(ws, [
+		"attachments",
+		"3",
+		"--comment",
+		"1",
+		"--out",
+		out,
+	]);
+	expect(readFileSync(doc.attachments[0].path, "utf8")).toBe("edit");
+	expect(repaired.attachments[0].path).not.toBe(doc.attachments[0].path);
+});
+
+test("same URL is fetched once across CLI invocations; an unrelated pre-existing file is preserved", async () => {
+	const url = "https://github.com/user-attachments/files/10/report.pdf",
+		ws = makeGitHubWorkspace({ "3": { comments: [url] } });
+	tokenMode(ws);
+	const calls = files(ws, { [url]: { auth: "Bearer fake-test-credential" } }),
+		out = outDir();
+	mkdirSync(path.join(out, "1"));
+	writeFileSync(path.join(out, "1", "report.pdf"), "existing");
+	const args = ["attachments", "3", "--out", out];
+	const first = await document(ws, args);
+	const second = await document(ws, args);
+	expect(second.attachments).toEqual(first.attachments);
+	expect(calls()).toEqual([url]);
+	expect(first.attachments[0].name).toBe("report-2.pdf");
+	expect(readFileSync(path.join(out, "1", "report.pdf"), "utf8")).toBe(
+		"existing",
+	);
 });
 
 test("Linear upload, GitLab project-relative upload, and Trello card attachment use their configured credentials", async () => {
@@ -260,6 +317,145 @@ test("Linear upload, GitLab project-relative upload, and Trello card attachment 
 		const doc = await document(ws, ["attachments", ticket, "--out", outDir()]);
 		expect(doc.attachments[0].bytes).toBe(4);
 	}
+});
+
+test("private GitHub image fallback uses only the exact source comment's full representation; a failed file does not hide later images or the comment", async () => {
+	const original = "https://github.com/user-attachments/assets/asset-a",
+		missing = "https://github.com/user-attachments/assets/asset-b",
+		file = "https://github.com/user-attachments/files/7/report.pdf";
+	const signed =
+			"https://private-user-images.githubusercontent.com/owner/a.png?jwt=signed-fixture",
+		unrelated = signed.replace("a.png", "b.png");
+	const endpoint =
+			"https://api.github.com/repos/wayne930242/skald/issues/comments/1",
+		issueUrl = "https://api.github.com/repos/wayne930242/skald/issues/3",
+		auth = "Bearer fake-test-credential";
+	const body = `[file](${file}) ![a](${original}) ![b](${missing})`;
+	const ws = makeGitHubWorkspace({ "3": { comments: [body] } });
+	tokenMode(ws);
+	const calls = files(ws, {
+		[original]: { status: 404, auth },
+		[missing]: {
+			status: 302,
+			headers: { location: "https://github.com/login" },
+			auth,
+		},
+		[file]: { status: 404, auth },
+		[endpoint]: {
+			auth,
+			accept: "application/vnd.github.full+json",
+			body: JSON.stringify({
+				id: 1,
+				issue_url: issueUrl,
+				body_html: `<img src="${unrelated}"><a href="${original}"><img src="${signed}"></a>`,
+			}),
+		},
+		[signed]: {},
+		[unrelated]: {},
+	});
+	const doc = await document(ws, [
+		"comments",
+		"3",
+		"--show",
+		"last",
+		"--attachments",
+		outDir(),
+	]);
+	expect(doc.comment?.body).toBe(body);
+	expect(doc.attachments.map((a) => a.url)).toEqual([original]);
+	expect(doc.links.map((x) => x.url)).toEqual([file, missing]);
+	expect(doc.links[0].reason).toContain("404");
+	expect(calls().filter((u) => u === endpoint)).toHaveLength(1);
+	expect(calls()).not.toContain(unrelated);
+	expect(JSON.stringify(doc)).not.toContain("signed-fixture");
+});
+
+test("a login redirect may use the issue body's matching image; a rendering for a different issue supplies nothing", async () => {
+	const uuid = "ad399a73-b4c1-4eda-894d-a416f1c54188",
+		raw = `https://github.com/user-attachments/assets/${uuid}`,
+		signed = `https://private-user-images.githubusercontent.com/100/22-${uuid}.png?jwt=only-for-this-ticket`,
+		endpoint = "https://api.github.com/repos/wayne930242/skald/issues/3",
+		auth = "Bearer fake-test-credential";
+	for (const n of [3, 4]) {
+		const ws = makeGitHubWorkspace({ "3": { body: `![proof](${raw})` } });
+		tokenMode(ws);
+		const calls = files(ws, {
+			[raw]: {
+				auth,
+				status: 302,
+				headers: { location: "/login?return_to=asset" },
+			},
+			[endpoint]: {
+				auth,
+				accept: "application/vnd.github.full+json",
+				body: JSON.stringify({
+					number: n,
+					url: endpoint,
+					body_html: `<img src="${signed}">`,
+				}),
+			},
+			[signed]: {},
+		});
+		const doc = await document(ws, ["attachments", "3", "--out", outDir()]);
+		expect(doc.attachments).toHaveLength(n === 3 ? 1 : 0);
+		expect(doc.links).toHaveLength(n === 3 ? 0 : 1);
+		expect(calls().includes(signed)).toBe(n === 3);
+	}
+});
+
+test("GitLab reports 401/403/404 individually; provider storage redirects carry no token and HTTP is never fetched", async () => {
+	const base = "/uploads/0123456789abcdef0123456789abcdef/",
+		api = `https://gitlab.com/api/v4/projects/${encodeURIComponent(GITLAB_PROJECT)}${base}`;
+	const storage =
+			"https://files.objectstore.example.invalid/private/report.pdf",
+		cleartext = storage.replace("https:", "http:"),
+		auth = "Bearer fake-test-credential";
+	const names = ["401", "403", "404", "ok", "insecure"];
+	const ws = makeGitLabWorkspace({
+		"3": { comments: [names.map((n) => `[${n}](${base}${n}.pdf)`).join(" ")] },
+	});
+	tokenMode(ws);
+	const calls = files(ws, {
+		...Object.fromEntries(
+			[401, 403, 404].map((status) => [
+				`${api}${status}.pdf`,
+				{ status, auth },
+			]),
+		),
+		[`${api}ok.pdf`]: { auth, status: 302, headers: { location: storage } },
+		[`${api}insecure.pdf`]: {
+			auth,
+			status: 302,
+			headers: { location: cleartext },
+		},
+		[storage]: {},
+		[cleartext]: {},
+	});
+	const doc = await document(ws, ["attachments", "3", "--out", outDir()]);
+	expect(doc.attachments.map((a) => a.name)).toEqual(["ok.pdf"]);
+	for (const s of [401, 403, 404])
+		expect(doc.links.find((l) => l.url.endsWith(`${s}.pdf`))?.reason).toContain(
+			String(s),
+		);
+	expect(doc.links).toHaveLength(4);
+	expect(calls()).not.toContain(cleartext);
+	const gh = makeGitHubWorkspace({
+		"3": { comments: ["https://github.com/user-attachments/files/7/a.pdf"] },
+	});
+	tokenMode(gh);
+	files(gh, {
+		"https://github.com/user-attachments/files/7/a.pdf": {
+			auth,
+			status: 302,
+			headers: {
+				location: "https://example-bucket.s3.eu-west-1.amazonaws.com/a.pdf",
+			},
+		},
+		"https://example-bucket.s3.eu-west-1.amazonaws.com/a.pdf": {},
+	});
+	expect(
+		(await document(gh, ["attachments", "3", "--out", outDir()])).attachments,
+	).toHaveLength(1);
 });
 
 test("CLI-mode attachments use the selected host's gh or glab login, not the token-mode variable", async () => {
@@ -349,11 +545,11 @@ test("the source attachment list is read even without body links; external Trell
 		outDir(),
 	]);
 	expect(doc.attachments.map((a) => a.name)).toEqual(["design.pdf"]);
-	expect(doc.links).toEqual([external]);
+	expect(doc.links).toEqual([{ url: external, reason: expect.any(String) }]);
 	expect(calls()).toEqual([target]);
 });
 
-test("wrong-host redirects, HTTP errors and oversized files fail without creating a file or leaking the credential", async () => {
+test("wrong-host redirects, HTTP errors and oversized files leave a reason, not a failed command or a leaked credential", async () => {
 	const url = "https://github.com/user-attachments/assets/f",
 		external = "https://example.invalid/x.png";
 	for (const route of [
@@ -361,6 +557,7 @@ test("wrong-host redirects, HTTP errors and oversized files fail without creatin
 		{ status: 401, body: "fake-test-credential" },
 		{ headers: { "content-length": "100000000" } },
 		{ largeStream: true },
+		{ timeout: true },
 	]) {
 		const ws = makeGitHubWorkspace({ "3": { comments: [url] } });
 		tokenMode(ws);
@@ -370,7 +567,11 @@ test("wrong-host redirects, HTTP errors and oversized files fail without creatin
 		});
 		const out = outDir();
 		const r = await cli(ws, ["attachments", "3", "--out", out, "--toon"]);
-		expect(r.exitCode).not.toBe(0);
+		expect(r.exitCode, r.stderr).toBe(0);
+		expect(decode(r.stdout)).toMatchObject({
+			attachments: [],
+			links: [{ url, reason: expect.any(String) }],
+		});
 		expect(r.stdout + r.stderr).not.toContain("fake-test-credential");
 		expect(calls()).toEqual([url]);
 		expect(

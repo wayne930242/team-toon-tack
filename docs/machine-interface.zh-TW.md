@@ -267,10 +267,11 @@ GitHub、GitLab 與 Trello `--resolve` 印的是 [3.22 以前的文件](#322-以
 
 ### `attachments`
 
-`--out <dir>` 傳回 `{ "ticket", "attachments": [{ "name", "url", "path", "bytes", "mime" }], "links": ["..."] }`；加 `--comment <id>` 只讀指定留言。
+`--out <dir>` 傳回 `{ "ticket", "attachments": [{ "name", "url", "path", "bytes", "mime" }], "links": [{ "url", "reason" }] }`；加 `--comment <id>` 只讀指定留言。
 `name` 是存檔後的檔名，`path` 是絕對路徑，`bytes` 是實際檔案大小。
-`links` 列出未下載的連結；清單內的網址不含登入資料、查詢參數與片段識別碼。
-下載失敗時指令以非零狀態結束，不會輸出成功文件。
+`links` 逐項列出下載失敗或不支援的網址與原因；顯示的網址不含登入資料、查詢參數與片段識別碼。
+單一檔案無法存取時，指令仍成功傳回文件；參數錯誤或無法讀取票本身，才會以非零狀態結束。
+`<dir>/<留言 ID>/.ttt-attachments.json` 記錄網址識別碼、檔名、位元組數、MIME 與內容雜湊，不儲存簽署網址的查詢參數；票本身的清單則放在 `<dir>/ticket/`。
 
 ### `comment`
 

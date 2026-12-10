@@ -516,8 +516,9 @@ ttt attachments MP-123 --comment "$id" --out ./files --toon   # 只讀指定留�
 下載 Linear 上傳檔、GitHub 附件、GitLab 專案上傳檔或 Trello 卡片檔案時，沿用工作區的登入身分。
 外站網址只列為連結；轉址到另一台主機時不會轉送憑證。
 本機看板可寫 `[計畫書](attachments/plan.pdf)` 這樣的相對連結；程式只會複製工作區 `attachments/` 目錄內的一般檔案。
-每個檔案上限 50 MiB，下載逾時為 30 秒；失敗時指令以非零狀態結束，已下載的檔案保留。
-檔名會移除不適合用在路徑裡的字元，遇到同名檔則加編號，不覆寫。
+每個檔案上限 50 MiB，下載逾時為 30 秒。若有檔案無法下載，`links` 會列出網址與原因，指令仍傳回留言及成功下載的檔案。
+遇到 GitHub 私有圖片時，ttt 也會查看登入後讀到的原票或原留言 HTML；只有找到與該圖片相符的簽署網址時才下載，否則保留連結。
+每個輸出目錄都有 `.ttt-attachments.json` 清單。重讀同一網址時，ttt 會比對檔案大小與 SHA-256，相符就沿用；使用者改過的檔案或無關的同名檔都不覆寫。
 `--toon` 會傳回檔案清單；不加時，`comments --show` 維持 stdout 輸出留言原文，清單另寫到 stderr。
 
 ### `ttt declare` 與 `ttt pickup`

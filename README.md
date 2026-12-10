@@ -515,8 +515,9 @@ The index counts distinct recognized attachment references without downloading t
 Downloads use the workspace login for Linear uploads, GitHub attachments, GitLab project uploads, or Trello card files.
 External URLs remain links; credentials never follow a redirect to another host.
 On a local board, use relative links such as `[plan](attachments/plan.pdf)`: only regular files inside the workspace's `attachments/` directory can be copied.
-Each download has a 50 MiB limit and a 30-second timeout; on failure the command exits nonzero and files already saved remain.
-Names are sanitized and numbered on collision, never overwritten.
+Each download has a 50 MiB limit and a 30-second timeout. An unavailable file adds its URL and reason to `links`; the command still returns the comment and any files it could save.
+For a private GitHub image, ttt can also use a matching signed image URL in the source issue or comment's authenticated HTML. If GitHub supplies none, the image stays a link.
+Each output group has a `.ttt-attachments.json` manifest. On a repeated URL, ttt checks the saved file's size and SHA-256 before reusing it; it never overwrites a changed or unrelated file.
 `--toon` returns the file manifest; without it, `comments --show` keeps the original body on stdout and writes the manifest to stderr.
 
 ### `ttt declare` and `ttt pickup`

@@ -5,7 +5,8 @@ import type { AttachmentSource } from "../adapters/attachment-source.js";
 import type { SourceComment, SourceIssue } from "../adapters/types.js";
 import { TttError } from "../machine/index.js";
 import { redactText } from "../machine/redact.js";
-import { displayUrl, references } from "./references.js";
+import { attachmentCache, type SavedAttachment } from "./cache.js";
+import { displayUrl, type Reference, references } from "./references.js";
 
 const LIMIT = 50 * 1024 * 1024,
 	TIMEOUT = 30000;
@@ -17,13 +18,11 @@ interface Content {
 	mime?: string;
 	filename?: string;
 }
-export interface SavedAttachment {
-	name: string;
+interface UnfetchedLink {
 	url: string;
-	path: string;
-	bytes: number;
-	mime: string;
+	reason: string;
 }
+type ImageLookup = ReturnType<AttachmentSource["renderedImage"]>;
 const knownTypes: Record<string, string> = {
 	".png": "image/png",
 	".jpg": "image/jpeg",
@@ -66,6 +65,7 @@ async function remote(
 	source: AttachmentSource,
 	url: URL,
 	authenticated: boolean,
+	image: ImageLookup,
 ): Promise<Content> {
 	const signal = AbortSignal.timeout(TIMEOUT);
 	let current = url;
@@ -77,15 +77,37 @@ async function remote(
 		} catch {
 			throw io("Attachment request failed or timed out.");
 		}
-		if ([301, 302, 303, 307, 308].includes(r.status)) {
-			await r.body?.cancel();
-			let next: URL;
+		const redirect = [301, 302, 303, 307, 308].includes(r.status);
+		let next: URL | undefined;
+		if (redirect) {
+			const location = r.headers.get("location");
 			try {
-				next = new URL(r.headers.get("location") ?? "", current);
+				if (location) next = new URL(location, current);
 			} catch {
-				throw io("Invalid attachment redirect.");
+				/* Invalid redirect below. */
 			}
-			if (!source.redirectAllowed(next, url))
+		}
+		const login = next?.origin === url.origin && next.pathname === "/login";
+		if (
+			source.type === "github" &&
+			authenticated &&
+			current.href === url.href &&
+			(r.status === 404 || login)
+		) {
+			await r.body?.cancel();
+			const signed = await image?.(url, signal);
+			if (!signed)
+				throw io(
+					`${login ? "GitHub sign-in required" : "GitHub returned HTTP 404"}; no authorized image available for this reference.`,
+				);
+			current = signed;
+			headers = {};
+			continue;
+		}
+		if (redirect) {
+			await r.body?.cancel();
+			if (!next) throw io("Invalid attachment redirect.");
+			if (!source.redirectAllowed(next, current, url))
 				throw io(
 					"Attachment redirected outside the permitted provider endpoints.",
 				);
@@ -179,41 +201,57 @@ function safeName(raw: string): string {
 	}
 	return prefix + (Buffer.byteLength(ext) < 35 ? ext : "");
 }
-const code = (e: unknown) => (e as NodeJS.ErrnoException)?.code;
-async function store(out: string, group: string, name: string, data: Buffer) {
-	if (!group || group === "." || group === ".." || /[\\/\0]/.test(group))
-		throw io("Invalid attachment group id.");
-	await fs.mkdir(out, { recursive: true });
-	const root = await fs.realpath(out),
-		dir = path.join(root, group);
-	try {
-		await fs.mkdir(dir, { mode: 0o700 });
-	} catch (e) {
-		if (code(e) !== "EEXIST") throw e;
-	}
-	if (!(await fs.lstat(dir)).isDirectory() || (await fs.realpath(dir)) !== dir)
-		throw io("Attachment output group is not a real directory.");
-	const ext = path.extname(name),
-		stem = path.basename(name, ext);
-	for (let i = 1; ; i++) {
-		const dest = path.join(dir, i === 1 ? name : `${stem}-${i}${ext}`);
-		let h: fs.FileHandle;
+async function saveReference(
+	source: AttachmentSource,
+	group: string,
+	out: string,
+	scope: string,
+	ref: Reference,
+	image: ImageLookup,
+): Promise<SavedAttachment> {
+	const target = source.classify(ref.url);
+	if (!target) throw io("Unsupported or external attachment reference.");
+	const cache = await attachmentCache(out, group, scope);
+	const localContent =
+		target.kind === "local"
+			? await local(source.workspace, target.relative)
+			: undefined;
+	if (target.kind === "local" && !localContent)
+		throw io("Not a regular file inside the workspace attachments directory.");
+	const url = redactText(displayUrl(ref.url));
+	const existing = await cache.find(ref.url, url);
+	if (existing) return existing;
+	const content =
+		target.kind === "remote"
+			? await remote(source, target.url, target.authenticated, image)
+			: localContent;
+	if (!content) throw io("Local attachment unavailable.");
+	let basename = path.posix.basename(
+		target.kind === "local" ? target.relative : target.url.pathname,
+	);
+	if (target.kind === "remote")
 		try {
-			h = await fs.open(dest, "wx", 0o600);
-		} catch (e) {
-			if (code(e) === "EEXIST") continue;
-			throw e;
+			basename = decodeURIComponent(basename);
+		} catch {
+			/* Keep the encoded spelling. */
 		}
-		try {
-			await h.writeFile(data);
-		} catch (e) {
-			await fs.unlink(dest);
-			throw e;
-		} finally {
-			await h.close();
-		}
-		return path.resolve(out, group, path.basename(dest));
-	}
+	const name = safeName(
+		redactText(
+			content.filename ||
+				(path.extname(basename) ? basename : ref.name || basename),
+		),
+	);
+	const mime =
+		(content.mime && redactText(content.mime)) ||
+		knownTypes[path.extname(name).toLowerCase()] ||
+		"application/octet-stream";
+	return cache.save(
+		ref.url,
+		redactText(displayUrl(ref.url)),
+		name,
+		mime,
+		content.data,
+	);
 }
 export async function downloadAttachments(
 	source: AttachmentSource,
@@ -222,7 +260,12 @@ export async function downloadAttachments(
 	only?: SourceComment,
 ) {
 	const attachments: SavedAttachment[] = [],
-		links = new Set<string>();
+		links: UnfetchedLink[] = [];
+	const scope = JSON.stringify([
+		source.type,
+		issue.ref ?? source.workspace,
+		issue.sourceId,
+	]);
 	const groups = only
 		? []
 		: [
@@ -233,56 +276,36 @@ export async function downloadAttachments(
 			];
 	for (const c of only ? [only] : (issue.comments ?? []))
 		groups.push({ group: c.id, refs: references(c.body) });
-	for (const { group, refs } of groups)
+	for (const { group, refs } of groups) {
+		const image = source.renderedImage(
+			issue,
+			group === "ticket" ? undefined : group,
+		);
 		for (const ref of refs) {
-			const target = source.classify(ref.url),
-				url = displayUrl(ref.url);
-			if (!target) {
-				links.add(url);
-				continue;
+			try {
+				attachments.push(
+					await saveReference(source, group, out, scope, ref, image),
+				);
+			} catch (e) {
+				links.push({
+					url: redactText(displayUrl(ref.url)),
+					reason:
+						e instanceof TttError
+							? redactText(e.message)
+							: "Could not read or save this attachment.",
+				});
 			}
-			const content =
-				target.kind === "local"
-					? await local(source.workspace, target.relative)
-					: await remote(source, target.url, target.authenticated);
-			if (!content) {
-				links.add(url);
-				continue;
-			}
-			let basename = path.posix.basename(
-				target.kind === "local" ? target.relative : target.url.pathname,
-			);
-			if (target.kind === "remote")
-				try {
-					basename = decodeURIComponent(basename);
-				} catch {
-					/* Keep the encoded spelling. */
-				}
-			const name = safeName(
-				redactText(
-					content.filename ||
-						(path.extname(basename) ? basename : ref.name || basename),
-				),
-			);
-			const dest = await store(out, group, name, content.data);
-			attachments.push({
-				name: path.basename(dest),
-				url: redactText(url),
-				path: dest,
-				bytes: content.data.length,
-				mime:
-					(content.mime && redactText(content.mime)) ||
-					knownTypes[path.extname(name).toLowerCase()] ||
-					"application/octet-stream",
-			});
 		}
-	return { attachments, links: [...links].map((url) => redactText(url)) };
+	}
+	return { attachments, links };
 }
 export function manifestLines(
 	result: Awaited<ReturnType<typeof downloadAttachments>>,
 ): string[] {
 	return [
 		...result.attachments.map((f) => `${f.path}\t${f.bytes} bytes\t${f.mime}`),
-		...result.links.map((url) => `Link (not downloaded): ${url}`),
+		...result.links.map(
+			({ url, reason }) => `Link (not downloaded): ${url} — ${reason}`,
+		),
 	];
 }
