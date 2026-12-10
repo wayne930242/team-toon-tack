@@ -173,6 +173,40 @@ test("local reads only regular workspace attachments; isolated comment dirs, no 
 	expect(readdirSync(elsewhere)).toEqual([]);
 });
 
+test("local attachment cache follows source content changes without replacing earlier copies", async () => {
+	const ws = await makeLocalWorkspace();
+	const root = path.join(ws.project, "attachments");
+	mkdirSync(root);
+	const source = path.join(root, "plan.txt");
+	writeFileSync(source, "v1");
+	expect(
+		(
+			await runLocal(ws, "../bin/cli.ts", [
+				"create",
+				"-t",
+				"Plan",
+				"-d",
+				"[Plan](attachments/plan.txt)",
+			])
+		).exitCode,
+	).toBe(0);
+	const args = ["attachments", "1", "--out", outDir()];
+	const read = async () => (await document(ws, args)).attachments[0];
+	const first = await read();
+	expect(readFileSync(first.path, "utf8")).toBe("v1");
+	writeFileSync(source, "v2-updated");
+	const second = await read();
+	expect(readFileSync(second.path, "utf8")).toBe("v2-updated");
+	expect(second.name).toBe("plan-2.txt");
+	expect(readFileSync(first.path, "utf8")).toBe("v1");
+	writeFileSync(source, "v3-updated"); // Same byte count; only the hash differs.
+	const third = await read();
+	expect(third.name).toBe("plan-3.txt");
+	expect(readFileSync(third.path, "utf8")).toBe("v3-updated");
+	expect(readFileSync(second.path, "utf8")).toBe("v2-updated");
+	expect(await read()).toEqual(third);
+});
+
 test("private GitHub files: resolve markdown and HTML, use a credential only at the forge, deduplicate and sanitize names", async () => {
 	const a = "https://github.com/user-attachments/assets/aaa",
 		b = "https://github.com/user-attachments/files/9/picture.png",

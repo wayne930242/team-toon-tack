@@ -112,7 +112,11 @@ export async function attachmentCache(
 	out: string,
 	group: string,
 	scope: string,
+	localBytes?: Buffer,
 ) {
+	// Local paths can be edited in place. Both lookup and the locked recheck
+	// must match the source snapshot, not just the verified destination file.
+	const sourceHash = localBytes === undefined ? undefined : digest(localBytes);
 	if (!plainName(group)) throw error("Invalid attachment group id.");
 	await fs.mkdir(out, { recursive: true });
 	const root = await fs.realpath(out),
@@ -147,7 +151,13 @@ export async function attachmentCache(
 	});
 	async function hit(doc: Manifest, raw: string, url: string) {
 		const e = doc.files[key(raw)];
-		if (e && e.url === url && (await unchanged(dir, e))) return saved(e, url);
+		if (
+			e &&
+			e.url === url &&
+			(sourceHash === undefined || e.sha256 === sourceHash) &&
+			(await unchanged(dir, e))
+		)
+			return saved(e, url);
 	}
 	return {
 		async find(raw: string, url: string) {
@@ -195,7 +205,7 @@ export async function attachmentCache(
 							file,
 							bytes: data.length,
 							mime,
-							sha256: digest(data),
+							sha256: sourceHash ?? digest(data),
 						};
 						try {
 							try {

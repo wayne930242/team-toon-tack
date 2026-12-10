@@ -211,13 +211,13 @@ async function saveReference(
 ): Promise<SavedAttachment> {
 	const target = source.classify(ref.url);
 	if (!target) throw io("Unsupported or external attachment reference.");
-	const cache = await attachmentCache(out, group, scope);
 	const localContent =
 		target.kind === "local"
 			? await local(source.workspace, target.relative)
 			: undefined;
 	if (target.kind === "local" && !localContent)
 		throw io("Not a regular file inside the workspace attachments directory.");
+	const cache = await attachmentCache(out, group, scope, localContent?.data);
 	const url = redactText(displayUrl(ref.url));
 	const existing = await cache.find(ref.url, url);
 	if (existing) return existing;
