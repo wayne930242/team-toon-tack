@@ -6,6 +6,7 @@
 import type { Config, LocalConfig, Task } from "../../utils.js";
 import { createAdapter, sourceCapabilities } from "../adapters/index.js";
 import type { SourceIssue } from "../adapters/types.js";
+import { boardStore } from "../local/store.js";
 import {
 	getStatusTransitions,
 	normalizeTodoStatuses,
@@ -79,12 +80,11 @@ export function taskFacts(
  */
 export async function crossSourceOf(
 	config: Config,
-	localConfig: LocalConfig,
 	id: string,
 	op: "close" | "handoff",
 ): Promise<string | undefined> {
 	if (!remoteWorkspace(config)) return undefined;
-	return crossSourceRefusal(boundContext(config, localConfig).bs, id, op);
+	return crossSourceRefusal(boardStore(), id, op);
 }
 
 /** `ttt claim`: each ticket the user now holds at the source (or here, in local mode). */

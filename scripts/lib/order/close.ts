@@ -87,7 +87,7 @@ export async function closeTicket(
 	try {
 		const issue = await remote.adapter.searchIssue(id);
 		if (!issue) return fail("not found at the source", "not_found");
-		const crossed = await crossSourceOf(config, localConfig, issue.id, "close");
+		const crossed = await crossSourceOf(config, issue.id, "close");
 		if (crossed) return fail(crossed);
 
 		const risk = riskForOrder(

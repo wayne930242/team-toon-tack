@@ -311,7 +311,7 @@ async function handoff(): Promise<void> {
 	const ticket = resolveTicketInput(config, args.ticket as string);
 	// A ticket whose work-store record is bound to another source is not
 	// this workspace's to hand off (work-store spec §7)
-	const crossed = await crossSourceOf(config, localConfig, ticket, "handoff");
+	const crossed = await crossSourceOf(config, ticket, "handoff");
 	if (crossed) throw new HandoffRefusal(`${ticket}: ${crossed}`);
 	const [me] = getUserIdentities(config, localConfig);
 	if (!me) {

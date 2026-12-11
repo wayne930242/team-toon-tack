@@ -72,8 +72,7 @@ Examples:
 	// this workspace's to cancel (work-store spec §7): refused before anything
 	const remoteTicket = localTicketOf(issueId) === undefined;
 	if (remoteTicket) {
-		const localConfig = await loadLocalConfig();
-		const crossed = await crossSourceOf(config, localConfig, issueId, "close");
+		const crossed = await crossSourceOf(config, issueId, "close");
 		if (crossed) {
 			fail("refused", `${issueId}: ${crossed}. Nothing was changed.`, {
 				id: issueId,
@@ -127,14 +126,21 @@ Examples:
 	// The ticket's work-store record is dropped with it; sb tells a session
 	// or device holding it (B2). A local record's cancel wrote the store
 	if (remoteTicket) {
-		const localConfig = await loadLocalConfig();
-		// The status the source moved it to, where it says (else a name for the kind)
-		const status = canceled.status ?? "Canceled";
-		await recordCloses(config, localConfig, [
-			task
-				? taskFacts(task, config, localConfig, { status, type: "canceled" })
-				: { id: issueId, title: issueId, status, type: "canceled" },
-		]);
+		try {
+			const localConfig = await loadLocalConfig();
+			// The status the source moved it to, where it says (else a name for the kind)
+			const status = canceled.status ?? "Canceled";
+			await recordCloses(config, localConfig, [
+				task
+					? taskFacts(task, config, localConfig, { status, type: "canceled" })
+					: { id: issueId, title: issueId, status, type: "canceled" },
+			]);
+		} catch (error) {
+			// The cancel stands at the source; the store follows at the next sync
+			console.error(
+				`⚠ work store: ${displayId} not recorded (${error instanceof Error ? error.message : String(error)}).`,
+			);
+		}
 	}
 
 	if (cycleData && task) {

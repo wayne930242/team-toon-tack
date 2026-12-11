@@ -521,7 +521,7 @@ async function doneJob() {
 	// this workspace's to close (work-store spec §7)
 	const crossed: { id: string; reason: string }[] = [];
 	for (const id of resolvedIds) {
-		const reason = await crossSourceOf(config, localConfig, id, "close");
+		const reason = await crossSourceOf(config, id, "close");
 		if (!reason) continue;
 		crossed.push({ id, reason });
 		console.error(`Error: ${id}: ${reason}`);
