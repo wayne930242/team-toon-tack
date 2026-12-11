@@ -30,7 +30,14 @@ export async function loadCycleData(): Promise<CycleData | null> {
 	try {
 		const fileContent = await fs.readFile(cyclePath, "utf-8");
 		const data = decode(fileContent, { strict: false }) as unknown as CycleData;
-		for (const task of data.tasks ?? []) task.labels = labelList(task.labels);
+		// Only a list of tickets is normalized: a malformed file is returned
+		// as read, so the writer reports it instead of treating it as absent
+		if (Array.isArray(data?.tasks)) {
+			for (const task of data.tasks) {
+				if (task && typeof task === "object")
+					task.labels = labelList(task.labels);
+			}
+		}
 		return data;
 	} catch (error) {
 		console.error(
