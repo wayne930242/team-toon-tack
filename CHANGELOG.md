@@ -1,6 +1,6 @@
 # Changelog
 
-## 4.1.0 (unreleased)
+## 4.1.0
 
 - In a Linear, GitHub, GitLab or Trello workspace the work store keeps a record of each remote ticket ttt hands over, bound to it: `remote` names the source, target and id, with the creation time and a cache of the status, its kind, priority and assignee as last read (work-store spec phase 4). Every write goes through the store's ops and ownership check: the binding, refresh, end and reopen are the `sync` writer's, a claim, a hand to you and a return are `ttt`'s. A record an sb session or another device holds keeps its holder, and work sb offers to named sessions is never seen or bound.
 - `ttt sync` refreshes the record of every ticket it reads, ends it (done or dropped) when the ticket closed, reopens it when the ticket is open again, and gives a Todo ticket that is yours or unassigned a record when it has none. It binds the records sb's pool migrated with a ticket (`ext.sb.ticket`). It reopens only a record that ended because its ticket was read closed (one sb finished stays done), and a read older than the record's last one changes nothing. A full sync also reads at the source the tickets the store still holds open that it did not read, so one closed outside the filter ends its record: up to 20 per sync, those last read over 6 hours ago, the longest unread first. `--json` reports the changes in `store`.
