@@ -31,6 +31,7 @@ What differs:
 - `ttt claim next` hands out only records the store calls claimable: never a Backlog one, one waiting on another record or blocked until a later time, one assigned to someone else, or one an sb session, a device, or another person holds. Your own come first; with none assigned to you, it takes unassigned ones. The claim records you as the holder.
 - The status shown follows the record's state: after sb claims a "Todo" record it shows the board's started status, and after sb returns it, the todo status.
 - A move the store has no single step for (Backlog → In Progress, Done → In Progress or Canceled, In Progress → Backlog) runs as one write of several steps: a refused step writes nothing, and the error names it. Todo or Backlog → Done is one step.
+- Work sb offers to named sessions is not on the board: no ttt command shows, claims, changes or cancels it. A wait on it shows as "other work".
 - A record an sb session or another device holds can only be canceled through ttt (`ttt cancel`); sb tells its holder. Editing, assigning, or finishing it is refused.
 - `ttt claim` takes a ticket for you, so one assigned to someone else is refused; `ttt status --set in-progress` starts a ticket for its assignee.
 - A done or canceled record's title, description, priority and estimate take no edits until it is reopened (`ttt status <id> --set todo`); labels still change.
