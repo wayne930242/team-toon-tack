@@ -32,7 +32,7 @@
 		"@inquirer/prompts": "^8.1.0",
 		"@linear/sdk": "^69.0.0",
 		"@toon-format/toon": "^2.1.0",
-		"@weihung1017/work-store": "0.1.1"
+		"@weihung1017/work-store": "0.2.0"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^2.3.11",
