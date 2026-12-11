@@ -342,6 +342,27 @@ describe("ttt sync writes the bound records", () => {
 		expect(read.sort()).toEqual(["MP-21", "MP-22"]);
 	});
 
+	test("a re-read that answers under another id or throws is stamped, so the next sync within 6 h skips it (P4-F009)", async () => {
+		const { ctx } = await workspace();
+		const s = ctx.bs.store;
+		await s.create("sync", boundTo("MP-5"));
+		await s.create("sync", boundTo("MP-6"));
+		const read: string[] = [];
+		const reader = async (id: string) => {
+			read.push(id);
+			// MP-5 moved to another team; MP-6's read fails every time
+			if (id === "MP-5") return todo("QA-7");
+			throw new Error("503 from the source");
+		};
+
+		await syncBound(ctx, [], { full: true, read: reader });
+		expect(read.sort()).toEqual(["MP-5", "MP-6"]);
+		read.length = 0;
+		await syncBound(ctx, [], { full: true, read: reader });
+
+		expect(read).toEqual([]);
+	});
+
 	test("work offered to sessions is absent: neither bound nor ended", async () => {
 		const { ctx } = await workspace();
 		const s = ctx.bs.store;

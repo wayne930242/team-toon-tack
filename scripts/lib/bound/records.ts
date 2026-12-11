@@ -654,6 +654,8 @@ export async function syncBound(
 				ctx.log(
 					`⚠ work store: could not read ${id} (${messageOf(error)}); its record is left as it is.`,
 				);
+				// Stamped, so a read that fails every time does not take a slot on every sync
+				await br.stamp(id, readAt);
 				continue;
 			}
 			if (!facts) {
@@ -663,10 +665,14 @@ export async function syncBound(
 				await br.stamp(id, readAt);
 				continue;
 			}
-			await br.apply(
+			const applied = await br.apply(
 				{ ...facts, readAt: facts.readAt ?? readAt },
 				{ create: false, reopen: "remote-closed" },
 			);
+			// The ticket answered under another id (a Linear team move) or the
+			// read changed no record: the record's read is stamped, so it waits
+			// out the window instead of taking a slot on every sync
+			if (!applied || !sameId(facts.id, id)) await br.stamp(id, readAt);
 		}
 	}
 	return br.summary;
