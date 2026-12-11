@@ -274,6 +274,9 @@ describe("refusals", () => {
 			.getIssue("MP-1")
 			.catch((e: Error) => e);
 		expect(String(res)).toContain("ttt migrate --to-store");
+		const comment = await adapter().addComment("MP-1", "hi");
+		expect(comment.success).toBe(false);
+		expect(String(comment.error)).toContain("ttt migrate --to-store");
 	});
 
 	test("a prefix equal to the workspace's Linear key is refused", async () => {

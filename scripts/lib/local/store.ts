@@ -132,6 +132,7 @@ export class BoardStore {
 		input: string,
 		records?: WorkRecord[],
 	): Promise<WorkRecord | undefined> {
+		await this.refuseUnmigrated();
 		const info = await this.info();
 		if (!info) return undefined;
 		const all = records ?? (await this.records());
