@@ -15,7 +15,6 @@ import {
 } from "@weihung1017/work-store";
 import {
 	claimOp,
-	type Holder,
 	handOp,
 	isRefusal,
 	type LocalState,
