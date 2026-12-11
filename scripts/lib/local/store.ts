@@ -242,8 +242,8 @@ export async function readIssue(
 
 /**
  * Write a new board into the store, or keep the one already there. A store
- * sb's pool made first keeps its prefix when it holds records; an empty
- * one takes the board's key. Returns the board in effect and whether this
+ * sb's pool made first keeps its prefix once it has minted a record (its
+ * counter past 1); one that never did takes the board's key. Returns the board in effect and whether this
  * call created it.
  */
 export async function initBoard(
@@ -256,18 +256,19 @@ export async function initBoard(
 	if (before && boardDefOf(before)) {
 		return { board: await bs.board(), created: false };
 	}
+	// A store whose counter moved has minted records, offered ones (which
+	// ttt does not list) included: it keeps its prefix
+	if (before && before.prefix !== board.team.key && before.next > 1) {
+		throw new LocalBoardError(
+			`The work store (${bs.dir}) already numbers its records ${before.prefix}-<n>; re-run with --team ${before.prefix}.`,
+		);
+	}
 	const info = await bs.store.init({
 		root: bs.root(),
 		prefix: board.team.key,
 		next: board.next_number,
 	});
 	if (info.prefix !== board.team.key) {
-		const { records } = await bs.store.list({ archived: true });
-		if (records.length > 0) {
-			throw new LocalBoardError(
-				`The work store (${bs.dir}) already numbers its ${records.length} record(s) ${info.prefix}-<n>; re-run with --team ${info.prefix}.`,
-			);
-		}
 		await bs.store.setPrefix(board.team.key);
 	}
 	await bs.setBoardDef({

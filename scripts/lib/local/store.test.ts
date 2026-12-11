@@ -468,6 +468,33 @@ describe("refusals", () => {
 		expect(String(comment.error)).toContain("ttt migrate --to-store");
 	});
 
+	test("a store holding only work sb offered to sessions keeps its prefix: a board with another key is refused", async () => {
+		const d = path.join(
+			mkdtempSync(path.join(tmpdir(), "ttt-offered-")),
+			".ttt",
+		);
+		mkdirSync(d);
+		const other = boardStore(d);
+		await other.store.init({ root: other.root() });
+		await other.store.create("pool", {
+			local: { state: "open", title: "Offered", reach: "offered" },
+		});
+
+		await expect(
+			initBoard(
+				{
+					version: 1,
+					team: { key: "MP", name: "MP" },
+					next_number: 1,
+					statuses: STATUSES,
+					labels: [],
+				},
+				other,
+			),
+		).rejects.toThrow("re-run with --team L");
+		expect((await other.info())?.prefix).toBe("L");
+	});
+
 	test("a prefix equal to the workspace's Linear key is refused", async () => {
 		await expect(bs.store.setRemoteKeys(["MP"])).rejects.toThrow(
 			"equals a remote key",

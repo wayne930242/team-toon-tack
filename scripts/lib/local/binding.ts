@@ -20,9 +20,10 @@ const collides = (prefix: string, keys: readonly string[]) =>
  * creating the store when the project has none. An alias prefix equal to a
  * remote key moves to `L` first, and every record takes an id of the new
  * prefix, its old one kept as a former alias (`setPrefix` with `realias`),
- * so a ticket id and a local alias never look alike. A re-alias a busy
- * lock cut short is finished by the next call. Returns the store's info
- * after.
+ * so a ticket id and a local alias never look alike. `ext.ttt.realias`
+ * marks a renumbering until it finishes, so one a busy lock cut short is
+ * finished by the next call (the store renumbers records ttt cannot see
+ * too). Returns the store's info after.
  */
 export async function bindStore(
 	bs: BoardStore,
@@ -42,8 +43,9 @@ export async function bindStore(
 			`ℹ The work store's local ids (${info.prefix}-<n>) look like ${info.prefix} tickets; local records are renumbered ${prefix}-<n>, and the old ids stay reachable as local:<id>.`,
 		);
 		info = await realias(bs, prefix);
-	} else if (await leftBehind(bs, info.prefix)) {
-		info = await realias(bs, info.prefix);
+	} else {
+		const pending = pendingRealias(info);
+		if (pending) info = await realias(bs, pending);
 	}
 	if (!same(info.remoteKeys, want.remoteKeys)) {
 		info = await bs.store.setRemoteKeys(want.remoteKeys);
@@ -51,16 +53,22 @@ export async function bindStore(
 	return info;
 }
 
-/** Whether a record still has an id of another prefix (a re-alias cut short). */
-async function leftBehind(bs: BoardStore, prefix: string): Promise<boolean> {
-	const { records } = await bs.store.list({ archived: true });
-	return records.some((r) => !r.alias.startsWith(`${prefix}-`));
-}
+const pendingRealias = (info: StoreInfo): string | undefined => {
+	const v = (info.ext.ttt as Record<string, unknown> | undefined)?.realias;
+	return typeof v === "string" ? v : undefined;
+};
 
-/** `setPrefix` with `realias`; a busy lock leaves the rest to the next call. */
+/**
+ * `setPrefix` with `realias`, marked pending in `ext.ttt` until it
+ * succeeds; a busy lock after the switch leaves the mark for the next call.
+ */
 async function realias(bs: BoardStore, prefix: string): Promise<StoreInfo> {
+	await bs.store.updateExt("ttt", (old) => ({
+		...(old ?? {}),
+		realias: prefix,
+	}));
 	try {
-		return await bs.store.setPrefix(prefix, { realias: true });
+		await bs.store.setPrefix(prefix, { realias: true });
 	} catch (error) {
 		if (!(error instanceof StoreBusy)) throw error;
 		const info = await bs.info();
@@ -70,6 +78,10 @@ async function realias(bs: BoardStore, prefix: string): Promise<StoreInfo> {
 		);
 		return info;
 	}
+	return bs.store.updateExt("ttt", (old) => {
+		const { realias: _done, ...rest } = old ?? {};
+		return rest;
+	});
 }
 
 export { bindingFor, type StoreBinding } from "../adapters/store-binding.js";

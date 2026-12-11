@@ -116,6 +116,36 @@ describe("the store's binding from the workspace", () => {
 	});
 });
 
+describe("an interrupted renumbering", () => {
+	test("the next bindStore finishes it from the pending marker, offered records included", async () => {
+		const project = mkdtempSync(path.join(tmpdir(), "ttt-bind-"));
+		const dir = path.join(project, ".ttt");
+		mkdirSync(dir);
+		const bs = boardStore(dir);
+		await bs.store.init({ root: project, prefix: "MP" });
+		const offered = await bs.store.create("pool", {
+			local: { state: "open", title: "Offered", reach: "offered" },
+		});
+		// A run switched the prefix and stopped before renumbering
+		await bs.store.updateExt("ttt", (old) => ({
+			...(old ?? {}),
+			realias: "L",
+		}));
+		await bs.store.setPrefix("L");
+		const want = {
+			binding: { source: "linear" as const, targets: ["MP"] },
+			remoteKeys: ["MP"],
+		};
+
+		await bindStore(bs, want, () => {});
+
+		const after = openStore(storeDir(dir)).get(offered.uid, { reach: true });
+		expect(after?.alias).toMatch(/^L-\d+$/);
+		expect(after?.aliases).toEqual(["MP-1"]);
+		expect((await bs.info())?.ext.ttt).not.toHaveProperty("realias");
+	});
+});
+
 describe("commands bind the store", () => {
 	test("ttt sync on Linear binds the team's key", async () => {
 		const ws = makeLinearWorkspace({});
