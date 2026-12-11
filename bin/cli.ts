@@ -111,7 +111,7 @@ COMMANDS:
   edit       Edit issue fields (title, description, priority, labels)
   cancel     Cancel an issue
   order      Work orders: carry a train batch of tickets from claim to Done
-  migrate    Move a local board into Linear: ttt migrate --to linear
+  migrate    Move a ttt 3 board into the work store (--to-store), or a local board into Linear (--to linear)
   skills     List the agent skills bundled with this version
   skill      Print a bundled skill: ttt skill <name> [page]
   config     Configure settings (status mappings, filters)

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { encode } from "@toon-format/toon";
 import { storeDir } from "./lib/personal-paths.js";
 import type { CliResult } from "./test-support/linear-workspace.js";
 import {
@@ -556,4 +557,101 @@ describe("commands on the local source", () => {
 		}
 		expect(issue(ws, "MP-2").state).toBe("In Progress");
 	}, 120_000);
+});
+
+describe("ttt migrate --to-store", () => {
+	/** A workspace as ttt 3 left it: its config, and the board in .ttt/local. */
+	async function ttt3Workspace(): Promise<LocalWorkspace> {
+		const ws = await makeLocalWorkspace(["--team", "GAM"]);
+		rmSync(storeDir(ws.dir), { recursive: true, force: true });
+		const local = path.join(ws.dir, "local");
+		mkdirSync(path.join(local, "issues"), { recursive: true });
+		writeFileSync(
+			path.join(local, "board.toon"),
+			encode({
+				version: 1,
+				team: { key: "GAM", name: "GAM" },
+				next_number: 3,
+				statuses: [
+					{ id: "todo", name: "Todo", type: "unstarted" },
+					{ id: "in-progress", name: "In Progress", type: "started" },
+					{ id: "done", name: "Done", type: "completed" },
+				],
+				labels: [],
+			}),
+		);
+		const base = {
+			priority: 0,
+			labels: [],
+			relations: [],
+			assignee: "alice",
+			creator: "alice",
+			created_at: "2026-12-05T05:46:19.648Z",
+			updated_at: "2026-12-05T06:47:46.004Z",
+		};
+		writeFileSync(
+			path.join(local, "issues", "GAM-1.toon"),
+			encode({
+				...base,
+				identifier: "GAM-1",
+				number: 1,
+				title: "Shipped",
+				state: "Done",
+				completed_at: "2026-12-05T06:47:45.902Z",
+				comments: [
+					{
+						id: "c1",
+						body: "Merged",
+						user: "Alice",
+						user_id: "alice",
+						created_at: "2026-12-05T06:47:46.004Z",
+					},
+				],
+			}),
+		);
+		writeFileSync(
+			path.join(local, "issues", "GAM-2.toon"),
+			encode({
+				...base,
+				identifier: "GAM-2",
+				number: 2,
+				title: "Next one",
+				state: "Todo",
+				comments: [],
+			}),
+		);
+		return ws;
+	}
+
+	test("an unmigrated board is refused, naming the command; after it, ttt show GAM-1 reads the store", async () => {
+		const ws = await ttt3Workspace();
+		const refused = await runLocal(ws, "show.ts", ["GAM-1", "--remote"]);
+		expect(refused.exitCode).not.toBe(0);
+		expect(refused.stdout + refused.stderr).toContain("ttt migrate --to-store");
+
+		const migrated = ok(
+			await runLocal(ws, "../bin/cli.ts", ["migrate", "--to-store", "--json"]),
+		);
+		expect(JSON.parse(migrated.stdout).data).toMatchObject({
+			to: "store",
+			migrated: ["GAM-1", "GAM-2"],
+			prefix: "GAM",
+			next: 3,
+		});
+
+		const shown = ok(await runLocal(ws, "show.ts", ["GAM-1", "--remote"]));
+		expect(shown.stdout).toContain("Shipped");
+		expect(shown.stdout).toContain("Merged");
+		expect(readLocalIssue(ws, "GAM-1")).toMatchObject({
+			state: "Done",
+			assignee: "alice",
+			completed_at: "2026-12-05T06:47:45.902Z",
+		});
+		const created = ok(await runLocal(ws, "create.ts", ["-t", "Third"]));
+		expect(created.stdout).toContain("GAM-3");
+
+		const again = await runLocal(ws, "migrate.ts", ["--to-store"]);
+		expect(again.exitCode).not.toBe(0);
+		expect(again.stderr).toContain("nothing to migrate");
+	}, 60_000);
 });
