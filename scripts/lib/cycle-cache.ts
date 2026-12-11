@@ -29,13 +29,34 @@ export async function loadCycleData(): Promise<CycleData | null> {
 	}
 	try {
 		const fileContent = await fs.readFile(cyclePath, "utf-8");
-		return decode(fileContent, { strict: false }) as unknown as CycleData;
+		const data = decode(fileContent, { strict: false }) as unknown as CycleData;
+		for (const task of data.tasks ?? []) task.labels = labelList(task.labels);
+		return data;
 	} catch (error) {
 		console.error(
 			`Warning: Failed to decode ${cyclePath}: ${error instanceof Error ? error.message : error}`,
 		);
 		return null;
 	}
+}
+
+/**
+ * A ticket's labels as a list. Some older writes left them as the string
+ * `"[]"` (or a JSON list in a string), or left them out; every command
+ * reads them as a list.
+ */
+function labelList(labels: unknown): string[] {
+	if (Array.isArray(labels)) return labels.map(String);
+	if (typeof labels === "string") {
+		try {
+			const parsed: unknown = JSON.parse(labels);
+			if (Array.isArray(parsed)) return parsed.map(String);
+		} catch {
+			// Not JSON: a single label name
+		}
+		return labels ? [labels] : [];
+	}
+	return [];
 }
 
 export async function saveCycleData(data: CycleData): Promise<void> {

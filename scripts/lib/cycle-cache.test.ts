@@ -183,3 +183,20 @@ test("a removal drops every row cycle.toon holds under the id (F012)", async () 
 		["MP-2"],
 	);
 });
+
+test("a ticket whose labels an older ttt wrote as a string reads as a list", async () => {
+	const dir = workspace([task("GAM-1"), task("GAM-2"), task("GAM-3")]);
+	const file = path.join(dir, "cycle.toon");
+	const data = decode(readFileSync(file, "utf8"), {
+		strict: false,
+	}) as unknown as { tasks: Record<string, unknown>[] };
+	data.tasks[0].labels = "[]";
+	data.tasks[1].labels = '["Bug","UI"]';
+	delete data.tasks[2].labels;
+	writeFileSync(file, encode(data));
+	const loaded = await loadCycleData();
+	assert.deepEqual(
+		loaded?.tasks.map((t) => t.labels),
+		[[], ["Bug", "UI"], []],
+	);
+});

@@ -621,6 +621,28 @@ describe("ttt migrate --to-store", () => {
 				comments: [],
 			}),
 		);
+		// ttt 3 cached GAM-2 with its labels written as the string "[]"
+		writeFileSync(
+			path.join(ws.dir, "cycle.toon"),
+			encode({
+				cycleId: "local",
+				cycleName: "GAM board",
+				updatedAt: "2026-12-05T06:31:21.235Z",
+				tasks: [
+					{
+						id: "GAM-2",
+						linearId: "GAM-2",
+						sourceId: "GAM-2",
+						sourceType: "local",
+						title: "Next one",
+						status: "Todo",
+						localStatus: "pending",
+						priority: 0,
+						labels: "[]",
+					},
+				],
+			}),
+		);
 		return ws;
 	}
 
@@ -648,6 +670,17 @@ describe("ttt migrate --to-store", () => {
 			assignee: "alice",
 			completed_at: "2026-12-05T06:47:45.902Z",
 		});
+		const cached = cycleTask(ws, "GAM-2") as unknown as {
+			labels: unknown;
+			link?: string;
+		};
+		expect(cached.labels).toEqual([]);
+		expect(cached.link).toMatch(/^item:p_/);
+		expect(ok(await runLocal(ws, "show.ts", ["GAM-2"])).stdout).toContain(
+			"Next one",
+		);
+		const claimed = ok(await runLocal(ws, "claim.ts", ["next"]));
+		expect(claimed.stdout).toContain("GAM-2");
 		const created = ok(await runLocal(ws, "create.ts", ["-t", "Third"]));
 		expect(created.stdout).toContain("GAM-3");
 

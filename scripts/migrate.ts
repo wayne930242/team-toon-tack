@@ -5,6 +5,7 @@
  */
 import os from "node:os";
 import type { LinearClient } from "@linear/sdk";
+import type { WorkRecord } from "@weihung1017/work-store";
 import { writeTickets } from "./lib/cycle-cache.js";
 import { createLinearClient } from "./lib/linear-auth.js";
 import { bindingFor, bindStore } from "./lib/local/binding.js";
@@ -178,6 +179,11 @@ async function migrate(): Promise<void> {
 	});
 }
 
+const labelsOf = (r: WorkRecord): string[] => {
+	const labels = (r.ext?.ttt as Record<string, unknown> | undefined)?.labels;
+	return Array.isArray(labels) ? labels.map(String) : [];
+};
+
 /** `--to-store`: the ttt 3 board into the work store, then cycle.toon's links. */
 async function migrateBoardToStore(): Promise<void> {
 	const config = await loadConfig();
@@ -215,6 +221,8 @@ async function migrateBoardToStore(): Promise<void> {
 						sourceId: record.alias,
 						linearId: record.alias,
 						link: `item:${record.uid}`,
+						// ttt 3 could leave labels as the string "[]"
+						labels: labelsOf(record),
 					},
 				},
 			];
