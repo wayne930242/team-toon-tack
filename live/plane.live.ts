@@ -648,13 +648,21 @@ const slices = [
 
 async function main() {
 	const args = process.argv.slice(2);
+	const promote =
+		args.length === 3 &&
+		args[0] === "--slice" &&
+		args[1] === "8" &&
+		args[2] === "--temporarily-promote-member";
 	if (
 		args.length > 0 &&
+		!promote &&
 		(args.length !== 2 ||
 			args[0] !== "--slice" ||
 			!/^(?:[1-9]|10)$/.test(args[1]))
 	)
-		fail("Usage: bun live/plane.live.ts [--slice <1–10>]");
+		fail(
+			"Usage: bun live/plane.live.ts [--slice <1–10>]; slice 8 alone accepts --temporarily-promote-member",
+		);
 	const keys = await credentials();
 	const selected = args.length
 		? [Number(args[1])]
@@ -672,7 +680,8 @@ async function main() {
 			console.error(msg);
 		};
 		try {
-			await slices[n - 1](sandbox);
+			if (promote) await completion(sandbox, true);
+			else await slices[n - 1](sandbox);
 		} catch (error) {
 			report(error);
 		} finally {

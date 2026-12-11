@@ -10,6 +10,7 @@ import type {
 import { isStorageHost } from "../scripts/lib/adapters/plane/urls.js";
 import type { CompletionMode } from "../scripts/utils.js";
 import { check, fail } from "./harness.js";
+import { withTemporaryAdmin, workspaceRole } from "./plane-live-roles.js";
 import {
 	type Api,
 	comments,
@@ -38,7 +39,7 @@ export const testing = (api: Api, p: Project) =>
 		group: "started",
 	});
 
-export async function completion(s: Sandbox) {
+export async function completion(s: Sandbox, promote = false) {
 	const api = s.owner;
 	const dev = await s.project(api, 2, { intake_view: true });
 	const qa = await s.project();
@@ -47,12 +48,11 @@ export async function completion(s: Sandbox) {
 		fail(
 			"Private-project premise blocked: PLANE_LIVE_SECOND_KEY is required for the workspace member",
 		);
-	const [me, peer, rosterRows] = await Promise.all([
+	const [me, peer, primaryRole, originalRole] = await Promise.all([
 		api.json<PlaneUser>("GET", PERSON),
 		member.json<PlaneUser>("GET", PERSON),
-		api.list<PlaneMember & { role?: string | number }>(`${ROOT}members/`, {
-			fields: "all",
-		}),
+		workspaceRole(api),
+		workspaceRole(member),
 	]);
 	check(
 		me.email === OWNER_EMAIL &&
@@ -60,42 +60,36 @@ export async function completion(s: Sandbox) {
 			me.id !== peer.id,
 		"separate keys identify the provisioned actors",
 	);
-	const rosterRole = rosterRows.find(
-		({ member_id }) => member_id === peer.id,
-	)?.role;
-	const safeRole =
-		typeof rosterRole === "number" ||
-		(typeof rosterRole === "string" &&
-			["owner", "admin", "member", "guest"].includes(rosterRole))
-			? rosterRole
-			: "unavailable";
-	console.log(`Workspace roster role for second key: ${safeRole}`);
-	const permissionFailures: unknown[] = [];
-	const permissionRoute = `${ROOT}permissions/me/`;
-	const primaryRole = await api
-		.json<{ relation: string }>("GET", permissionRoute)
-		.catch((e) => {
-			permissionFailures.push(e);
-			return undefined;
-		});
-	const memberRole = await member
-		.json<{ relation: string }>("GET", permissionRoute)
-		.catch((e) => {
-			permissionFailures.push(e);
-			return undefined;
-		});
-	console.log(
-		`Workspace permissions/me: primary=${primaryRole?.relation ?? "unavailable"}, second=${memberRole?.relation ?? "unavailable"}`,
+	check(
+		primaryRole === "owner" || primaryRole === "admin",
+		"primary key has effective workspace owner/admin role",
 	);
-	for (const error of permissionFailures) console.log(String(error));
-	let hidden: Project;
-	try {
-		hidden = await s.project(member, 0);
-	} catch (error) {
-		fail(
-			`Private-project premise blocked: workspace member could not create a private project (${String(error)})`,
+	check(originalRole === "member", "second key starts as a workspace member");
+	const qaOpen = pickState(await states(api, qa), "unstarted");
+	const parent = await item(api, qa, "QA parent", { state_id: qaOpen.id });
+	const seedPrivate = async () => {
+		let hidden: Project;
+		try {
+			hidden = await s.project(member, 0);
+		} catch (error) {
+			fail(
+				`Private-project premise blocked: the second account could not create a private project (${String(error)})`,
+			);
+		}
+		const privateChild = await item(
+			member,
+			hidden,
+			"Child in unjoined private project",
+			{
+				parent_id: parent.id,
+				state_id: pickState(await states(member, hidden), "started").id,
+			},
 		);
-	}
+		return { hidden, privateChild };
+	};
+	const { hidden, privateChild } = promote
+		? await withTemporaryAdmin(api, member, peer.id, seedPrivate)
+		: await seedPrivate();
 	const [privateProject, roster] = await Promise.all([
 		member.json<Project>("GET", projectPath(hidden), undefined, {
 			fields: "all",
@@ -108,14 +102,6 @@ export async function completion(s: Sandbox) {
 			roster.some(({ member_id }) => member_id === peer.id) &&
 			!roster.some(({ member_id }) => member_id === me.id),
 		"the member created a private project the primary actor has not joined",
-	);
-	check(
-		primaryRole?.relation === "owner" || primaryRole?.relation === "admin",
-		`permissions/me reports workspace owner or admin (actual: ${primaryRole?.relation ?? "unavailable"})`,
-	);
-	check(
-		memberRole?.relation === "member" || rosterRole === "member",
-		"second actor is a workspace member",
 	);
 	const projects = await api.list<Project>(`${ROOT}projects/`, {
 		include_archived: true,
@@ -134,18 +120,15 @@ export async function completion(s: Sandbox) {
 			`${project.identifier} grants unconditional workitem:view`,
 		);
 	}
-	const [devTesting, qaTesting, devStates, qaStates] = await Promise.all([
+	const [devTesting, qaTesting, devStates] = await Promise.all([
 		testing(api, dev),
 		testing(api, qa),
 		states(api, dev),
-		states(api, qa),
 	]);
 	const devStarted =
 		devStates.find(
 			({ group, name }) => group === "started" && name !== "Testing",
 		) ?? fail("Missing ordinary started state in dev project");
-	const qaOpen = pickState(qaStates, "unstarted");
-	const parent = await item(api, qa, "QA parent", { state_id: qaOpen.id });
 	const childArgs = { parent_id: parent.id, state_id: devStarted.id };
 	const c1 = await item(api, dev, "Child one", childArgs);
 	const c2 = await item(api, dev, "Child two (restricted)", childArgs);
@@ -160,15 +143,6 @@ export async function completion(s: Sandbox) {
 		"real intake work item has triage state",
 	);
 	await api.json("PATCH", itemPath(dev, triage), { parent_id: parent.id });
-	const privateChild = await item(
-		member,
-		hidden,
-		"Child in unjoined private project",
-		{
-			parent_id: parent.id,
-			state_id: pickState(await states(member, hidden), "started").id,
-		},
-	);
 	const audiences = `${ROOT}audiences/`;
 	const audience = await api.json<{
 		id: string;
@@ -266,6 +240,10 @@ export async function completion(s: Sandbox) {
 			await item(api, dev, "Strict review", { state_id: devStarted.id }),
 			"started",
 			devTesting.name,
+		);
+		check(
+			(await workspaceRole(member)) === "member",
+			"second key is still member before the fallback run",
 		);
 		const fallbackParent = await item(api, qa, "Parent for member fallback", {
 			state_id: qaOpen.id,
