@@ -1,0 +1,4 @@
+[test]
+# Every test file, and every CLI it spawns, uses a disposable TTT_CONFIG_HOME:
+# the work store and personal settings never touch the real ~/.config/ttt.
+preload = ["./scripts/test-support/personal-home.ts"]
