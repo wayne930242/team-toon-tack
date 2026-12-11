@@ -319,6 +319,8 @@ export class GitHubAdapter implements TaskSourceAdapter {
 			description: raw.body ?? undefined,
 			status: status.name,
 			statusId: status.id,
+			statusType: status.type,
+			createdAt: raw.created_at,
 			assigneeId: assignees[0] ? String(assignees[0].id) : undefined,
 			assignees: logins,
 			ref: {

@@ -9,6 +9,7 @@
  */
 
 import { type Config, getSourceType, type LocalConfig } from "../../utils.js";
+import { crossSourceOf, issueFacts, recordCloses } from "../bound/commands.js";
 import { hasMarker } from "../done/comment.js";
 import { handleCompletion } from "../done/index.js";
 import { commentAuthor } from "../handoff/author.js";
@@ -86,6 +87,8 @@ export async function closeTicket(
 	try {
 		const issue = await remote.adapter.searchIssue(id);
 		if (!issue) return fail("not found at the source", "not_found");
+		const crossed = await crossSourceOf(config, localConfig, issue.id, "close");
+		if (crossed) return fail(crossed);
 
 		const risk = riskForOrder(
 			ticket,
@@ -190,6 +193,17 @@ export async function closeTicket(
 				);
 			}
 		}
+
+		// The ticket's work-store record ends with it
+		await recordCloses(config, localConfig, [
+			{
+				...issueFacts(issue, config, localConfig),
+				status,
+				type:
+					remote.statuses.find((s) => s.name === status)?.type ??
+					(status === doneStatus ? "completed" : undefined),
+			},
+		]);
 
 		return {
 			id,

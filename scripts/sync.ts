@@ -1,4 +1,5 @@
 import { sourceOf } from "./lib/adapters/registry.js";
+import { recordSync } from "./lib/bound/commands.js";
 import { bindingFor, bindStore } from "./lib/local/binding.js";
 import { boardStore } from "./lib/local/store.js";
 import { fail, reportError, result } from "./lib/machine/index.js";
@@ -63,6 +64,11 @@ What it does:
   - Keeps what another command wrote while the sync ran (a claim, an
     estimate), in any field
   - Updates config with new cycle info
+  - Records the tickets in the work store (shared with sb's pool): each
+    ticket read refreshes its record, a closed one ends it, a reopened one
+    reopens it, and a Todo ticket of yours or nobody's gets one. A full
+    sync also reads at the source each ticket the store still holds open
+    that the sync did not read, so one closed outside the filter ends too
 
 Examples:
   ttt sync              # Sync Todo/In Progress issues
@@ -115,7 +121,7 @@ Examples:
 		return;
 	}
 	const syncer = await source.loadSync();
-	await syncer(config, localConfig, {
+	const reads = await syncer(config, localConfig, {
 		shouldUpdate,
 		syncAll,
 		singleIssueId,
@@ -125,6 +131,8 @@ Examples:
 	// from Linear, so its sync binds the store itself and this knows none
 	const want = bindingFor(config, localConfig);
 	if (want) await bindStore(boardStore(), want);
+	// Then the records of the tickets read (work-store spec §9 row 4)
+	const store = await recordSync(config, localConfig, reads, !singleIssueId);
 	const data = await loadCycleData();
 	const tickets = (data?.tasks ?? []).filter(
 		(t) => !singleIssueId || t.id === singleIssueId,
@@ -144,6 +152,7 @@ Examples:
 			status: t.status,
 			localStatus: t.localStatus,
 		})),
+		store: store ?? null,
 		push: shouldUpdate
 			? {
 					pushed: lastPush?.pushed ?? 0,

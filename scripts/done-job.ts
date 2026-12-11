@@ -6,6 +6,11 @@
  */
 
 import { createAdapter, sourceCapabilities } from "./lib/adapters/index.js";
+import {
+	crossSourceOf,
+	recordCloses,
+	taskFacts,
+} from "./lib/bound/commands.js";
 import { fieldsOf, type TicketWrite, writeTickets } from "./lib/cycle-cache.js";
 import { commentMissing, postCompletionComment } from "./lib/done/comment.js";
 import {
@@ -56,7 +61,7 @@ type DoneOutcome =
 			id: string;
 			kind: "already-done";
 			status: string;
-			task: Pick<Task, "id" | "sourceId" | "linearId">;
+			task: Task;
 	  }
 	| { id: string; kind: "failed"; reason: string; code: ErrorCode };
 
@@ -512,6 +517,23 @@ async function doneJob() {
 		);
 	}
 
+	// A ticket whose work-store record is bound to another source is not
+	// this workspace's to close (work-store spec §7)
+	const crossed: { id: string; reason: string }[] = [];
+	for (const id of resolvedIds) {
+		const reason = await crossSourceOf(config, localConfig, id, "close");
+		if (!reason) continue;
+		crossed.push({ id, reason });
+		console.error(`Error: ${id}: ${reason}`);
+	}
+	if (crossed.length > 0) {
+		fail(
+			"refused",
+			`Not closed: ${crossed.map((c) => c.id).join(", ")} is bound to another source in the work store. Nothing was changed.`,
+			{ crossSource: crossed },
+		);
+	}
+
 	// Get AI summary message, shared by every ticket in the run
 	let promptMessage = argMessage || "";
 	if (pending.length > 0 && !promptMessage && canPrompt()) {
@@ -543,6 +565,21 @@ async function doneJob() {
 				classify(error).code,
 			);
 		}
+	}
+
+	// The work store follows the source: a ticket closed there (by this run
+	// or before it) ends its record. In local mode the source is not
+	// written until 'sync --update', and the sync that reads it closed ends it
+	if ((localConfig.status_source || "remote") === "remote") {
+		await recordCloses(
+			config,
+			localConfig,
+			outcomes.flatMap((o) =>
+				(o.kind === "done" && o.status) || o.kind === "already-done"
+					? [taskFacts(o.task, config, localConfig, { status: o.status })]
+					: [],
+			),
+		);
 	}
 
 	if (outcomes.length === 1) {

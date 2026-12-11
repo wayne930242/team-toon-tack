@@ -276,7 +276,7 @@ export async function syncLinear(
 	config: Config,
 	localConfig: LocalConfig,
 	options: SyncOptions,
-): Promise<void> {
+): Promise<SourceRead[]> {
 	const { shouldUpdate, syncAll, singleIssueId, outputPath } = options;
 	const client = getLinearClient();
 	const teamId = getTeamId(config, localConfig.team);
@@ -377,6 +377,8 @@ export async function syncLinear(
 		});
 	}
 
+	// What the sync read, for the work store (lib/bound)
+	const reads: SourceRead[] = [];
 	// A failure past the push still records the reviews it moved (F009)
 	try {
 		// Phase 4: fetch the issues with full content
@@ -424,7 +426,6 @@ export async function syncLinear(
 			localConfig,
 			pushed?.failed,
 		);
-		const reads: SourceRead[] = [];
 
 		for await (const issue of readIssueBatches(client, nodes)) {
 			const { state, parent } = issue;
@@ -448,6 +449,8 @@ export async function syncLinear(
 			const closed = state?.type === "completed" || state?.type === "canceled";
 			reads.push({
 				closed,
+				type: state?.type,
+				created: issue.createdAt,
 				hidden,
 				task: {
 					id: issue.identifier,
@@ -496,4 +499,5 @@ export async function syncLinear(
 	}
 	reportPushFailures(pushed, "Linear");
 	await bindLinearStore(client, config, localConfig, teamKey);
+	return reads;
 }

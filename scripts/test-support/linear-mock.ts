@@ -74,7 +74,8 @@ const [estimationType = "fibonacci", ...estimationFlags] = envList(
 const TEAM = {
 	id: "team-dev",
 	name: "Dev",
-	key: "ENG",
+	// MOCK_LINEAR_TEAM_KEY: the team's key (default ENG)
+	key: process.env.MOCK_LINEAR_TEAM_KEY ?? "ENG",
 	issueEstimationType: estimationType,
 	issueEstimationExtended: estimationFlags.includes("extended"),
 	issueEstimationAllowZero: estimationFlags.includes("zero"),
@@ -195,6 +196,7 @@ function issueNode(identifier: string, issue: MockIssue) {
 		estimate: issue.estimate,
 		branchName: identifier.toLowerCase(),
 		url: `https://linear.app/x/issue/${identifier}`,
+		createdAt: issue.createdAt ?? "2026-10-01T00:00:00.000Z",
 		team: { id: issue.teamId ?? "team-dev" },
 		state: { id: issue.state },
 		assignee: issue.assigneeId ? { id: issue.assigneeId } : undefined,

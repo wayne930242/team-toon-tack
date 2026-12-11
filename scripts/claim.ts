@@ -10,11 +10,13 @@ import {
 	applyClaims,
 	connectSource,
 	contested,
+	createdAt,
 	failedCodes,
 	readAtSource,
 	storeClaims,
 } from "./claim/source.js";
 import { sourceCapabilities } from "./lib/adapters/index.js";
+import { recordClaims, taskFacts } from "./lib/bound/commands.js";
 import { displayTaskFull } from "./lib/display.js";
 import { ticketData } from "./lib/machine/data.js";
 import {
@@ -208,6 +210,16 @@ async function claim() {
 				: [];
 		refused = toClaim.filter((t) => !claimed.includes(t));
 		claimedNow = claimed;
+		// The work store records the user's claim (work-store spec §9 row 4)
+		await recordClaims(
+			config,
+			localConfig,
+			[...toStore, ...claimed].map((t) =>
+				taskFacts(t, config, localConfig, {
+					...(createdAt.has(t.id) ? { created: createdAt.get(t.id) } : {}),
+				}),
+			),
+		);
 
 		if (joined && refused.length > 0) {
 			const priors = new Map(

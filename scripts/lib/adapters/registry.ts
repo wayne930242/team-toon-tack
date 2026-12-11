@@ -10,6 +10,7 @@ import type { InitOptions, InitPaths } from "../init/types.js";
 import { exitAs } from "../machine/index.js";
 import { registerSecret } from "../machine/redact.js";
 import type { SyncOptions } from "../sync/linear.js";
+import type { SourceRead } from "../sync/merge.js";
 import { workspaceTransport } from "./forge/auth.js";
 import { forgeCapabilities, forgeMissingCapability } from "./forge/entry.js";
 import {
@@ -78,7 +79,7 @@ export type Syncer = (
 	config: Config,
 	localConfig: LocalConfig,
 	options: SyncOptions,
-) => Promise<void>;
+) => Promise<SourceRead[]>;
 
 export interface SourceEntry {
 	type: TaskSourceType;

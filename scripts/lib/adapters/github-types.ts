@@ -24,6 +24,8 @@ export interface GhIssue {
 	assignees?: GhUser[] | null;
 	assignee?: GhUser | null;
 	pull_request?: unknown;
+	/** When the issue was opened */
+	created_at?: string;
 }
 
 export interface GhComment {

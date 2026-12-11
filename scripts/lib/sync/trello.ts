@@ -32,7 +32,7 @@ export async function syncTrello(
 			trelloCredentials,
 		);
 
-	await syncThroughAdapter(config, localConfig, options, {
+	return syncThroughAdapter(config, localConfig, options, {
 		sourceName: "Trello",
 		sourceType: "trello",
 		noun: { one: "card", many: "cards" },

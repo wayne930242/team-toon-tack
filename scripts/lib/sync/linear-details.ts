@@ -15,6 +15,7 @@ interface IssueDetails {
 	description?: string | null;
 	priority: number;
 	url: string;
+	createdAt?: string;
 	state: { name: string; type: string } | null;
 	parent: { identifier: string } | null;
 	assignee: { email: string } | null;
@@ -43,7 +44,7 @@ const BATCH_SIZE = 10;
 const DETAILS = `query syncDetails($ids: [ID!]!, $first: Int!) {
 	issues(filter: {id: {in: $ids}}, first: $first, includeArchived: true) {
 		nodes {
-			id identifier title description priority url
+			id identifier title description priority url createdAt
 			state { name type } parent { identifier } assignee { email }
 			labels(first: 50) { nodes { name } }
 			attachments(first: 50) { nodes { id title url sourceType } }

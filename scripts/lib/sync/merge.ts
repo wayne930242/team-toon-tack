@@ -59,6 +59,10 @@ export function sortByPriority(
 export interface SourceRead {
 	task: Task;
 	closed: boolean;
+	/** The status's kind where the source gives one (Linear's state type) */
+	type?: string;
+	/** When the source created the ticket, for the work store's record */
+	created?: string;
 	/**
 	 * A display filter (exclude_labels) hides the ticket: the merge keeps it
 	 * only while it carries local intent and is open at the source

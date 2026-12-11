@@ -102,7 +102,8 @@ test("LinearAdapter.cancelIssue resolves the Canceled-named state by its cancell
 	try {
 		const adapter = new LinearAdapter();
 		const result = await adapter.cancelIssue("issue-1");
-		assert.deepEqual(result, { success: true });
+		// The state it landed on, for the work store's record
+		assert.deepEqual(result, { success: true, status: "Canceled" });
 	} finally {
 		globalThis.fetch = originalFetch;
 	}

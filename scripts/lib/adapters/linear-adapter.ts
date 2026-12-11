@@ -37,6 +37,11 @@ export function isLinearAbsent(error: unknown): boolean {
 	return error instanceof Error && /Entity not found/i.test(error.message);
 }
 
+/** A creation time as ISO 8601; undefined when Linear sent none (an Invalid Date). */
+function isoOrUndefined(at: Date | undefined): string | undefined {
+	return at && !Number.isNaN(at.getTime()) ? at.toISOString() : undefined;
+}
+
 export class LinearAdapter implements TaskSourceAdapter {
 	readonly type = "linear" as const;
 	readonly supportsEstimate = true;
@@ -174,6 +179,8 @@ export class LinearAdapter implements TaskSourceAdapter {
 				description: issue.description ?? undefined,
 				status: state?.name ?? "Unknown",
 				statusId: state?.id ?? "",
+				statusType: state?.type,
+				createdAt: isoOrUndefined(issue.createdAt),
 				assigneeId: assignee?.id,
 				assigneeEmail: assignee?.email ?? undefined,
 				assignees: assignee?.email ? [assignee.email] : [],
@@ -238,6 +245,8 @@ export class LinearAdapter implements TaskSourceAdapter {
 				description: issue.description ?? undefined,
 				status: state?.name ?? "Unknown",
 				statusId: state?.id ?? "",
+				statusType: state?.type,
+				createdAt: isoOrUndefined(issue.createdAt),
 				assigneeId: assignee?.id,
 				assigneeEmail: assignee?.email ?? undefined,
 				assignees: assignee?.email ? [assignee.email] : [],
@@ -416,7 +425,7 @@ export class LinearAdapter implements TaskSourceAdapter {
 					error: "Linear updateIssue returned success=false",
 				};
 			}
-			return { success: true };
+			return { success: true, status: cancelledState.name };
 		} catch (e) {
 			return failedWrite(e);
 		}

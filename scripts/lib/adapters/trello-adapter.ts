@@ -31,6 +31,20 @@ const PRIORITY_NAMES: Record<number, string> = {
 	4: "low",
 };
 
+/** `createdAt` of a card, or nothing when its id holds no time. */
+const createdOf = (id: string) => {
+	const at = cardCreatedAt(id);
+	return at ? { createdAt: at } : {};
+};
+
+/** A card's creation time: its id begins with the creation second in hex. */
+export function cardCreatedAt(id: string): string | undefined {
+	const seconds = Number.parseInt(id.slice(0, 8), 16);
+	return /^[0-9a-f]{8}/i.test(id) && seconds > 0
+		? new Date(seconds * 1000).toISOString()
+		: undefined;
+}
+
 export class TrelloAdapter implements TaskSourceAdapter {
 	readonly type = "trello" as const;
 	readonly supportsEstimate = false;
@@ -187,6 +201,7 @@ export class TrelloAdapter implements TaskSourceAdapter {
 				description: card.desc || undefined,
 				status: listName,
 				statusId: card.idList,
+				...createdOf(card.id),
 				assigneeId: assignee?.id,
 				assigneeEmail: assignee?.email,
 				assignees: assignee?.email ? [assignee.email] : [],
@@ -266,6 +281,7 @@ export class TrelloAdapter implements TaskSourceAdapter {
 				description: card.desc || undefined,
 				status: listName,
 				statusId: card.idList,
+				...createdOf(card.id),
 				assigneeId: assignee?.id,
 				assigneeEmail: assignee?.email,
 				assignees: assignee?.email ? [assignee.email] : [],
@@ -422,6 +438,7 @@ export class TrelloAdapter implements TaskSourceAdapter {
 					description: card.desc || undefined,
 					status,
 					statusId: card.idList,
+					...createdOf(card.id),
 					assigneeId,
 					assigneeEmail: undefined,
 					assignees: [],

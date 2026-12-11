@@ -13,7 +13,7 @@ export async function syncGitLab(
 	options: SyncOptions,
 ) {
 	const project = gitlabProjectOf(config);
-	await syncThroughAdapter(config, localConfig, options, {
+	return syncThroughAdapter(config, localConfig, options, {
 		sourceName: "GitLab",
 		sourceType: "gitlab",
 		noun: { one: "issue", many: "issues" },

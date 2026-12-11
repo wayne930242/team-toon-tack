@@ -1,5 +1,8 @@
 #!/usr/bin/env bun
+import { NOT_PLANNED } from "./lib/adapters/forge/status-map.js";
 import { createAdapter } from "./lib/adapters/index.js";
+import { localTicketOf } from "./lib/adapters/local-routing.js";
+import { recordCloses, taskFacts } from "./lib/bound/commands.js";
 import {
 	classify,
 	describeError,
@@ -13,12 +16,21 @@ import { refuseWithout } from "./lib/source-writes.js";
 import { parseCommandArgs } from "./lib/strict-args.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
+	type Config,
 	findTaskByIssueId,
+	getSourceType,
 	getTaskSourceId,
 	loadConfig,
 	loadCycleData,
+	loadLocalConfig,
 	removeTaskFromCycleData,
 } from "./utils.js";
+
+/** The canceled status's name where the source did not say it. */
+function canceledStatusOf(config: Config): string {
+	const type = getSourceType(config);
+	return type === "github" || type === "gitlab" ? NOT_PLANNED : "Canceled";
+}
 
 async function cancel() {
 	const args = process.argv.slice(2);
@@ -102,6 +114,18 @@ Examples:
 	}
 
 	console.log(`\n✅ ${displayId} cancelled.`);
+
+	// The ticket's work-store record is dropped with it; sb tells a session
+	// or device holding it (B2). A local record's cancel wrote the store
+	if (localTicketOf(issueId) === undefined) {
+		const localConfig = await loadLocalConfig();
+		const status = canceled.status ?? canceledStatusOf(config);
+		await recordCloses(config, localConfig, [
+			task
+				? taskFacts(task, config, localConfig, { status, type: "canceled" })
+				: { id: issueId, title: issueId, status, type: "canceled" },
+		]);
+	}
 
 	if (cycleData && task) {
 		await removeTaskFromCycleData(task.id, cycleData);

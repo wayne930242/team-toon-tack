@@ -13,7 +13,7 @@ export async function syncGitHub(
 	options: SyncOptions,
 ) {
 	const repo = githubRepoOf(config);
-	await syncThroughAdapter(config, localConfig, options, {
+	return syncThroughAdapter(config, localConfig, options, {
 		sourceName: "GitHub",
 		sourceType: "github",
 		noun: { one: "issue", many: "issues" },

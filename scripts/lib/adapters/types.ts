@@ -130,6 +130,14 @@ export interface SourceIssue {
 	description?: string;
 	status: string; // Status name
 	statusId: string; // Status ID (for updates)
+	/**
+	 * The status's kind where the source has one (Linear's state type, a
+	 * forge's derived status): backlog, unstarted, started, completed,
+	 * canceled
+	 */
+	statusType?: string;
+	/** When the source created the ticket, ISO 8601 */
+	createdAt?: string;
 	assigneeId?: string;
 	assigneeEmail?: string;
 	/**
@@ -181,6 +189,8 @@ export type SourceWrite = {
 	success: boolean;
 	error?: string;
 	errorCode?: ErrorCode;
+	/** The status the write left the ticket in, where the source says (a cancel) */
+	status?: string;
 };
 
 /** `created` marks an acknowledged issue whose follow-up step failed. */

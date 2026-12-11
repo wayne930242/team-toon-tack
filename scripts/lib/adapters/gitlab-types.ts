@@ -25,6 +25,8 @@ export interface GlIssue {
 	web_url: string;
 	/** issue, incident, test_case, task */
 	issue_type?: string;
+	/** When the issue was opened */
+	created_at?: string;
 }
 
 export interface GlNote {

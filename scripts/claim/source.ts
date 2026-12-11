@@ -30,6 +30,9 @@ export const contested = new Set<string>();
 /** What each refused write's failure means in the table (a refusal when absent). */
 export const failedCodes = new Map<string, ErrorCode>();
 
+/** When the source created each ticket read there, for its work-store record. */
+export const createdAt = new Map<string, string>();
+
 /**
  * Push one ticket to the in-progress status at the source. One refused
  * ticket does not stop the batch; it stays as it was. A source with its own
@@ -239,6 +242,7 @@ export async function readAtSource(
 			{ id: task.id },
 		);
 	}
+	if (issue.createdAt) createdAt.set(task.id, issue.createdAt);
 	const assigned = assigneeFields(
 		issue,
 		getUserIdentities(config, localConfig),

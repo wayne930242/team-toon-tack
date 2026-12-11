@@ -2,6 +2,11 @@
 import { createAdapter } from "./lib/adapters/index.js";
 import { sourceCapabilities } from "./lib/adapters/registry.js";
 import type { SourceIssue } from "./lib/adapters/types.js";
+import {
+	crossSourceOf,
+	issueFacts,
+	recordHandoff,
+} from "./lib/bound/commands.js";
 /**
  * ttt handoff: leave a ticket's verified state for the next session as one
  * comment (lib/handoff/block.ts). Preview first (`--dry-run`), then post
@@ -43,6 +48,7 @@ import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
 	type Config,
 	getUserIdentities,
+	type LocalConfig,
 	loadConfig,
 	loadLocalConfig,
 } from "./utils.js";
@@ -242,11 +248,12 @@ export function handoffsOf(issue: SourceIssue, config: Config): Handoff[] {
 	return trustedHandoffs(issue.comments, commentAuthor(config));
 }
 
+/** Release `me`'s claim; returns who is still assigned. */
 async function release(
 	config: Config,
 	issue: SourceIssue,
 	me: string,
-): Promise<void> {
+): Promise<string[]> {
 	const adapter = createAdapter(config);
 	if (!adapter.claimTargetOf) {
 		throw new HandoffRefusal("this source has no claim to release.");
@@ -267,6 +274,27 @@ async function release(
 			? `still assigned to ${outcome.assignees.join(", ")}, label kept`
 			: "nobody assigned, label removed";
 	console.error(`Released ${issue.id}: ${left}.`);
+	return outcome.assignees;
+}
+
+/**
+ * The work store follows the handoff: the ticket's record is bound, and a
+ * released claim of the user's goes back to open. A failure is reported
+ * on stderr; the handoff stands.
+ */
+async function recordInStore(
+	config: Config,
+	localConfig: LocalConfig,
+	issue: SourceIssue,
+	left: string[] | undefined,
+): Promise<void> {
+	const facts = issueFacts(issue, config, localConfig);
+	await recordHandoff(
+		config,
+		localConfig,
+		left ? { ...facts, assignee: left[0] } : facts,
+		left !== undefined,
+	);
 }
 
 async function handoff(): Promise<void> {
@@ -279,6 +307,10 @@ async function handoff(): Promise<void> {
 	const config = await loadConfig();
 	const localConfig = await loadLocalConfig();
 	const ticket = resolveTicketInput(config, args.ticket as string);
+	// A ticket whose work-store record is bound to another source is not
+	// this workspace's to hand off (work-store spec §7)
+	const crossed = await crossSourceOf(config, localConfig, ticket, "handoff");
+	if (crossed) throw new HandoffRefusal(`${ticket}: ${crossed}`);
 	const [me] = getUserIdentities(config, localConfig);
 	if (!me) {
 		throw new HandoffRefusal(
@@ -335,8 +367,10 @@ async function handoff(): Promise<void> {
 	}
 	// Release first, so a block that says "released" is posted only after
 	// the release read its own result back; a refused release posts nothing
-	if (args.release && mine) await release(config, issue, me);
+	const left =
+		args.release && mine ? await release(config, issue, me) : undefined;
 	if (already) {
+		await recordInStore(config, localConfig, issue, left);
 		if (block.risk) await recordPostedRisk(config, adapter, issue.id);
 		console.error(
 			`${ticket}: this handoff (head ${block.head.slice(0, 12)}, same next step) is posted already; nothing posted.`,
@@ -354,6 +388,8 @@ async function handoff(): Promise<void> {
 	}
 	const posted = await adapter.addComment(issue.sourceId, body);
 	if (!posted.success) {
+		// The release stands at the source: the store follows it
+		if (left) await recordInStore(config, localConfig, issue, left);
 		throw new HandoffRefusal(
 			args.release
 				? `released; handoff not posted: preview again without --release (${posted.error})`
@@ -361,6 +397,7 @@ async function handoff(): Promise<void> {
 			writeErrorCode(posted),
 		);
 	}
+	await recordInStore(config, localConfig, issue, left);
 	if (block.risk) await recordPostedRisk(config, adapter, issue.id);
 	console.error(`${ticket}: handoff posted.`);
 	result({

@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import type { WorkRecord } from "@weihung1017/work-store";
 import {
 	createAdapter,
 	sourceCapabilities,
@@ -8,10 +9,13 @@ import {
 } from "./lib/adapters/index.js";
 import type {
 	CreateIssueOptions,
+	SourceIssue,
 	SourceLabel,
 	TaskSourceAdapter,
 } from "./lib/adapters/types.js";
+import { issueFacts, recordCreated } from "./lib/bound/commands.js";
 import { recordSourceRead } from "./lib/cycle-cache.js";
+import { boardStore } from "./lib/local/store.js";
 import { ticketData } from "./lib/machine/data.js";
 import {
 	classify,
@@ -44,6 +48,8 @@ interface CreateArgs {
 	status?: string;
 	parent?: string;
 	estimate?: number;
+	/** A work-store record to bind the new ticket to (a promotion) */
+	item?: string;
 	interactive: boolean;
 }
 
@@ -59,13 +65,19 @@ function parseArgs(args: string[]): CreateArgs {
 			["--status", "-s"],
 			"--parent",
 			"--estimate",
+			"--item",
 		],
 		maxPositionals: 0,
 	});
 	const title = parsed.value("--title");
+	const item = parsed.value("--item");
 	const result: CreateArgs = {
-		// A title, or --no-interactive, means no questions
-		interactive: title === undefined && !parsed.has("--no-interactive"),
+		// A title, an item to bind, or --no-interactive, means no questions
+		interactive:
+			title === undefined &&
+			item === undefined &&
+			!parsed.has("--no-interactive"),
+		item,
 		title,
 		description: parsed.value("--description"),
 		assignee: parsed.value("--assignee"),
@@ -261,12 +273,17 @@ Options:
   -s, --status <name>      Initial status name
   --parent <id>            Parent issue identifier (e.g., MP-100)
   --estimate <points>      Estimate points (Linear, local board)
+  --item <id>              Bind the new ticket to this work-store record
+                           (local:<alias>, its alias or uid): the record
+                           keeps its uid and its waiters, and its title and
+                           body are the defaults. Not on a local board
   --no-interactive         Skip interactive prompts
 
 Examples:
   ttt create                              # Interactive mode
   ttt create -t "Fix login bug" -p 2      # Quick create with flags
-  ttt create -t "Subtask" --parent MP-100 # Create as child issue`);
+  ttt create -t "Subtask" --parent MP-100 # Create as child issue
+  ttt create --item L-3                   # Promote a work-store record`);
 		process.exit(0);
 	}
 
@@ -281,6 +298,11 @@ Examples:
 async function prepareCreate(args: string[]) {
 	const parsed = parseArgs(args);
 	const config = await loadConfig();
+	const item = parsed.item ? await itemToBind(config, parsed.item) : undefined;
+	if (item) {
+		parsed.title ??= item.local.title;
+		parsed.description ??= item.local.body;
+	}
 	if (parsed.priority !== undefined) {
 		refuseWithout(config, "priorities", "ttt create --priority");
 	}
@@ -401,7 +423,80 @@ async function prepareCreate(args: string[]) {
 		estimate: parsed.estimate,
 	};
 
-	return { adapter, options, capabilities, cycleData, sourceType };
+	return {
+		adapter,
+		options,
+		capabilities,
+		cycleData,
+		sourceType,
+		config,
+		localConfig,
+		item,
+	};
+}
+
+/**
+ * The record `--item` names, refused before anything is created when it
+ * cannot take a binding: a local board (its records are its tickets), no
+ * binding in the store yet, a record that is missing, offered to sessions,
+ * already bound, or ended.
+ */
+async function itemToBind(config: Config, ref: string): Promise<WorkRecord> {
+	if (getSourceType(config) === "local") {
+		throw new TttError(
+			"refused",
+			"--item binds a work-store record to a new ticket of a remote source; on the local board the records are the tickets.",
+		);
+	}
+	const bs = boardStore(undefined, { beside: true });
+	const info = await bs.info();
+	if (!info?.binding) {
+		throw new TttError(
+			"refused",
+			"The work store has no binding to this workspace's source yet: run 'ttt sync' first.",
+		);
+	}
+	const record = await bs.find(ref);
+	if (!record) {
+		throw new TttError("not_found", `No work-store record ${ref}.`, {
+			item: ref,
+		});
+	}
+	if (record.remote) {
+		throw new TttError(
+			"refused",
+			`${record.alias} is already bound to ${record.remote.source} ${record.remote.id}.`,
+			{ item: ref, bound: record.remote.id },
+		);
+	}
+	if (record.local.state === "done" || record.local.state === "dropped") {
+		throw new TttError(
+			"refused",
+			`${record.alias} is ${record.local.state === "done" ? "done" : "canceled"}; an ended record is not bound to a ticket.`,
+			{ item: ref },
+		);
+	}
+	return record;
+}
+
+/** The new ticket's work-store record; a failure is reported, the ticket stands. */
+async function recordInStore(
+	prepared: Awaited<ReturnType<typeof prepareCreate>>,
+	issue: SourceIssue,
+): Promise<void> {
+	const { config, localConfig, item } = prepared;
+	try {
+		await recordCreated(
+			config,
+			localConfig,
+			issueFacts(issue, config, localConfig),
+			item,
+		);
+	} catch (error) {
+		console.error(
+			`⚠ work store: ${issue.id} not recorded (${error instanceof Error ? error.message : String(error)}).`,
+		);
+	}
 }
 
 async function submitCreate(
@@ -432,6 +527,7 @@ async function submitCreate(
 			await recordSourceRead(task);
 			console.log(`   Added to local cycle data.`);
 		}
+		await recordInStore(prepared, issue);
 		result({ ticket: ticketData(task), cached: cycleData !== null });
 	} catch (error) {
 		const { code, message } = classify(error);

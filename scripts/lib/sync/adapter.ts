@@ -84,7 +84,7 @@ export async function syncThroughAdapter(
 	localConfig: LocalConfig,
 	options: SyncOptions,
 	hooks: AdapterSyncHooks,
-) {
+): Promise<SourceRead[]> {
 	const { shouldUpdate, syncAll, singleIssueId, outputPath } = options;
 	const { sourceName, noun } = hooks;
 
@@ -207,6 +207,8 @@ export async function syncThroughAdapter(
 		});
 	}
 
+	// What the sync read, for the work store (lib/bound)
+	const reads: SourceRead[] = [];
 	// A failure past the push still records the reviews it moved (F009)
 	try {
 		// Phase 2: Fetch issues
@@ -281,7 +283,6 @@ export async function syncThroughAdapter(
 			localConfig,
 			pushed?.failed,
 		);
-		const reads: SourceRead[] = [];
 		let processedCount = 0;
 		const totalIssues = issues.length;
 
@@ -320,6 +321,8 @@ export async function syncThroughAdapter(
 			// What the source says; the merge decides the local fields
 			reads.push({
 				closed: issue.status === statusTransitions.done,
+				type: issue.statusType,
+				created: issue.createdAt,
 				hidden,
 				task: {
 					id: issue.id,
@@ -369,6 +372,7 @@ export async function syncThroughAdapter(
 		throw error;
 	}
 	reportPushFailures(pushed, sourceName);
+	return reads;
 }
 
 function capitalize(word: string): string {
