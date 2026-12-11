@@ -162,6 +162,12 @@ async function planeFetch(
 			await setTimeout(50);
 	}
 	const state = read();
+	const relation = env.MOCK_PLANE_RELATION ?? "admin";
+	// An empty work-item audience still admits workspace owners and admins.
+	const visible = (row: PlaneWorkItem) =>
+		relation === "owner" ||
+		relation === "admin" ||
+		!state.audienceRestrictedIds?.includes(row.id);
 	if (!project && route[0] === "projects")
 		return page(
 			projects.filter((p) => !p.archived_at || q.include_archived === "true"),
@@ -188,7 +194,7 @@ async function planeFetch(
 									? ["workitem:view+creator"]
 									: ["workitem:view"],
 					}
-				: { relation: env.MOCK_PLANE_RELATION ?? "admin" },
+				: { relation },
 		);
 	const estimate = project ? state.estimates[project] : undefined;
 	if (project && !itemRoute.length && method === "GET") {
@@ -260,6 +266,7 @@ async function planeFetch(
 			return problem(403, "children second page denied");
 		const rows = state.rows.filter(
 			(row) =>
+				visible(row) &&
 				(!project || row.project_id === project) &&
 				includes(q.project_id__in, row.project_id) &&
 				includes(q.state_id__in, row.state_id) &&
@@ -290,7 +297,8 @@ async function planeFetch(
 			(row.id === match || row.identifier === match) &&
 			(!project || row.project_id === project),
 	);
-	if (!row || row.archived_at) return problem(404, "ticket not found");
+	if (!row || row.archived_at || !visible(row))
+		return problem(404, "ticket not found");
 	const sub = itemRoute[2];
 	if (!sub) {
 		if (expanded(state, row).state?.group === "triage")

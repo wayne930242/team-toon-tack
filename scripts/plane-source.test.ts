@@ -685,6 +685,57 @@ test("Plane done leaves the parent unchanged with a listed triage sibling whose 
 	);
 });
 
+test("Plane owner and admin wait for an audience-restricted sibling before moving its parent", async () => {
+	const parent = planeItem(7, {
+		identifier: "QA-7",
+		project_id: QA,
+		state_id: qa(1),
+	});
+	const children = [1, 2].map((n) =>
+		planeItem(n, {
+			state_id: eng(2),
+			assignee_ids: [],
+			parent_id: parent.id,
+			parent: { id: parent.id, sequence_id: parent.sequence_id },
+		}),
+	);
+	for (const role of ["owner", "admin"]) {
+		const ws = makePlaneWorkspace({
+			rows: [parent, ...children],
+			cache: children.map((child) =>
+				planeTask(child, { parentIssueId: "QA-7" }),
+			),
+			local: {
+				completion_mode: "upstream_strict",
+				dev_testing_status: "In Review",
+				qa_pm_teams: [{ team: "qa", testing_status: "In Review" }],
+			},
+			configure(state) {
+				state.audienceRestrictedIds = [children[1].id];
+			},
+		});
+		result(
+			await runPlane(ws, ["show", "ENG-2", "--remote"], {
+				MOCK_PLANE_RELATION: "member",
+			}),
+			7,
+		);
+		const switches = { MOCK_PLANE_RELATION: role };
+		const first = await runPlane(ws, ["done", "ENG-1"], switches);
+		result(first);
+		expect(first.stdout + first.stderr).toContain("ENG-2");
+		expect(patches(first.requests).map(({ body }) => body?.state_id)).toEqual([
+			eng(4),
+		]);
+		const last = await runPlane(ws, ["done", "ENG-2"], switches);
+		result(last);
+		expect(patches(last.requests).map(({ body }) => body?.state_id)).toEqual([
+			eng(4),
+			qa(3),
+		]);
+	}
+});
+
 test("Plane done does not claim verification or merge the cache after a missing or different read", async () => {
 	const row = planeItem(1, { state_id: eng(2) });
 	for (const [switches, code] of [

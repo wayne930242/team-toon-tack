@@ -131,144 +131,109 @@ export async function completion(s: Sandbox, promote = false) {
 		) ?? fail("Missing ordinary started state in dev project");
 	const childArgs = { parent_id: parent.id, state_id: devStarted.id };
 	const c1 = await item(api, dev, "Child one", childArgs);
-	const c2 = await item(api, dev, "Child two (restricted)", childArgs);
-	const audiences = `${ROOT}audiences/`;
-	const audience = await api.json<{
-		id: string;
-		member_ids: string[];
-		workspace_role_ids: string[];
-		project_role_ids: string[];
-	}>("POST", audiences, {
-		name: `${dev.name}-audience`,
-		member_ids: [peer.id],
+	const c2 = await item(api, dev, "Child two", childArgs);
+	const children = await api.list<Item>(`${ROOT}work-items/`, {
+		parent_id: parent.id,
+		archived: true,
+		is_draft: false,
+		expand: "state",
+		fields: "id,identifier,state_id,project_id,archived_at,is_draft",
 	});
-	const attachment = `${itemPath(dev, c2)}audiences/`;
-	try {
-		check(
-			audience.member_ids.join() === peer.id &&
-				!audience.workspace_role_ids.length &&
-				!audience.project_role_ids.length,
-			"the audience names only the second member",
-		);
-		await api.json("PATCH", attachment, { add: [audience.id] });
-		const active = await api.json<{ enforced_source: string }>(
-			"GET",
-			attachment,
-		);
-		check(
-			active.enforced_source === "work_item",
-			"child two has item-level audience enforcement",
-		);
-		const children = await api.list<Item>(`${ROOT}work-items/`, {
-			parent_id: parent.id,
-			archived: true,
-			is_draft: false,
-			expand: "state",
-			fields: "id,identifier,state_id,project_id,archived_at,is_draft",
+	check(
+		[c1, c2, privateChild].every(({ id }) =>
+			children.some((child) => child.id === id),
+		) && children.length === 3,
+		"owner/admin listing contains the ordinary and unjoined-private children",
+	);
+	const setup = (ws: Workspace, mode: CompletionMode) =>
+		ws.configure({
+			completion_mode: mode,
+			dev_testing_status: devTesting.name,
+			qa_pm_teams: [
+				{ team: qa.identifier.toLowerCase(), testing_status: qaTesting.name },
+			],
 		});
+	const complete = async (
+		ws: Workspace,
+		p: Project,
+		row: Item,
+		group: string,
+		name?: string,
+	) => {
+		const id = ticketId(p, row);
+		ok(ws.ttt("sync", id), `populate cache for ${id}`);
+		const run = ws.ttt("done", id);
+		ok(run, `done ${id} read-back exits 0`);
+		const state = (await readItem(api, p, row)).state;
 		check(
-			[c1, c2, privateChild].every(({ id }) =>
-				children.some((child) => child.id === id),
-			) && children.length === 3,
-			"owner/admin listing contains ordinary, restricted, and unjoined-private children",
+			state?.group === group && (!name || state.name === name),
+			`${id} has the expected Plane completion state`,
 		);
-		const setup = (ws: Workspace, mode: CompletionMode) =>
-			ws.configure({
-				completion_mode: mode,
-				dev_testing_status: devTesting.name,
-				qa_pm_teams: [
-					{ team: qa.identifier.toLowerCase(), testing_status: qaTesting.name },
-				],
-			});
-		const complete = async (
-			ws: Workspace,
-			p: Project,
-			row: Item,
-			group: string,
-			name?: string,
-		) => {
-			const id = ticketId(p, row);
-			ok(ws.ttt("sync", id), `populate cache for ${id}`);
-			const run = ws.ttt("done", id);
-			ok(run, `done ${id} read-back exits 0`);
-			const state = (await readItem(api, p, row)).state;
-			check(
-				state?.group === group && (!name || state.name === name),
-				`${id} has the expected Plane completion state`,
-			);
-			return run;
-		};
-		const ws = s.workspace();
-		ws.ready(dev);
-		setup(ws, "upstream_strict");
-		for (const [p, row] of [
-			[dev, c1],
-			[dev, c2],
-			[hidden, privateChild],
-		] as const) {
-			await complete(ws, p, row, "completed");
-			const state = (await readItem(api, qa, parent)).state_id;
-			check(
-				state === (row === privateChild ? qaTesting.id : qaOpen.id),
-				row === privateChild
-					? "parent moves to QA testing after the last child"
-					: "parent stays until all children complete",
-			);
-		}
-		const rerun = ws.ttt("done", ticketId(dev, c1));
-		ok(rerun, "Done child rerun exits 0");
+		return run;
+	};
+	const ws = s.workspace();
+	ws.ready(dev);
+	setup(ws, "upstream_strict");
+	for (const [p, row] of [
+		[dev, c1],
+		[dev, c2],
+		[hidden, privateChild],
+	] as const) {
+		await complete(ws, p, row, "completed");
+		const state = (await readItem(api, qa, parent)).state_id;
 		check(
-			/already done/i.test(rerun.stdout + rerun.stderr),
-			"Done child rerun reports already done",
+			state === (row === privateChild ? qaTesting.id : qaOpen.id),
+			row === privateChild
+				? "parent moves to QA testing after the last child"
+				: "parent stays until all children complete",
 		);
-		setup(ws, "strict_review");
-		await complete(
-			ws,
-			dev,
-			await item(api, dev, "Strict review", { state_id: devStarted.id }),
-			"started",
-			devTesting.name,
-		);
-		check(
-			(await workspaceRole(member)) === "member",
-			"second key is still member before the fallback run",
-		);
-		const fallbackParent = await item(api, qa, "Parent for member fallback", {
-			state_id: qaOpen.id,
-		});
-		const fallback = await item(member, dev, "Member fallback", {
-			state_id: devStarted.id,
-			parent_id: fallbackParent.id,
-			assignee_ids: [peer.id],
-		});
-		const memberWs = s.workspace("second");
-		memberWs.ready(dev);
-		setup(memberWs, "upstream_strict");
-		const run = await complete(
-			memberWs,
-			dev,
-			fallback,
-			"started",
-			devTesting.name,
-		);
-		check(
-			/cannot confirm every sub-issue is visible/.test(
-				run.stdout + run.stderr,
-			) && (await readItem(api, qa, fallbackParent)).state_id === qaOpen.id,
-			"member completes the child with a visibility warning and leaves the parent unchanged",
-		);
-		ok(
-			memberWs.ttt("done", ticketId(dev, fallback)),
-			"member fallback rerun is refused",
-			3,
-		);
-	} finally {
-		try {
-			await api.json("PATCH", attachment, { remove: [audience.id] });
-		} finally {
-			await api.json("DELETE", `${audiences}${audience.id}/`);
-		}
 	}
+	const rerun = ws.ttt("done", ticketId(dev, c1));
+	ok(rerun, "Done child rerun exits 0");
+	check(
+		/already done/i.test(rerun.stdout + rerun.stderr),
+		"Done child rerun reports already done",
+	);
+	setup(ws, "strict_review");
+	await complete(
+		ws,
+		dev,
+		await item(api, dev, "Strict review", { state_id: devStarted.id }),
+		"started",
+		devTesting.name,
+	);
+	check(
+		(await workspaceRole(member)) === "member",
+		"second key is still member before the fallback run",
+	);
+	const fallbackParent = await item(api, qa, "Parent for member fallback", {
+		state_id: qaOpen.id,
+	});
+	const fallback = await item(member, dev, "Member fallback", {
+		state_id: devStarted.id,
+		parent_id: fallbackParent.id,
+		assignee_ids: [peer.id],
+	});
+	const memberWs = s.workspace("second");
+	memberWs.ready(dev);
+	setup(memberWs, "upstream_strict");
+	const run = await complete(
+		memberWs,
+		dev,
+		fallback,
+		"started",
+		devTesting.name,
+	);
+	check(
+		/cannot confirm every sub-issue is visible/.test(run.stdout + run.stderr) &&
+			(await readItem(api, qa, fallbackParent)).state_id === qaOpen.id,
+		"member completes the child with a visibility warning and leaves the parent unchanged",
+	);
+	ok(
+		memberWs.ttt("done", ticketId(dev, fallback)),
+		"member fallback rerun is refused",
+		3,
+	);
 }
 
 interface Upload {

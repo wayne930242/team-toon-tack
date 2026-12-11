@@ -102,6 +102,7 @@ export interface PlaneMockState {
 	cycles: PlaneCycle[];
 	labels: { id: string; name: string; color: string }[];
 	cycleItems?: string[];
+	audienceRestrictedIds?: string[];
 	estimates: Record<
 		string,
 		{ id: string; points: { id: string; value: string }[] }
