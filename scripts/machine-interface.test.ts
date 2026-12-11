@@ -188,6 +188,10 @@ describe("--json on every command", () => {
 			claimed: [{ id: "MP-1", localStatus: "in-progress" }],
 			notClaimed: [],
 		});
+		// The work store's link: ref is taken by a forge ticket's place
+		expect(
+			(claimed as { claimed: { link?: string }[] }).claimed[0].link,
+		).toMatch(/^item:p_[a-z2-7]{10}$/);
 		expect(await ok(ws, ["work-on", "MP-1"], "claim")).toMatchObject({
 			claimed: [],
 			alreadyInProgress: ["MP-1"],
@@ -388,6 +392,16 @@ describe("exit codes", () => {
 		const gh = makeGitHubWorkspace({
 			3: { title: "Three", state: "open", labels: [] },
 		});
+		const shown = await runCli(gh, CLI, [
+			"show",
+			"SKALD-3",
+			"--remote",
+			"--json",
+		]);
+		expect(shown.exitCode, shown.stderr).toBe(0);
+		expect(
+			(envelope(shown).data as { ticket: { link?: string } }).ticket.link,
+		).toBe("ticket:SKALD-3");
 		for (const [status, code] of [
 			["502", "network"],
 			["429", "network"],

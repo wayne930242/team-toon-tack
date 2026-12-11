@@ -92,6 +92,7 @@ export const FIELD_GROUP = {
 	assignee: "source",
 	assignees: "source",
 	ref: "source",
+	link: "source",
 	priority: "source",
 	points: "source",
 	labels: "source",

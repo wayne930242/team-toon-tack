@@ -235,6 +235,11 @@ export interface Task {
 	assignees?: string[];
 	/** A forge ticket's place at its host */
 	ref?: TicketRef;
+	/**
+	 * The link token sb and the work store name it by: `item:<uid>` for a
+	 * local-board record, `ticket:<id>` for a remote ticket
+	 */
+	link?: string;
 	priority: number;
 	labels: string[];
 	branch?: string;
