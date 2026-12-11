@@ -2,7 +2,7 @@
 
 繁體中文 | [English](./README.md)
 
-`ttt` 是給 Claude Code、Codex 等程式開發代理使用的任務指令工具，支援 Linear、Trello、本機看板、GitHub issue 和 GitLab issue。
+`ttt` 是給 Claude Code、Codex 等程式開發代理使用的任務指令工具，支援 Linear、Trello、本機看板、GitHub issue、GitLab issue 和 Plane Cloud。
 代理可以直接從本機的 TOON 快取讀取週期資料，不必反覆呼叫 API 或 MCP。
 
 ## 為什麼用 ttt
@@ -204,6 +204,41 @@ ttt init --source gitlab --project group/skald --in-progress-label "status: in p
 GitLab Free 的 issue 只能有一位負責人。init 讀取專案所屬命名空間的方案，寫入 `source.gitlab.multi_assignee`；GitLab 不顯示方案時寫入 `false`。
 只能有一位負責人時，已指派給別人的 issue 在任何寫入之前就拒絕領票；若在加標籤和寫入負責人之間有人被指派，也會再次拒絕，所以領票絕不會換掉別人。
 若 `multi_assignee` 是 `true`，GitLab 卻只留下一位負責人，領票會被拒絕、收回標籤，並指出要把這個設定改成 `false`。
+
+### Plane Cloud
+
+請將 Plane Cloud 個人 API 權杖存為環境變數 `PLANE_API_KEY`，或放在個人的 `.env`。
+互動式初始化可遮蔽輸入；沒有接收金鑰的旗標，也不支援自架 Plane。
+
+```bash
+ttt init --source plane --workspace acme --team ENG -y
+ttt sync
+ttt show ENG-42 --remote
+```
+
+Plane 專案對應 ttt 團隊，以識別碼的小寫（`eng`）為鍵；工作項目使用完整識別碼（`ENG-42`）。
+進行中的週期包含目前時間，不含結束時間；沒有進行中的週期時，sync 會清除目前週期，不以週期篩選。
+`--user` 依電子郵件選擇成員，預設採用權杖持有人。
+只有權杖持有人能簽署交接與聲明；編輯過的留言不會被當成證據。
+
+`claim` 只變更狀態並讀回驗證，不指派負責人。
+領取成功或已由你負責且正在進行時回傳 0；由他人進行中時回傳 8；已送審、受阻或關閉時回傳 3。
+同時領取仍可能互相競爭，且不支援 `handoff --release`。
+Plane 支援四種完成模式，`done` 會從來源重新讀取。
+自動更新上層項目需要工作區的實際擁有者或管理員角色，且每個有效專案都有不附條件的 `workitem:view` 權限。
+若有授權規則拒絕權杖持有人的 `project:view` 或 `workitem:view`，請勿使用自動更新：整個專案被隱藏時，ttt 看不到該專案的子項目，上層可能提早移動。
+
+ttt 寫入段落與程式碼區塊；區塊外的 Markdown 語法保持原文。
+`show --query` 搜尋最近更新的 2,000 筆工作項目標題與說明，不搜留言，最多回傳 500 筆。
+Sync 將 Plane 託管的附件與內嵌圖片下載至 `.ttt/output/`，每張票最多 20 個、每次同步最多 200 個檔案。
+不下載第三方圖片；儲存主機必須是已知的 Plane Cloud HTTPS 主機並解析為公開位址，下載不帶 API 金鑰，單一檔案上限為 25 MiB 或 30 秒。
+
+個人檢視會移除非信任網址的查詢字串、片段與使用者資訊。
+可在個人的 `local.toon` 以 `plane_trusted_hosts` 指定完全相符的 HTTPS 主機，保留查詢字串與片段；保留的連結可能含有憑證。
+內建儲存主機的網址一律縮為來源，即使該主機在信任清單內。
+移除信任後，畫面會立刻隱藏查詢字串，但先前寫入的查詢字串要到下次寫入快取才移除；在此之前請勿分享檔案，並輪替可能曝光的憑證。
+名稱與共用設定只能使用僅含來源的網址。
+交接及聲明區塊只接受標準格式的 HTTPS 來源，或不含查詢字串與片段的 `https://github.com`、`https://gitlab.com`、`https://app.plane.so` 路徑連結，不受個人信任清單影響。
 
 ### GitHub 與 GitLab 標籤
 
@@ -717,22 +752,23 @@ Linux 與 macOS 的個人設定放在 `$XDG_CONFIG_HOME/ttt`（預設 `~/.config
 | `LINEAR_TTT_USER` | 未設定 `current_user` 時採用的 OAuth 身分（電子郵件地址、設定中的使用者代碼或 Linear ID）。 |
 | `TRELLO_API_KEY` | Trello 必填的 API 金鑰。 |
 | `TRELLO_TOKEN` | Trello 必填的授權權杖。 |
+| `PLANE_API_KEY` | Plane Cloud 個人 API 權杖；只傳送至 Plane Cloud API。 |
 | `GH_TOKEN`、`GITLAB_TOKEN` | `auth: token` 用的 forge 權杖；其他名稱以 `--token-env` 指定。`auth: cli` 不使用。 |
 | `TOON_DIR` | 指定設定目錄；未指定就用最近一層找到的 `.ttt`，找不到則使用目前目錄下的 `.ttt`。 |
 | `TTT_ACTOR` | 工單寫入者的名稱；預設為 `<current_user>@<hostname>`。 |
 | `--dir` / `-d` | 優先於 `TOON_DIR`；`create`、`edit` 和 `comment` 不認得全域的 `-d`，請用 `--dir`。 |
 
-### Linear、Trello、本機看板、GitHub 與 GitLab 用語對照
+### Linear、Trello、本機看板、GitHub、GitLab 與 Plane 用語對照
 
-| 概念 | Linear | Trello | 本機看板 | GitHub | GitLab |
-| --- | --- | --- | --- | --- | --- |
-| 任務集合 | 團隊 | 看板 | `board.toon` 內的團隊代碼 | 單一儲存庫 | 單一專案 |
-| 任務 | Issue | 卡片 | `issues/<KEY>-<n>.toon` | Issue（`<KEY>-<編號>`；拒絕 pull request） | 一般 issue（`<KEY>-<IID>`；拒絕 merge request、incident 和 work item） |
-| 狀態 | 工作流程狀態 | 清單 | 附有類型的狀態 | 開啟／關閉與對應的標籤 | 開啟／關閉與對應的標籤，含取消 |
-| 標籤 | 標籤 | 標籤 | 標籤 | 標籤 | 標籤 |
-| 衝刺週期 | Cycle | 不支援 | `current_cycle`（選用） | 不支援 | 不支援 |
-| 上層 | 上層任務 | 不支援 | `parent` | 子 issue（`create --parent`） | 不支援 |
-| 關聯 | 阻擋／相關 | 不支援 | `relations` | 不支援 | 不支援 |
+| 概念 | Linear | Trello | 本機看板 | GitHub | GitLab | Plane Cloud |
+| --- | --- | --- | --- | --- | --- | --- |
+| 任務集合 | 團隊 | 看板 | `board.toon` 內的團隊代碼 | 單一儲存庫 | 單一專案 | 專案 |
+| 任務 | Issue | 卡片 | `issues/<KEY>-<n>.toon` | Issue（`<KEY>-<編號>`；拒絕 pull request） | 一般 issue（`<KEY>-<IID>`；拒絕 merge request、incident 和 work item） | 工作項目（`ENG-42`） |
+| 狀態 | 工作流程狀態 | 清單 | 附有類型的狀態 | 開啟／關閉與對應的標籤 | 開啟／關閉與對應的標籤，含取消 | 狀態群組 |
+| 標籤 | 標籤 | 標籤 | 標籤 | 標籤 | 標籤 | 標籤 |
+| 衝刺週期 | Cycle | 不支援 | `current_cycle`（選用） | 不支援 | 不支援 | 依時間戳記判定的進行中週期 |
+| 上層 | 上層任務 | 不支援 | `parent` | 子 issue（`create --parent`） | 不支援 | 上層工作項目 |
+| 關聯 | 阻擋／相關 | 不支援 | `relations` | 不支援 | 不支援 | 阻擋／相關 |
 
 ## 授權
 

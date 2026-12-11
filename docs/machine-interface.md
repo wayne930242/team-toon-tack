@@ -100,7 +100,7 @@ In the stdout document only string values are masked, never the keys of ttt's do
 An error on stderr shows its message and code only; any other object shows its kind only.
 Masked wherever they appear, in any string value (a title, a description, a comment, a label, a path, an error message, a prompt's message) and on stderr:
 
-- the values of `LINEAR_API_KEY`, `LINEAR_ACCESS_TOKEN`, `LINEAR_CLIENT_SECRET`, `TRELLO_API_KEY`, `TRELLO_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN`, `GITLAB_TOKEN`, and the other token variables `gh` and `glab` read;
+- the values of `LINEAR_API_KEY`, `LINEAR_ACCESS_TOKEN`, `LINEAR_CLIENT_SECRET`, `TRELLO_API_KEY`, `TRELLO_TOKEN`, `PLANE_API_KEY`, `GH_TOKEN`, `GITHUB_TOKEN`, `GITLAB_TOKEN`, and the other token variables `gh` and `glab` read;
 - every value in `.ttt/.env`, every token a transport or the Linear OAuth flow read, and the base64 wire form of every Basic credential ttt builds;
 - each of these values URL-encoded, form-encoded, JSON-escaped, and base64-encoded.
 
@@ -123,6 +123,7 @@ These commands printed JSON before the envelope existed. On success they print t
 | `ttt label list --json` | `[{"name","color","description"}]` |
 | `ttt init --source github ... --json` | `{"source":"github","host","repo","user","labels"}` |
 | `ttt init --source gitlab ... --json` | `{"source":"gitlab","host","project","user","labels"}` |
+| `ttt init --source plane ... --json` | `{"source":"plane","workspace","project":{"id","identifier","name"},"user","signer","cycle"}`; `cycle` is null or `{id,name,start_date,end_date}`. |
 | `ttt init --source trello ... --resolve --json` | `{"board":{"id","name"},"member":{"id","username","fullName"}}` |
 
 ## Types
@@ -167,7 +168,7 @@ These commands printed JSON before the envelope existed. On success they print t
 |-------|------|
 | `initialized` | boolean |
 | `aborted` | boolean, only when the overwrite was declined |
-| `source` | `linear`, `trello`, `local`, `github`, or `gitlab` |
+| `source` | `linear`, `trello`, `local`, `github`, `gitlab`, or `plane` |
 | `team` | string |
 | `user` | string or string[] |
 | `shared` | boolean: `project.toon` is shared |

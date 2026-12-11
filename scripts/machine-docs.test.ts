@@ -15,5 +15,8 @@ for (const suffix of ["", ".zh-TW"]) {
 		expect(section("show")).toMatch(/--remote --toon[^\n]*"risk"\?/);
 		expect(section("order")).toContain("--cached-risk");
 		expect(section("order")).toContain("results[].risk");
+		expect(section("init")).toContain("`plane`");
+		expect(text).toContain("`PLANE_API_KEY`");
+		expect(text).toContain('"user","signer","cycle"');
 	});
 }

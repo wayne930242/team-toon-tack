@@ -1,6 +1,6 @@
 ---
 name: managing-linear-tasks
-description: Drive Linear/Trello or local-board task work through the ttt CLI (sync, claim, record, complete), move a local board into Linear, and carry a train batch of tickets in a work order.
+description: Drive Linear, Trello, Plane Cloud, forge, or local-board task work through the ttt CLI (sync, claim, record, complete), move a local board into Linear, and carry a train batch of tickets in a work order.
 ---
 
 ## 執行方式
@@ -11,7 +11,7 @@ description: Drive Linear/Trello or local-board task work through the ttt CLI (s
 Claude Code 也提供 `/ttt:*` slash commands，對應下方相同的 CLI 操作。
 
 
-# Task Manager (Linear/Trello)
+# Task Manager
 
 Manage developer task workflows using the `ttt` CLI.
 
@@ -79,6 +79,7 @@ ttt skills                  # Skills bundled with this ttt version; print one wi
 
 - **Linear**: `LINEAR_API_KEY` env var set
 - **Trello**: `TRELLO_API_KEY` + `TRELLO_TOKEN` env vars set
+- **Plane Cloud**: `PLANE_API_KEY` env var set; read `ttt skill managing-linear-tasks plane` before working in this source.
 - **Local board** (`local` in `ttt capabilities`): no key; print `ttt skill managing-linear-tasks local` before working on it or moving it to Linear
 - **GitHub** (`source.type: github`) and **GitLab** (`source.type: gitlab`, preview): `gh auth login` or `glab auth login`; print `ttt skill managing-linear-tasks forges` before working on either (ticket ids, label statuses, claim refusals)
 - `.ttt/` directory initialized (`ttt init`)

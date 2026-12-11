@@ -2,7 +2,7 @@
 
 [繁體中文](./README.zh-TW.md) | English
 
-`ttt` is a task CLI for Linear, Trello, a local board, GitHub issues, or GitLab issues, built for coding agents such as Claude Code and Codex.
+`ttt` is a task CLI for Linear, Trello, a local board, GitHub issues, GitLab issues, and Plane Cloud, built for coding agents such as Claude Code and Codex.
 Agents can read cycle data from a local TOON cache instead of making repeated API or MCP calls.
 
 ## Why ttt
@@ -204,6 +204,41 @@ The claim is the GitHub claim, with one change: GitLab's write sets the whole as
 On GitLab Free an issue keeps one assignee. Init reads the plan of the project's namespace and writes `source.gitlab.multi_assignee`; when GitLab does not show the plan, it writes `false`.
 With one assignee, a claim of an issue assigned to someone else is refused before any write, and refused again when someone was assigned between the claim's label write and its assignee write, so a claim never replaces another person.
 When `multi_assignee` is `true` but GitLab keeps only one assignee, the claim is refused, takes its label back, and names the key to set to `false`.
+
+### Plane Cloud
+
+Set `PLANE_API_KEY` to your Plane Cloud personal API token in the environment or your personal `.env`.
+Interactive init can prompt for the key without displaying it; there is no key flag, and self-hosted Plane is not supported.
+
+```bash
+ttt init --source plane --workspace acme --team ENG -y
+ttt sync
+ttt show ENG-42 --remote
+```
+
+A Plane project is a team in ttt, keyed by its identifier (`eng`); work items use the full identifier (`ENG-42`).
+The active cycle contains the current timestamp, including its start but not its end; without one, sync clears the current cycle and fetches without a cycle filter.
+`--user` selects a member by email and defaults to the token's user.
+Only the token's user can sign a handoff or declaration, and ttt never trusts edited comments as evidence.
+
+`claim` changes the state without assigning anyone and reads it back.
+It returns 0 on success or when you already hold the in-progress item, 8 when someone else moved it and holds it in progress, and 3 for items that moved on to review, blocked, or closed.
+It cannot make two simultaneous claims atomic, and `handoff --release` is unsupported.
+Plane supports all four [completion modes](#completion-modes) and a fresh `done` read-back.
+Automatic parent moves require an effective workspace owner/admin role and unconditional `workitem:view` in every active project.
+Do not use automatic parent moves if a grant denies the token's user `project:view` or `workitem:view`: if a deny hides a whole project from the API, ttt cannot see its children and could move a parent early.
+
+ttt writes paragraphs and code fences; Markdown elsewhere is literal.
+`show --query` searches titles and descriptions, not comments, among the latest 2,000 work items, with at most 500 results.
+Sync downloads Plane-hosted attachments and embedded images to `.ttt/output/` (up to 20 per ticket and 200 per sync).
+It never downloads third-party images, and the storage transfer uses no API key, requires HTTPS on known Plane Cloud storage hosts with public addresses, and stops after 25 MiB or 30 seconds.
+
+Personal ticket text drops untrusted URL queries, fragments, and userinfo.
+You can keep queries and fragments on exact HTTPS hosts with the personal `plane_trusted_hosts` list in `local.toon`; a retained link may contain a credential.
+Built-in storage URLs always reduce to their bare origins, even on trusted hosts.
+After removing trust, output hides the query immediately; any old query stays on disk until the next cache write, so don't share the file and rotate any exposed credential.
+Names and shared settings accept only bare origin URLs.
+Handoff and declaration fences accept canonical bare HTTPS origins or `https://github.com`, `https://gitlab.com`, or `https://app.plane.so` path links without a query or fragment, regardless of your trusted list.
 
 ### GitHub and GitLab labels
 
@@ -716,22 +751,23 @@ After cloning, run `ttt init` to set up your identity and credentials for the di
 | `LINEAR_TTT_USER` | OAuth identity (email, config key, or Linear ID) if `current_user` is unset. |
 | `TRELLO_API_KEY` | Required Trello API key. |
 | `TRELLO_TOKEN` | Required Trello authorization token. |
+| `PLANE_API_KEY` | Plane Cloud personal API token; sent only to the Plane Cloud API. |
 | `GH_TOKEN`, `GITLAB_TOKEN` | Forge token for `auth: token`; another name is set with `--token-env`. Unused with `auth: cli`. |
 | `TOON_DIR` | Override the settings directory; otherwise use the nearest ancestor's `.ttt`, or `.ttt` in the current directory if none is found. |
 | `TTT_ACTOR` | Work-order writer; default: `<current_user>@<hostname>`. |
 | `--dir` / `-d` | Override `TOON_DIR`; use `--dir` with `create`, `edit`, and `comment`, where the global `-d` is not recognized. |
 
-### Linear, Trello, local board, GitHub, and GitLab concepts
+### Linear, Trello, local board, GitHub, GitLab, and Plane concepts
 
-| Concept | Linear | Trello | Local board | GitHub | GitLab |
-| --- | --- | --- | --- | --- | --- |
-| Container | Team | Board | Team key in `board.toon` | One repository | One project |
-| Task | Issue | Card | `issues/<KEY>-<n>.toon` | Issue (`<KEY>-<number>`; pull requests refused) | Plain issue (`<KEY>-<IID>`; merge requests, incidents, and work items refused) |
-| Status | Workflow state | List | Status with a type | Open/closed and mapped labels | Open/closed and mapped labels, canceled included |
-| Tag | Label | Label | Label | Label | Label |
-| Sprint | Cycle | Not supported | `current_cycle` (optional) | Not supported | Not supported |
-| Parent | Parent issue | Not supported | `parent` | Sub-issue (`create --parent`) | Not supported |
-| Relations | Blocks / related | Not supported | `relations` | Not supported | Not supported |
+| Concept | Linear | Trello | Local board | GitHub | GitLab | Plane Cloud |
+| --- | --- | --- | --- | --- | --- | --- |
+| Container | Team | Board | Team key in `board.toon` | One repository | One project | Project |
+| Task | Issue | Card | `issues/<KEY>-<n>.toon` | Issue (`<KEY>-<number>`; pull requests refused) | Plain issue (`<KEY>-<IID>`; merge requests, incidents, and work items refused) | Work item (`ENG-42`) |
+| Status | Workflow state | List | Status with a type | Open/closed and mapped labels | Open/closed and mapped labels, canceled included | State group |
+| Tag | Label | Label | Label | Label | Label | Label |
+| Sprint | Cycle | Not supported | `current_cycle` (optional) | Not supported | Not supported | Active cycle by timestamp |
+| Parent | Parent issue | Not supported | `parent` | Sub-issue (`create --parent`) | Not supported | Parent work item |
+| Relations | Blocks / related | Not supported | `relations` | Not supported | Not supported | Blocks / related |
 
 ## License
 

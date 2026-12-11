@@ -17,6 +17,9 @@ TLA+ models of the flows in `ttt` where two actors, a retry, or a failed request
 
 Each directory holds the spec, `configs.mjs` (every config's constants and the verdict it must give), `view.mjs` (the words the chart and the report use), the generated `cfg/*.cfg`, and `results/<config>/{chart.mmd,report.md}` with `results/SUMMARY.md`. `results/small/chart.mmd` is the chart to confirm: one of everything, no failures.
 
+Plane Cloud uses the adapter-source claim path: one status write followed by a read-back, without an assignee write or compare-and-set.
+Its completion uses the modeled Linear modes and full read-back, so it adds no config row.
+
 ## Rerun
 
 ```bash
