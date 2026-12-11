@@ -90,6 +90,9 @@ export function workspace(
 		env?: Record<string, string>;
 		/** stdin is /dev/null, as an unattended run has */
 		noStdin?: boolean;
+		/** A live probe loaded before the CLI, and the synchronous run budget. */
+		preload?: string;
+		timeout?: number;
 	} = {},
 ) {
 	const dir = mkdtempSync(path.join(scratch, "ws-"));
@@ -111,12 +114,13 @@ export function workspace(
 	}
 	env.PATH = `${guard.bin}${path.delimiter}${process.env.PATH ?? ""}`;
 	Object.assign(env, options.env);
+	const cliArgs = options.preload ? ["--preload", options.preload, cli] : [cli];
 	const ttt = (...args: string[]): Run => {
-		const run = spawnSync("bun", [cli, ...args], {
+		const run = spawnSync("bun", [...cliArgs, ...args], {
 			cwd: dir,
 			env,
 			encoding: "utf8",
-			timeout: 180_000,
+			timeout: options.timeout ?? 180_000,
 			...(options.noStdin
 				? { stdio: ["ignore", "pipe", "pipe"] as const }
 				: {}),
@@ -125,7 +129,7 @@ export function workspace(
 	};
 	const tttAsync = (...args: string[]): Promise<Run> =>
 		new Promise((resolve) => {
-			const child = spawn("bun", [cli, ...args], { cwd: dir, env });
+			const child = spawn("bun", [...cliArgs, ...args], { cwd: dir, env });
 			// Bytes, decoded once at the end (a split multibyte character stays whole)
 			const out: Buffer[] = [];
 			const err: Buffer[] = [];
