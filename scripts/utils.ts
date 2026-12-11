@@ -113,6 +113,8 @@ export interface SourceConfig {
 	github?: GitHubSourceConfig;
 	// GitLab: the one project this workspace takes plain issues from
 	gitlab?: GitLabSourceConfig;
+	/** Forgejo: one repository configured in personal settings */
+	forgejo?: import("./lib/adapters/forgejo-config.js").ForgejoSourceConfig;
 }
 
 /** `source.github` in config.toon. */
@@ -333,6 +335,8 @@ export async function loadConfig(): Promise<Config> {
 			path: configPath,
 		});
 	}
+	// A hand-written standalone config (Forgejo) has no Linear-style teams.
+	config.teams ??= {};
 	return config;
 }
 

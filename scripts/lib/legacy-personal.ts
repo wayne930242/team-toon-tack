@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
+import { gitChildEnv } from "./git-env.js";
 import { TttError } from "./machine/index.js";
 import type { getPaths } from "./paths.js";
 
@@ -18,7 +19,11 @@ export function checkLegacyPersonal(p: ReturnType<typeof getPaths>) {
 	)
 		throw new TttError("refused", "Refusing linked legacy personal files.");
 	const run = (args: string[]) =>
-		spawnSync("git", args, { cwd: p.baseDir, encoding: "utf8" });
+		spawnSync("git", args, {
+			cwd: p.baseDir,
+			encoding: "utf8",
+			env: gitChildEnv(),
+		});
 	const root = run(["rev-parse", "--show-toplevel"]);
 	if (root.status !== 0) {
 		if (root.stderr?.includes("not a git repository")) return;
@@ -48,7 +53,7 @@ export function checkLegacyPersonal(p: ReturnType<typeof getPaths>) {
 			cwd: top,
 			encoding: "utf8",
 			env: {
-				...process.env,
+				...gitChildEnv(),
 				GIT_LITERAL_PATHSPECS: "0",
 				GIT_GLOB_PATHSPECS: "0",
 				GIT_NOGLOB_PATHSPECS: "0",

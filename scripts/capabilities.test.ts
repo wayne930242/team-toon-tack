@@ -52,7 +52,7 @@ test("ttt capabilities --toon names the version, features, sources, and the work
 			"json",
 			"risk-declaration",
 		],
-		sources: ["linear", "trello", "local", "github", "gitlab"],
+		sources: ["linear", "trello", "local", "github", "gitlab", "forgejo"],
 		workspace: {
 			source: "github",
 			name: "GitHub",

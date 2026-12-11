@@ -2,7 +2,7 @@
 
 繁體中文 | [English](./README.md)
 
-`ttt` 是給 Claude Code、Codex 等程式開發代理使用的任務指令工具，支援 Linear、Trello、本機看板、GitHub issue 和 GitLab issue。
+`ttt` 是給 Claude Code、Codex 等程式開發代理使用的任務指令工具，支援 Linear、Trello、本機看板、GitHub issue、GitLab issue 和 Forgejo issue（單票模式）。
 代理可以直接從本機的 TOON 快取讀取週期資料，不必反覆呼叫 API 或 MCP。
 
 ## 為什麼用 ttt
@@ -204,6 +204,60 @@ ttt init --source gitlab --project group/skald --in-progress-label "status: in p
 GitLab Free 的 issue 只能有一位負責人。init 讀取專案所屬命名空間的方案，寫入 `source.gitlab.multi_assignee`；GitLab 不顯示方案時寫入 `false`。
 只能有一位負責人時，已指派給別人的 issue 在任何寫入之前就拒絕領票；若在加標籤和寫入負責人之間有人被指派，也會再次拒絕，所以領票絕不會換掉別人。
 若 `multi_assignee` 是 `true`，GitLab 卻只留下一位負責人，領票會被拒絕、收回標籤，並指出要把這個設定改成 `false`。
+
+### Forgejo（單票模式）
+
+用 `ttt config paths` 找到此工作區在 checkout 外的個人設定目錄。
+在該目錄建立以下檔案，不要放在 checkout 裡，也不要改用共用的 `.ttt/project.toon`：
+
+`config.toon`：
+
+```toon
+source:
+  type: forgejo
+  forgejo:
+    host: "https://forgejo.example.com"
+    repo: team/app
+    labels:
+      in_progress: doing
+users:
+  alice:
+    login: alice
+```
+
+`local.toon`：
+
+```toon
+current_user: alice
+```
+
+請透過執行環境的 `FORGEJO_TOKEN` 提供個人 Forgejo 權杖，不要寫入這兩個檔案。
+TTT 直接呼叫 Forgejo REST API，只在 Authorization 標頭傳送權杖，也不會跟隨重新導向。
+設定 `FORGE_READ_ONLY=true` 可保留讀取功能，並在送出請求前阻擋所有 Forgejo 寫入。
+主機必須是 HTTPS origin，只有明確的 loopback 位址可以用 HTTP。
+若使用私有憑證授權單位，請在 Node 啟動 TTT 前，將 `NODE_EXTRA_CA_CERTS` 指向該 CA 的 PEM 檔；TLS 驗證仍會啟用。
+寫入前，已驗證的 Forgejo 帳號必須和設定的帳號相符；如果設定了 `users.<key>.id`，Forgejo 的數字使用者 ID 也必須相符。
+
+```bash
+ttt capabilities
+ttt show APP-42 --remote --toon
+ttt claim APP-42
+ttt handoff APP-42 --branch feat/example --head <sha> --pr 17 --next "Run integration" --dry-run --toon
+```
+
+領票必須明確指定 issue 編號，並將 `in_progress` 對應到儲存庫裡既有的非互斥標籤。
+Forgejo 會整份替換負責人清單，不支援先比對再寫入的原子操作。
+TTT 每次修改負責人前都會讀取清單，寫入後也會驗證，但讀寫之間的其他編輯仍可能遺失，撤回認領時也一樣。
+若 issue 已不符合認領條件，TTT 會拒絕認領、重新讀取 issue，只撤回已確認寫入且能安全辨識的變更。
+若無法驗證撤回結果，請先檢查 issue，再重試認領。
+交接若帶 `--pr`，會比對 Forgejo PR 的完整 head SHA 和從 origin 取回的 head。
+若要從原始碼執行，請在已備妥相依套件的可信 TTT 原始碼 checkout 中執行 `bun run build`，建置時不要帶入 Forge 或工單憑證。
+接著在工單 checkout 中用 `node /absolute/ttt/dist/bin/cli.js` 取代 `ttt`，指定該可信建置的絕對路徑。
+不要在工單 checkout 中執行 Bun 或建置 TTT：Bun 可能載入該 checkout 的啟動設定。
+若已安裝 `ttt` 指令，就不需要這個建置步驟。
+人員確認預覽的確切內容後，以預覽的 `--digest` 和 `--at` 取代 `--dry-run --toon` 再執行一次；摘要碼包含目標 issue 網址。
+TTT 的 Forgejo 來源不支援 `init`、`sync`、工單、`done` 或關閉 issue、`--release`、一般留言或其他 issue 寫入。
+請直接使用 CLI；既有的 `pi-team-work` 設定和指令路由不支援這個來源。
 
 ### GitHub 與 GitLab 標籤
 

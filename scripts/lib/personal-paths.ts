@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { gitChildEnv } from "./git-env.js";
 
 export function configHome(
 	platform: NodeJS.Platform = process.platform,
@@ -61,7 +62,11 @@ function projectKey(base: string) {
 		const registered = execFileSync(
 			"git",
 			["-C", main, "worktree", "list", "--porcelain", "-z"],
-			{ encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+			{
+				encoding: "utf8",
+				stdio: ["ignore", "pipe", "ignore"],
+				env: gitChildEnv(),
+			},
 		).split("\0");
 		if (
 			registered.includes(`worktree ${identity}`) &&

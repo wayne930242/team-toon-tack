@@ -7,7 +7,7 @@
  */
 import type { Config, LocalConfig, UserConfig } from "../../utils.js";
 import type { InitOptions, InitPaths } from "../init/types.js";
-import { exitAs } from "../machine/index.js";
+import { exitAs, TttError } from "../machine/index.js";
 import { registerSecret } from "../machine/redact.js";
 import type { SyncOptions } from "../sync/linear.js";
 import { workspaceTransport } from "./forge/auth.js";
@@ -18,6 +18,14 @@ import {
 	type ForgeRepo,
 	parseForgeTicket,
 } from "./forge/ticket-ref.js";
+import { ForgejoAdapter } from "./forgejo-adapter.js";
+import {
+	forgejoIdentity,
+	forgejoLabelsOf,
+	forgejoRepoOf,
+	parseForgejoTicket,
+	requirePersonalForgejoConfig,
+} from "./forgejo-config.js";
 import { GitHubAdapter } from "./github-adapter.js";
 import { GitLabAdapter } from "./gitlab-adapter.js";
 import { LinearAdapter } from "./linear-adapter.js";
@@ -80,7 +88,17 @@ export type Syncer = (
 	options: SyncOptions,
 ) => Promise<void>;
 
+/** Sources that work on explicit issues, without a local cycle or work orders. */
+export interface StandaloneSource {
+	identityOf(
+		config: Config,
+		local: LocalConfig,
+	): { login: string; id?: string };
+	requirePersonalConfig(): void;
+}
+
 export interface SourceEntry {
+	standalone?: StandaloneSource;
 	type: TaskSourceType;
 	/** The source's name in messages ("Linear: MP-1 → Done") */
 	name: string;
@@ -382,6 +400,52 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 		loadSync: async () => (await import("../sync/gitlab.js")).syncGitLab,
 		ownerIdentity: byLogin,
 	},
+	forgejo: {
+		type: "forgejo",
+		name: "Forgejo",
+		standalone: {
+			identityOf: forgejoIdentity,
+			requirePersonalConfig: requirePersonalForgejoConfig,
+		},
+		menu: {
+			label: "Forgejo (manual setup)",
+			description:
+				"Standalone issue reads, claims and confirmed handoffs in one repository",
+		},
+		singleIssueId: FORGE_TICKET_INPUT,
+		parseTicketInput: (input, config) =>
+			parseForgejoTicket(input, forgejoRepoOf(config)),
+		capabilitiesOf: (config) => ({
+			...forgeCapabilities(forgejoLabelsOf(config), {
+				parents: false,
+				cancels: () => false,
+				multiAssignee: true,
+			}),
+			reviews: false,
+			pullDescriptions: false,
+		}),
+		createAdapter: (config) => {
+			requirePersonalForgejoConfig();
+			return new ForgejoAdapter(forgejoRepoOf(config), forgejoLabelsOf(config));
+		},
+		missingCapability: (capability) =>
+			capability === "claims"
+				? "set source.forgejo.labels.in_progress to an existing non-exclusive repository label"
+				: undefined,
+		loadInit: async () => {
+			throw new TttError(
+				"refused",
+				"Forgejo requires private configuration; ttt init is not supported.",
+			);
+		},
+		loadSync: async () => async () => {
+			throw new TttError(
+				"refused",
+				"Forgejo standalone workspaces do not support ttt sync.",
+			);
+		},
+		ownerIdentity: byLogin,
+	},
 };
 
 /** The repo or project of a forge workspace; undefined on other sources. */
@@ -389,6 +453,7 @@ export function forgeRepoOf(config: Config): ForgeRepo | undefined {
 	const type = sourceOf(config).type;
 	if (type === "github") return githubRepoOf(config);
 	if (type === "gitlab") return gitlabProjectOf(config);
+	if (type === "forgejo") return forgejoRepoOf(config);
 	return undefined;
 }
 

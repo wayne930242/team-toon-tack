@@ -100,7 +100,7 @@ async function labelCommand(args: string[]) {
 	const cmd = parse(args);
 	const config = await loadConfig();
 	const repo = forgeRepoOf(config);
-	if (!repo)
+	if (!repo || repo.provider === "forgejo")
 		throw new TttError(
 			"refused",
 			`ttt label supports GitHub and GitLab only; this workspace uses ${getSourceName(config)}.`,
