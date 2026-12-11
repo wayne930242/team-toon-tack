@@ -206,31 +206,57 @@ export async function completion(s: Sandbox, promote = false) {
 		(await workspaceRole(member)) === "member",
 		"second key is still member before the fallback run",
 	);
-	const fallbackParent = await item(api, qa, "Parent for member fallback", {
-		state_id: qaOpen.id,
-	});
-	const fallback = await item(member, dev, "Member fallback", {
-		state_id: devStarted.id,
+	// Use the second account's own project for both sides of this check.
+	// The cross-project check above used the owner; here both rows must be
+	// readable and writable so that only the workspace-role gate stops the move.
+	const memberStates = await states(member, hidden);
+	const memberOpen = pickState(memberStates, "unstarted");
+	const memberStarted = pickState(memberStates, "started");
+	const memberTesting = await testing(member, hidden);
+	const fallbackParent = await item(
+		member,
+		hidden,
+		"Parent for member fallback",
+		{
+			state_id: memberOpen.id,
+		},
+	);
+	check(
+		(await readItem(member, hidden, fallbackParent)).state_id === memberOpen.id,
+		"the second key can read its configured parent before the role gate",
+	);
+	const fallback = await item(member, hidden, "Member fallback", {
+		state_id: memberStarted.id,
 		parent_id: fallbackParent.id,
 		assignee_ids: [peer.id],
 	});
 	const memberWs = s.workspace("second");
-	memberWs.ready(dev);
-	setup(memberWs, "upstream_strict");
+	memberWs.ready(hidden);
+	memberWs.configure({
+		completion_mode: "upstream_strict",
+		dev_testing_status: memberTesting.name,
+		qa_pm_teams: [
+			{
+				team: hidden.identifier.toLowerCase(),
+				testing_status: memberTesting.name,
+			},
+		],
+	});
 	const run = await complete(
 		memberWs,
-		dev,
+		hidden,
 		fallback,
 		"started",
-		devTesting.name,
+		memberTesting.name,
 	);
 	check(
 		/cannot confirm every sub-issue is visible/.test(run.stdout + run.stderr) &&
-			(await readItem(api, qa, fallbackParent)).state_id === qaOpen.id,
+			(await readItem(member, hidden, fallbackParent)).state_id ===
+				memberOpen.id,
 		"member completes the child with a visibility warning and leaves the parent unchanged",
 	);
 	ok(
-		memberWs.ttt("done", ticketId(dev, fallback)),
+		memberWs.ttt("done", ticketId(hidden, fallback)),
 		"member fallback rerun is refused",
 		3,
 	);
