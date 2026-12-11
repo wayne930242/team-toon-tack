@@ -5,12 +5,11 @@ import type { Task } from "../../utils.js";
 
 /**
  * The link token sb and the work store name a ticket by: the record's
- * `item:<uid>` on the local board, `ticket:<id>` for a remote ticket. A
- * local-board ticket cached before ttt 4 has none until a command reads it.
+ * `item:<uid>` on the local board (the local adapter and `ttt migrate
+ * --to-store` record it), `ticket:<id>` for a remote ticket.
  */
-export function linkOf(task: Task): string | undefined {
-	if (task.link) return task.link;
-	return task.sourceType === "local" ? undefined : `ticket:${task.id}`;
+export function linkOf(task: Task): string {
+	return task.link ?? `ticket:${task.id}`;
 }
 
 /** A ticket's identity, place, and state: what most commands report. */

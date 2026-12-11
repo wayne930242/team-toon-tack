@@ -3,6 +3,7 @@
  */
 
 import type { Config } from "../../utils.js";
+import { withLocalBoard } from "./local-routing.js";
 import { isSourceType, sourceOf, sourceTypeOf } from "./registry.js";
 import type { TaskSourceAdapter, TaskSourceType } from "./types.js";
 
@@ -15,10 +16,15 @@ export function getSourceType(config: Config): TaskSourceType {
 
 /**
  * Create the adapter of the source in config (the registry's wiring); an
- * unknown source type throws
+ * unknown source type throws. A remote source's adapter also reaches the
+ * local board beside it (local-routing.ts).
  */
 export function createAdapter(config: Config): TaskSourceAdapter {
-	return sourceOf(config).createAdapter(config);
+	const source = sourceOf(config);
+	const adapter = source.createAdapter(config);
+	return source.capabilitiesOf(config).localBoard
+		? adapter
+		: withLocalBoard(adapter, config);
 }
 
 /**

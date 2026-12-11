@@ -2,6 +2,7 @@
  * `ttt sync` on Linear: cycle, workflow states, push (--update), fetch,
  * convert, merge, save.
  */
+
 import type { LinearClient } from "@linear/sdk";
 import {
 	type Config,
@@ -20,6 +21,8 @@ import {
 import { isLinearAbsent } from "../adapters/linear-adapter.js";
 import { clearAllOutput, ensureOutputDir } from "../files.js";
 import { fetchIssuesPaged, MAX_FETCHED_ISSUES } from "../linear.js";
+import { bindingFor, bindStore } from "../local/binding.js";
+import { boardStore } from "../local/store.js";
 import { fail, failedWrite } from "../machine/index.js";
 import { getSyncStatuses, mapRemoteToLocalStatus } from "../status-helpers.js";
 import { readIssueBatches, readIssueContent } from "./linear-details.js";
@@ -54,18 +57,49 @@ type ActiveCycle = Awaited<
 	Awaited<ReturnType<LinearClient["team"]>>["activeCycle"]
 >;
 
-/** The team's active cycle, or undefined for a team without cycles. */
+/**
+ * The team's active cycle (undefined for a team without cycles) and its
+ * key, which the work store's binding names it by.
+ */
 async function fetchActiveCycle(
 	client: LinearClient,
 	teamId: string,
-): Promise<ActiveCycle> {
+): Promise<{ cycle: ActiveCycle; key?: string }> {
 	process.stderr.write("Fetching latest cycle...\n");
 	const team = await withRetry(() => client.team(teamId), {
 		label: "fetch team",
 	});
-	return withRetry(async () => team.activeCycle ?? undefined, {
+	const cycle = await withRetry(async () => team.activeCycle ?? undefined, {
 		label: "fetch active cycle",
 	});
+	return { cycle, key: team.key };
+}
+
+/**
+ * Bind the work store to the team and its QA teams by their keys. A QA team
+ * Linear does not answer for is left out, with a note; the sync stands.
+ */
+async function bindLinearStore(
+	client: LinearClient,
+	config: Config,
+	localConfig: LocalConfig,
+	teamKey: string | undefined,
+): Promise<void> {
+	if (!teamKey) return;
+	const keys = [teamKey];
+	for (const qa of localConfig.qa_pm_teams ?? []) {
+		const id = config.teams[qa.team]?.id;
+		if (!id) continue;
+		try {
+			keys.push((await client.team(id)).key);
+		} catch (error) {
+			console.error(
+				`⚠ QA team ${qa.team} is left out of the work store's binding: ${error instanceof Error ? error.message : error}`,
+			);
+		}
+	}
+	const want = bindingFor(config, localConfig, keys);
+	if (want) await bindStore(boardStore(), want);
 }
 
 /**
@@ -259,7 +293,10 @@ export async function syncLinear(
 	// after the cycle query, as before the sync was split by source: a change
 	// another command made meanwhile (a completion taken back) is what
 	// --update pushes
-	const activeCycle = await fetchActiveCycle(client, teamId);
+	const { cycle: activeCycle, key: teamKey } = await fetchActiveCycle(
+		client,
+		teamId,
+	);
 	const existingData = await loadCycleData();
 	const { cycleId, cycleName } = await resolveCycle(
 		activeCycle,
@@ -458,4 +495,5 @@ export async function syncLinear(
 		throw error;
 	}
 	reportPushFailures(pushed, "Linear");
+	await bindLinearStore(client, config, localConfig, teamKey);
 }

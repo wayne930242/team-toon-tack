@@ -72,11 +72,21 @@ export class LocalAdapter implements TaskSourceAdapter {
 	readonly supportsEstimate = true;
 	private actor?: { id?: string; name: string };
 
-	/** `store` defaults to the workspace's; a routing adapter passes its own. */
+	/**
+	 * `bs` defaults to the workspace's board. Beside a remote source (a
+	 * routing adapter's), source ids are `local:<alias>`, which no remote
+	 * source hands out.
+	 */
 	constructor(
 		private readonly config: Config,
 		private readonly bs: BoardStore = boardStore(),
 	) {}
+
+	private sourceIdOf(issue: LocalIssue): string {
+		return this.bs.options.beside
+			? `local:${issue.identifier}`
+			: issue.identifier;
+	}
 
 	/** The configured statuses commands move to, for the status display rule. */
 	private prefs(): StatusPrefs {
@@ -139,7 +149,7 @@ export class LocalAdapter implements TaskSourceAdapter {
 		const status = board.statuses.find((s) => s.name === issue.state);
 		return {
 			id: issue.identifier,
-			sourceId: issue.identifier,
+			sourceId: this.sourceIdOf(issue),
 			title: issue.title,
 			description: issue.description,
 			status: issue.state,

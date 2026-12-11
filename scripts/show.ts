@@ -419,6 +419,8 @@ Examples:
 					!arg.startsWith("-") &&
 					(arg.match(/^[A-Z]+-\d+$/i) ||
 						arg.match(/^[A-Za-z0-9]{8,}$/) ||
+						// A work-store record: local:<alias>, item:<uid>, or its uid
+						arg.match(/^(?:local:\S+|(?:item:)?p_[a-z2-7]{10})$/) ||
 						BARE_NUMBER.test(arg) ||
 						sourceOf(showConfig).singleIssueId.test(arg)),
 			);

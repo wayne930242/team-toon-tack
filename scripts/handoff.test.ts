@@ -6,7 +6,7 @@
 import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { decode, encode } from "@toon-format/toon";
+import { decode } from "@toon-format/toon";
 import { handoffBody } from "./lib/handoff/block.js";
 import { type ErrorCode, EXIT_CODES } from "./lib/machine/index.js";
 import { storeDir } from "./lib/personal-paths.js";

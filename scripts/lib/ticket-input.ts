@@ -3,13 +3,23 @@
  * configured source's `parseTicketInput` (lib/adapters/registry.ts).
  */
 import type { Config } from "../utils.js";
+import { localTicketOf } from "./adapters/local-routing.js";
 import { sourceOf } from "./adapters/registry.js";
 import type { TicketInput } from "./adapters/types.js";
 import { fail } from "./machine/index.js";
 
-/** What `input` names in this workspace, or why it names no ticket here. */
+/**
+ * What `input` names in this workspace, or why it names no ticket here. In
+ * a remote workspace a local record of the work store is named
+ * `local:<alias>` (local-routing.ts).
+ */
 export function parseTicketId(config: Config, input: string): TicketInput {
-	return sourceOf(config).parseTicketInput(input, config);
+	const source = sourceOf(config);
+	if (!source.capabilitiesOf(config).localBoard) {
+		const local = localTicketOf(input);
+		if (local) return { ok: true, id: local };
+	}
+	return source.parseTicketInput(input, config);
 }
 
 /**

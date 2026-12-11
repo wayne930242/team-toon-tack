@@ -17,6 +17,8 @@ import {
 	projectIgnore,
 } from "./lib/init/share-project.js";
 import { checkLegacyPersonal } from "./lib/legacy-personal.js";
+import { bindingFor, bindStore } from "./lib/local/binding.js";
+import { boardStore } from "./lib/local/store.js";
 import {
 	classify,
 	isJsonMode,
@@ -174,6 +176,10 @@ async function init() {
 		ensurePersonalDir(personal);
 		if (migration) await mergeLegacyEnv();
 		await writeSettings(out, config, local, project);
+		// The work store learns the workspace's remote: a forge's repo or
+		// project, a Trello board (a Linear team's key comes with ttt sync)
+		const want = bindingFor(config, local);
+		if (want) await bindStore(boardStore(paths.baseDir), want, log);
 		result({
 			initialized: true,
 			source: config.source?.type ?? "linear",

@@ -32,11 +32,37 @@ import { issueViews, type StatusPrefs } from "./view.js";
 /** The command that moves a ttt 3 board into the store. */
 export const MIGRATE_COMMAND = "ttt migrate --to-store";
 
+/** Linear's default workflow, the board of local records beside a remote source. */
+export const DEFAULT_BOARD_DEF: LocalBoardDef = {
+	name: "Local",
+	statuses: [
+		{ id: "backlog", name: "Backlog", type: "backlog" },
+		{ id: "todo", name: "Todo", type: "unstarted" },
+		{ id: "in-progress", name: "In Progress", type: "started" },
+		{ id: "in-review", name: "In Review", type: "started" },
+		{ id: "done", name: "Done", type: "completed" },
+		{ id: "canceled", name: "Canceled", type: "canceled" },
+	],
+	labels: [],
+};
+
+export interface BoardStoreOptions {
+	/**
+	 * The local board beside a remote source: the store's records with the
+	 * board it defines, else Linear's default workflow. A ttt 3 `.ttt/local`
+	 * left behind there (one migrated to Linear) is not refused.
+	 */
+	beside?: boolean;
+}
+
 /** One workspace's local board in the work store. */
 export class BoardStore {
 	readonly store: AsyncStore;
 	readonly dir: string;
-	constructor(readonly baseDir: string) {
+	constructor(
+		readonly baseDir: string,
+		readonly options: BoardStoreOptions = {},
+	) {
 		this.dir = storeDir(baseDir);
 		this.store = openStoreAsync(this.dir);
 	}
@@ -52,6 +78,7 @@ export class BoardStore {
 
 	/** ttt 3's `.ttt/local` board is refused until it is migrated. */
 	async refuseUnmigrated(): Promise<void> {
+		if (this.options.beside) return;
 		if (await hasLegacyBoard(this.baseDir)) {
 			throw new LocalBoardError(
 				`${legacyBoardDir(this.baseDir)} holds a ttt 3 local board, which ttt 4 keeps in the work store (${this.dir}). Run '${MIGRATE_COMMAND}' to move it; nothing was changed.`,
@@ -72,7 +99,8 @@ export class BoardStore {
 	async board(): Promise<LocalBoard> {
 		await this.refuseUnmigrated();
 		const info = await this.info();
-		const def = boardDefOf(info);
+		const def =
+			boardDefOf(info) ?? (this.options.beside ? DEFAULT_BOARD_DEF : undefined);
 		if (!info || !def) {
 			throw new LocalBoardError(
 				`No local board in the work store (${this.dir}). Run 'ttt init --source local' first.`,
@@ -183,8 +211,11 @@ function boardOf(info: StoreInfo, def: LocalBoardDef): LocalBoard {
 }
 
 /** The board store of the workspace the command runs in. */
-export function boardStore(baseDir = getPaths().baseDir): BoardStore {
-	return new BoardStore(baseDir);
+export function boardStore(
+	baseDir = getPaths().baseDir,
+	options: BoardStoreOptions = {},
+): BoardStore {
+	return new BoardStore(baseDir, options);
 }
 
 export async function boardExists(): Promise<boolean> {

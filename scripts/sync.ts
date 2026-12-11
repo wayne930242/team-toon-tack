@@ -1,4 +1,6 @@
 import { sourceOf } from "./lib/adapters/registry.js";
+import { bindingFor, bindStore } from "./lib/local/binding.js";
+import { boardStore } from "./lib/local/store.js";
 import { fail, reportError, result } from "./lib/machine/index.js";
 import { parseCommandArgs } from "./lib/strict-args.js";
 import { lastPush } from "./lib/sync/push.js";
@@ -100,10 +102,10 @@ Examples:
 	// How the source syncs (the registry's wiring); the local board is its
 	// own source and has none
 	if (!source.loadSync) {
-		// The board under .ttt/local is the source itself; commands write it
-		// and cycle.toon together, so there is no remote to pull from
+		// The local board in the work store is the source itself; commands
+		// write it and cycle.toon together, so there is no remote to pull from
 		console.log(
-			"Source is the local board (.ttt/local): nothing to sync. Commands update the board directly; 'ttt show --remote' lists the whole board.",
+			"Source is the local board (the work store): nothing to sync. Commands update the board directly; 'ttt show --remote' lists the whole board.",
 		);
 		result({
 			source: getSourceType(config),
@@ -119,6 +121,10 @@ Examples:
 		singleIssueId,
 		outputPath,
 	});
+	// The work store learns the workspace's remote. Linear's team keys come
+	// from Linear, so its sync binds the store itself and this knows none
+	const want = bindingFor(config, localConfig);
+	if (want) await bindStore(boardStore(), want);
 	const data = await loadCycleData();
 	const tickets = (data?.tasks ?? []).filter(
 		(t) => !singleIssueId || t.id === singleIssueId,
