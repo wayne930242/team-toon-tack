@@ -4,7 +4,7 @@ Approved from:
 
 # Plane Cloud source: specification
 
-Decisions and their basis are in [decision.md](decision.md). O1–O6 are confirmed. Review findings F001–F033 each have a disposition there.
+Decisions and their basis are in [decision.md](decision.md). O1–O7 are confirmed. Review findings F001–F034 each have a disposition there.
 "As on Linear" and "as today" mean the existing code at the cited `path:line` stays the rule. This spec changes that code only where it says so.
 
 ## Contract in one paragraph
@@ -17,7 +17,7 @@ Plane state groups give ttt's status types, and the project's active cycle (by t
 Members are matched by email, and the token's own user is the only identity ttt signs handoffs as.
 Comments and descriptions are HTML at Plane. A codec keeps fenced `toon` protocol blocks byte-exact, and dedupe compares canonical text.
 A comment that was edited after it was posted is never trusted as protocol evidence.
-No URL query string, URL fragment, or storage-origin URL path from Plane text is ever written to `cycle.toon`, output, errors, or fixtures (§URL scrub). Signed URLs are covered by that closed rule, whatever their parameter names.
+No storage-origin URL path, and no query, fragment, or userinfo of a URL outside the user's personal trusted-host list, is ever written from Plane to `cycle.toon`, output, errors, or fixtures (§URL policy). Signed URLs are covered by that closed rule, whatever their parameter names. Protocol fences follow a stricter evidence policy that is the same on every machine.
 Completion modes, parent rules, full read-back, Plane-hosted file download, and description search all work on Plane. Parent rules move a parent only when ttt can establish that it saw every child (§done).
 
 ## Configuration
@@ -49,6 +49,7 @@ Other keys under `source.plane` are ignored silently.
 | Key | Meaning on Plane |
 |---|---|
 | `current_user`, `team`, `labels`, `exclude_labels`, `status_source` | As on Linear and Trello |
+| `plane_trusted_hosts` | Personal list of exact hosts whose URLs keep their query and fragment in ttt's output (§URL policy). Default empty. Never shared through `project.toon`. |
 | `completion_mode`, `dev_testing_status`, `qa_pm_teams` | As on Linear. A `qa_pm_teams[].team` is a `config.teams` key of another project. |
 
 ### Shared project (`--share-project`)
@@ -130,24 +131,79 @@ The values are static: `capabilitiesOf` ignores the config and never throws.
 - Entities decoded: `&amp; &lt; &gt; &quot; &apos; &#39; &nbsp;` (`&nbsp;` becomes a space), and numeric `&#N;` / `&#xH;`. Other named entities are left as written.
 - `\r\n` becomes `\n`, and the whole text is trimmed. `<p></p>` reads as empty.
 - The HTML scanner is inert text processing. It executes nothing and derives no URLs except from `src` attributes of image tags.
-- The decoded text then passes the URL scrub below before `htmlToText` returns.
+- The decoded text then passes the display policy below (§URL policy) before `htmlToText` returns.
 
-### URL scrub (F030)
+### URL policy (F030, F033, F034)
 
-A list of signature parameter names can never be complete (OpenStack Swift uses `temp_url_sig`, for example), so the rule is closed: it does not try to recognize signatures.
+A list of signature parameter names can never be complete (OpenStack Swift uses `temp_url_sig`, for example), so ttt does not try to recognize signatures.
+It applies two policies: a **display policy** to everything it stores or shows, and a stricter, machine-independent **evidence policy** to protocol fences.
 
-- **Matches.** Every `http://` or `https://` URL (a run of non-space characters starting with the scheme) in any string ttt takes from Plane.
-- **Every URL.** Its userinfo, query, and fragment are removed. A URL that had a query or fragment ends with `?[query removed]`. Scheme, host, and path stay.
-- **Storage origins.** A URL whose host is a storage origin keeps only scheme and host: `https://<host>/[storage link removed]`. Storage origins are `uploads.plane.so`, `*.amazonaws.com`, `storage.googleapis.com`, `*.blob.core.windows.net`, and every host an attachment `Location` or asset `asset_url` resolved to in this run. Their object paths can be capabilities too.
-- **Where.** At the adapter boundary, on every string field of every `SourceIssue`, `SourceComment`, and `Attachment` the Plane adapter returns: title, description, comment bodies, label and state names, attachment titles and URLs, and display refs. Nothing Plane-derived reaches `cycle.toon` (`sync/adapter.ts:340-344`), stdout, stderr, or `--json` without it. `canonicalBody` applies it too, so dedupe compares scrubbed forms on both sides.
-- **Promise, exactly.** No Plane-derived output contains a URL query, a URL fragment, URL userinfo, or a storage-origin path. **Not promised:** a secret in the path of a URL on a non-storage host, or a secret that is not inside a URL. Both are user-authored text that ttt keeps as written (decision.md Known gaps).
-- **Cost.** Links with ordinary queries (`?tab=files`) lose the query in ttt's copy. The ticket in Plane is unchanged, and its URL is in `cycle.toon`.
-- **Protocol fences, read side.** If the scrub changes any byte inside a `toon ttt-handoff` or `toon ttt-declaration` fence of a comment someone else posted, the comment is marked `authorUnproven` (meaning: not usable as protocol evidence), so it is never trusted, deduplicated against, or used as a marker. ttt never presents the rewritten block as the signer's. ttt's own handoffs cannot reach this state (§handoff, F033).
-- **Tests.** Inert sentinels in a description `<p>See <a href="x">https://files.example.test/f?temp_url_sig=SENTINEL-SW1&temp_url_expires=1</a></p>`, a plain-text comment URL `https://example.test/p?q=SENTINEL-Q2#SENTINEL-F3`, a storage path `https://uploads.plane.so/ws/SENTINEL-P4.png`, and an attachment title containing a URL with `?k=SENTINEL-T5`. No sentinel appears in `cycle.toon`, stdout, stderr, or `--json` output. A handoff fence posted by another user with such a URL is not trusted by `pickup`.
+#### URLs and hosts
+
+- **URL token.** A run of non-space characters starting with `http://` or `https://`, minus trailing `.`, `,`, `;`, `:`, `!`, `?`, `)`, `]`, `}`, `>`, `'`, and `"`, which stay in the text after the URL.
+- **Normalized host.** The parsed host, lower-cased, converted to ASCII (IDNA), with any trailing dot removed.
+- **Storage set.** Hosts whose object paths can be capabilities. It is the union of:
+  - The static list: `uploads.plane.so`, `*.amazonaws.com`, `storage.googleapis.com`, `*.blob.core.windows.net`.
+  - The **learned** list in `.ttt/plane-hosts.toon` (personal, never committed, never shrinks): every host an attachment `Location` or asset `asset_url` has resolved to, on this machine.
+  - Hosts learned so far in the current run.
+- **Trusted hosts.** `local.toon` `plane_trusted_hosts` (boss: "Keep for trusted hosts"). It is personal to this workspace on this machine and empty by default.
+  - Each entry is a bare host: no scheme, port, path, userinfo, wildcard, or trailing dot. It is normalized as above. Any other form is a config error (exit 2) naming the entry.
+  - It is never read from `project.toon`, never written there by `--share-project`, and never copied by `personalOptions`. A `plane_trusted_hosts` key in `project.toon` is refused by `verifyPublishable`'s field check (exit 2).
+  - A URL is **trusted** only when its scheme is `https`, it has no userinfo, its port is absent or 443, and its normalized host **equals** an entry. No suffix, substring, or subdomain matching. `http://` is never trusted.
+  - Trust affects display only. It grants no download, no redirect, and no key: the download policy (§Files) and the key's origin rule (§Environment) ignore it.
+  - **What trust means.** A trusted URL's query and fragment are kept as written, and **may contain a credential**. ttt does not look for signatures there.
+
+#### Display policy
+
+For each URL token, in this order:
+
+1. Host in the storage set → `https://<host>/`. Path, query, fragment, and userinfo are dropped. **Storage wins over trust.**
+2. Trusted → kept unchanged.
+3. Otherwise → userinfo, query, and fragment are dropped completely, keeping `scheme://host[:port]/path`.
+
+- **No marker in the text.** The output is a plain URL, so a second pass changes nothing: `display(display(x)) = display(x)` for a fixed storage set and trusted list (F034). `show` and `pickup` print one footnote under Plane text that had a URL shortened: `Some links are shortened; open the ticket in Plane for the full text.`
+- **Where (one boundary).** Every Plane-derived string ttt stores or prints passes the display policy:
+  - Issues, comments, and attachments: the adapter applies it to every string field it returns, by walking the objects, not by listing fields.
+  - `cycle.toon`, `config.toon`, stdout, stderr, `--json`, saved fixtures.
+  - Init: project, state, label, member, and cycle names in prompts, choices, and `--json`.
+  - Errors: `PlaneHttpError` applies it to Plane's `detail` and to every URL in its message, after key redaction.
+- **Hosts learned later in a run.** Hosts are learned only by the download hook, which runs after an issue is mapped (`sync/adapter.ts:299-317`). The hook adds each new host to the learned list at once. Before the merge writes anything (`:340-344`), the adapter sync calls a new hook, `finalizeReads(reads)`, and Plane re-applies the display policy to every collected read with the run's final storage set. Because the policy is idempotent, the second pass is safe. Other commands do not download, so they learn nothing, and their mapping-time pass is final.
+- **Names ttt matches on.** State, label, and project names are matched by name in config and writes, so ttt must not rewrite them. If the display policy would change one, init refuses with exit 3: `Plane <kind> <id> has a name containing a link that ttt would shorten; rename it in Plane.` The message does not print the name. Sync treats such a name on a work item the same way: the item's state or label is shown as `<unnamed: id>`.
+- **Dedupe.** `canonicalBody` is `display(htmlToText(textToHtml(x)))` with the current storage set and trusted list. The stored side is re-read from Plane and passed through the same policy, so both sides agree, and a `done -m` rerun with a shortened link finds its comment.
+
+#### Evidence policy (protocol fences)
+
+Handoffs and declarations must read the same on every machine, whatever its trusted list or learned storage hosts. The evidence policy depends on neither.
+
+- **Admissible URL.** No userinfo, no query, no fragment, and either:
+  - the path is empty or `/` (a bare origin, which every display policy leaves unchanged), or
+  - the normalized host is on the built-in **evidence host list**: `github.com`, `gitlab.com`, `app.plane.so`.
+- **Write.** On Plane, `handoff` and `declare` refuse with exit 3 when any URL in the fence is not admissible, **before** the preview, the digest, or a POST, `--dry-run` included: `the handoff contains a link ttt cannot carry as evidence (in --next/--blocker/--review/--tests): use a github.com, gitlab.com or app.plane.so link without a query, or a bare host.` The message names the flag, never the URL.
+- **Read.** A fence of a Plane comment is evidence only when every URL in it is admissible. Otherwise the comment is marked `authorUnproven` (meaning: not usable as protocol evidence). This is the same rule as on write, so a block ttt accepted on one machine is evidence on every machine.
+- **Display of fences.** Admissible URLs are unchanged by every display policy, so an admissible fence is stored byte-exact. The only exception is an evidence host learned as storage. Plane Cloud's storage never redirects to those hosts; if it did, the display pass would change the fence, and the comment would be marked `authorUnproven` (fail closed).
+
+#### Promise, exactly
+
+- No Plane-derived output contains a storage-origin path, query, fragment, or userinfo, including hosts first learned later in the same run.
+- No Plane-derived output contains a query, fragment, or userinfo of an untrusted URL.
+- A trusted URL is kept as written, and may carry a credential.
+- **Not promised:** a secret in the path of a non-storage URL, or a secret outside any URL. Both are user-authored text kept as written (decision.md Known gaps).
+
+#### Tests
+
+- Inert sentinels in a description `<p>See <a href="x">https://files.example.test/f?temp_url_sig=SENTINEL-SW1&temp_url_expires=1</a></p>`, a plain-text comment URL `https://example.test/p?q=SENTINEL-Q2#SENTINEL-F3`, a storage path `https://uploads.plane.so/ws/SENTINEL-P4.png`, and an attachment title with `?k=SENTINEL-T5`. No sentinel appears in `cycle.toon`, stdout, stderr, or `--json`.
+- **Learned later:** a description with `https://storage.test/SENTINEL-L6` is mapped first; the same sync then resolves an attachment that redirects to `storage.test`. `cycle.toon` holds `https://storage.test/`, and `.ttt/plane-hosts.toon` lists `storage.test`.
+- **Trusted:** with `plane_trusted_hosts: [docs.example.test]`, `https://docs.example.test/f?tab=files` is kept. These stay shortened: `http://docs.example.test/f?a=1`, `https://docs.example.test:8443/f?a=1`, `https://u@docs.example.test/f?a=1`, `https://sub.docs.example.test/f?a=1`, `https://docs.example.test.evil/f?a=1`, `https://evil-docs.example.test/f?a=1`.
+- **Storage wins:** a trusted host later learned as storage is stored as `https://<host>/` after the final pass.
+- **Idempotence:** `display(display(x)) === display(x)` over every fixture, for ordinary and storage URLs and URLs followed by punctuation.
+- **Dedupe across real invocations:** `done -m "see https://docs.example.test/file?tab=files"` (untrusted) and `done -m "see https://uploads.plane.so/a/b.png"`, each run twice as separate CLI processes: one POST each.
+- **Init:** a state named `Review https://x.test/?q=SENTINEL-I7` → interactive and `-y` init exit 3 and print no sentinel.
+- **Errors:** `MOCK_PLANE_ECHO_URL` returns a `detail` with `?sig=SENTINEL-E8`; the error output has no sentinel.
+- **Evidence across installations:** installation A (empty trusted list, no learned hosts) previews and posts a handoff with `https://github.com/acme/app/pull/12`; installation B (trusted `docs.example.test`, learned `storage.test`) picks it up, and A's rerun posts nothing. A handoff with `https://docs.example.test/x` (path on a non-evidence host) is refused on both, with zero POSTs and no sentinel in the preview. A handoff by another user carrying `https://storage.test/x` is not trusted on either.
 
 ### Invariant
 
-- **Supported.** For a **closed, LF-only protocol block** (a `toon ttt-handoff` or `toon ttt-declaration` fence) starting at a line start, the decoded fence bytes equal the written fence bytes. The block also parses to the same object: `parseHandoffs` deep-equals the input, for any `h` that passes `readsBack(h)` **and** is fence-stable (the URL scrub changes no byte of its fence). ttt refuses to post a block that is not fence-stable (F033), so every block ttt posts is covered.
+- **Supported.** For a **closed, LF-only protocol block** (a `toon ttt-handoff` or `toon ttt-declaration` fence) starting at a line start, the decoded fence bytes equal the written fence bytes. The block also parses to the same object: `parseHandoffs` deep-equals the input, for any `h` that passes `readsBack(h)` **and** whose URLs are all admissible under the evidence policy. ttt refuses to post any other block (F033), and admissible URLs are unchanged by every display policy, so every block ttt posts is covered on every machine.
 - **Not claimed.** Whole-body equality is **not** claimed. Blank lines outside fences are dropped. Trailing spaces of an unclosed fence at the end of the body are lost to the trim. CRLF becomes LF.
 - **Dedupe (F015).** Places that compare a stored comment body with a body ttt would post compare **canonical** forms, `canonical(x) = htmlToText(textToHtml(x))`. This is a new optional **adapter** method, `canonicalBody(text)`, so every caller that holds an adapter gets it, `postCompletionComment` included (its callers are `done-job.ts:372`, `linear-handler.ts:324`, `adapter-handler.ts:69`). Without it, the canonical form is the text itself. Each site keeps its current comparator around the canonical forms:
   - `declare`'s rerun check (`scripts/declare.ts:84`): `canon(c.body) === canon(body)`, exact, as today, plus its `signedBy` check.
@@ -233,8 +289,12 @@ These are the adapter sync phases (`scripts/lib/sync/adapter.ts:86-330`) with th
 - **Pre-write reads never stand for post-write state (F031).** No adapter-level cache serves `getIssue`. In a single-ticket sync, `sync/adapter.ts` passes the object it already holds into the detail and conversion steps, through a new hook flag `singleReadIsFull` (Plane: true, because `searchIssue` already carries comments; other sources: unset, so `:300` reads detail as today):
   - No push: the `searchIssue` result (`:140`) is both the row and the detail.
   - After a push, with a fresh reread: the reread replaces it as both the row and the detail, so `:322-332` take the status from the post-write observation.
-  - After a push, with the reread missing (`getIssue` returns null, `adapters/types.ts:335`, or throws): today's fallback `?? singleIssue` (`:234-237`) would merge the **pre-write** ticket. With `singleReadIsFull`, there is no fallback: the sync exits 7 with `<id> was updated at Plane, but could not be read after the write; cycle.toon keeps its previous copy. Run 'ttt sync <id>' to check it.`, the push is reported as done, and the cached ticket is not merged or changed. Sources without the flag keep the fallback.
-  - Test: `MOCK_PLANE_VANISH_AFTER_PATCH` on a single-ticket `sync --update`: exit 7, one PATCH, `cycle.toon` byte-identical to before the run.
+  - After a push, when the reread fails: today's fallback `?? singleIssue` (`:234-237`) would merge the **pre-write** ticket. With `singleReadIsFull`, there is no fallback and the pre-write observation is never merged. The outcome depends on why the reread failed (F031):
+    - **Not found** (`getIssue` returns null, `adapters/types.ts:335`, i.e. a 404 or 410): exit 7 with `<id> was updated at Plane, but is not found after the write; cycle.toon keeps its previous copy. Run 'ttt sync <id>' to check it.`
+    - **Any other error** (401, 403, 429 after retries, 5xx, network): the error propagates with its own exit code (5, 6, …), as any request failure does.
+    - **Either way, the push stays on record.** The sync's failure path runs `recordPushedReviews` (`sync/adapter.ts:367-370`), which records `reviewPushedAt` for a review push whose status unit no command changed (`sync/merge.ts:289-308`, tested at `sync.test.ts:816-839`). Nothing else in `cycle.toon` changes. A non-review push leaves `cycle.toon` unchanged.
+    - Sources without the flag keep the fallback.
+  - Tests (`MOCK_PLANE_VANISH_AFTER_PATCH` and a 401 switch, on single-ticket `sync --update`): an `in_progress` push + 404 → exit 7, one PATCH, `cycle.toon` byte-identical; a review push + 404 → exit 7, and the only change is `reviewPushedAt` on that ticket; a push + 401 on the reread → exit 5, no merge, review recorded as above.
   - Test: a single-ticket `sync --update` that moves the state persists the new status, and the request log shows lookup, PATCH, reread, in that order, with no further detail read.
 
 ### Files: attachments and embedded images
@@ -301,7 +361,7 @@ ttt reads the ticket at Plane, then classifies it:
 - `order close`: a `canceled` item is refused with the existing `ttt order return` hint; a `completed` item is already done. No completion write and no comment on refusal.
 - **The type is authoritative both ways.** With a `statusType` set, `alreadyDone` is `statusType === "completed"` only; the done-name check at `close.ts:106` (`issue.status === doneStatus`) is skipped, so an open foreign item whose state is named `Done` but is in the `started` group is not taken as completed. The same holds for the done-name check in `order review` (`remote.ts:171-175`).
 - Sources that do not set `statusType` keep the name lookup and the done-name check unchanged.
-- Tests: the same collision and unknown-name items as in §claim, through `order review` and `order close`: refused, zero PATCHes, zero comments, and the order unchanged. An open QA item in a `started`-group state named `Done`: `order close` completes it normally (not "already done").
+- Tests: the same collision and unknown-name items as in §claim, through `order review` and `order close`: refused, zero PATCHes, zero comments, and the order unchanged. An open QA item in a `started`-group state named `Done` (Plane keeps state names unique per project, so QA has no other `Done`): `order close` does not take it as already done, tries to complete it, and the same-group guard refuses the translation of the dev target `Done` (`completed`) before any PATCH. Result: exit 3, zero PATCHes, zero comments, and the order stays open. A separate success fixture uses a completed-group target named `Shipped` in both ENG and QA: `order close` moves the QA item to QA's `Shipped` and closes.
 
 ### `ttt status --set`
 
@@ -326,8 +386,8 @@ Posts `comment_html = textToHtml(body)`, with the default access (`INTERNAL`).
 
 - The shared rules, plus §Comment trust: unproven comments are skipped, and the signer must be the token's principal.
 - Handoff dedupe uses markers (`block.ts:165-172`). Declare dedupe uses canonical bodies.
-- **Fence-stable posts (F033).** `readsBack` checks the plain TOON block (`scripts/handoff.ts:233-237`), which a URL with a query passes. On Plane, `buildHandoff` and the declaration builder also require that `canonicalBody(body)` leaves every byte of the evidence fence unchanged. Otherwise they refuse with exit 3 **before** the preview is printed, the digest is shown, or anything is posted: `the handoff contains a link with a query string or a storage link (in --next/--blocker/--review/--tests), which Plane cannot carry as evidence: use a link without a query.` The message names the flag, never the URL. `--dry-run` refuses the same way, so no preview carries the value.
-  - Tests: a handoff whose `--next` holds `https://files.example.test/f?temp_url_sig=SENTINEL-H1` exits 3 with zero POSTs, and `SENTINEL-H1` is absent from stdout, stderr, and `--json`. A normal handoff posts once, `pickup` lists it, and a rerun posts nothing.
+- **Fence-stable posts (F033).** `readsBack` checks the plain TOON block (`scripts/handoff.ts:233-237`), which a URL with a query passes. On Plane, `buildHandoff` and the declaration builder also require every URL in the block to be admissible under the evidence policy (§URL policy), through the adapter's `evidenceAdmissible(body)`. That rule depends on neither the trusted list nor learned storage hosts, so the same block is accepted on write and trusted on read on every machine. Otherwise they refuse with exit 3 **before** the preview is printed, the digest is shown, or anything is posted, naming the flag, never the URL. `--dry-run` refuses the same way, so no preview carries the value.
+  - Tests: a handoff whose `--next` holds `https://files.example.test/f?temp_url_sig=SENTINEL-H1` exits 3 with zero POSTs, and `SENTINEL-H1` is absent from stdout, stderr, and `--json`. A normal handoff posts once, `pickup` lists it, and a rerun posts nothing. The cross-installation test in §URL policy covers fresh-process posting and reading after storage discovery.
 - `handoff --release` builds and prints its preview as today, then refuses with `this source has no claim to release.` (exit 3, `scripts/handoff.ts:250-253`).
 
 ### `ttt create`
@@ -429,15 +489,16 @@ The lowest-`sequence` `canceled`-type state **of the item's project** (from `sou
 | `done` (simple, with parent) | See the named fixtures below. A warm `done` reads the ticket locally (`done-job.ts:238-264`) and makes **no claim reads**. |
 | `show --query` | max(1, ⌈members/200⌉) + 1–10 pages |
 
-  **Named fixtures** (all with ≤ 200 comments per ticket, ≤ 200 projects and children, active projects ENG and QA, and read-backs that match on the first try). States are cached per project in module scope, so every adapter instance in the process shares them.
+  **Named fixtures** (all with ≤ 200 comments per ticket, ≤ 200 projects and children, active projects ENG and QA, and read-backs that match on the first try). States are cached per project in module scope, so every adapter instance in the process shares them. Every item the adapter reads records its UUID → identifier in the per-process parent cache, so a parent already read needs no probe (§sync parent identifier).
+  `done-simple-parent` runs `ttt done ENG-42 -m "fixed"`, with no earlier matching comment on ENG-42. ENG-42's `parentIssueId` (`QA-7`) comes from `cycle.toon`, resolved by the sync. QA-7 has no parent. The parent steps follow design.md §CompletionPort: parent lookup, target state, then `childrenComplete`.
 
   | Fixture | Reads, in order (not post-write rereads) | Writes | Post-write rereads (separate log) |
   |---|---|---|---|
   | `claim-warm` (ENG-42 in `cycle.toon`, pending) | states ENG (`connectSource`); `readAtSource`: lookup, comments; `stillFree`: lookup, comments | 1 PATCH | read-back: lookup, comments |
   | `claim-cold` (ENG-42 not cached, pending) | `fetchRemoteTask`: lookup, comments, states ENG (`resolve.ts:134-138`); `stillFree`: lookup, comments (`connectSource` reuses the cached states) | 1 PATCH | read-back: lookup, comments |
   | `done-simple-parent` (ENG-42 warm, in progress; parent QA-7 resolved; every sibling finished) | states ENG (`moveTo`) | PATCH ENG-42 | — |
-  | (continued: parent) | QA-7: lookup, comments; workspace `permissions/me/`; projects page; `permissions/me/` for ENG and QA; states QA; children page | PATCH QA-7 | — |
-  | (continued: comment and verify) | comment check: lookup, comments | POST comment | verify: lookup, comments |
+  | (continued: parent) | QA-7: lookup, comments; states QA; workspace `permissions/me/`; projects page; `permissions/me/` for ENG and QA; children page | PATCH QA-7 | — |
+  | (continued: comment and verify) | comment check: lookup, comments (no parent probe: QA-7's UUID is cached) | POST comment | verify: lookup, comments |
 
   So `claim-warm` and `claim-cold` each make 5 reads, 1 PATCH, and 2 post-write rereads; `done-simple-parent` makes 1 + 8 + 2 = 11 reads, 3 writes, and 2 post-write rereads.
   **Every list counts its first page, even when empty** (cycles, members, projects, list pages, comments, attachments, children): learning that a list is empty costs one request.
@@ -454,8 +515,8 @@ The lowest-`sequence` `canceled`-type state **of the item's project** (from `sou
 - **402:** exit 3, with `detail`.
 - **Parent outside configured projects:** unresolved, left alone.
 - **Token user is not a workspace owner or admin:** parents never move automatically; the child still completes (O6).
-- **URL with a query in source HTML:** as an image, listed as `external` with its query removed and never fetched; as visible text, scrubbed before storage (§URL scrub). A storage-origin URL keeps only its host.
-- **Handoff or declaration with a URL that has a query:** refused before preview or post (F033).
+- **URL with a query in source HTML:** as an image, listed as `external` with its query removed and never fetched; as visible text, shortened by the display policy before storage unless its host is trusted (§URL policy). A storage-origin URL keeps only its host, trusted or not.
+- **Handoff or declaration with a URL that is not admissible evidence:** refused before preview or post (F033).
 - **Pending foreign item whose project maps the target name to another group:** refused before any write (F014).
 - **Roster says admin, effective relation does not:** completeness is not established; the parent stays (F007).
 - **Foreign `cancelled`-group state with a dev-project name:** closed for claim and order gates; never accepted as a claim (F014).
@@ -493,7 +554,7 @@ It logs every request as `{origin, method, path, query, headers: {xApiKey: bool}
 | `GET`/`PATCH …/projects/{p}/work-items/{i}/` | PATCH answers 400 for a state or label of another project |
 | `POST …/projects/{p}/work-items/` | Next `sequence_id` |
 | `GET …/work-items/{i}/comments/?expand=actor` | Paged; includes one edited by another user (`edited_at`, `updated_by_id`), one with no actor, one hidden, an edited one that carries a completion marker, and one whose only content is an image |
-| Description HTML fixtures | The §URL scrub sentinels (a Swift `temp_url_sig` link, a plain query and fragment, a storage path, an attachment title), a handoff fence by another user containing a URL with a query, a QA state `Done` in the `started` group and `In Progress` in the `cancelled` group, an `<image-component>` with an asset UUID, an `<img>` with the v1 attachment path, an `<img>` with an unsupported `/api/v2/…/projects/` path, and an `<img src="https://uploads.plane.test/x.png?X-Amz-Signature=sekrit">` |
+| Description HTML fixtures | The §URL policy sentinels, including the learned-later `storage.test` path (a Swift `temp_url_sig` link, a plain query and fragment, a storage path, an attachment title), a handoff fence by another user containing a URL with a query, a QA state `Done` in the `started` group and `In Progress` in the `cancelled` group, an `<image-component>` with an asset UUID, an `<img>` with the v1 attachment path, an `<img>` with an unsupported `/api/v2/…/projects/` path, and an `<img src="https://uploads.plane.test/x.png?X-Amz-Signature=sekrit">` |
 | `POST …/work-items/{i}/comments/` | Stores `comment_html` after the sanitizer rewrite (`\n` in `<pre>` → `<br>`, `'` → `&#39;`) |
 | `POST …/cycles/{c}/work-items/` | `{added}` |
 | `GET …/work-items/{i}/attachments/` | Attachments |
@@ -503,7 +564,7 @@ It logs every request as `{origin, method, path, query, headers: {xApiKey: bool}
 | `GET https://evil.plane.so/x`, `https://10.0.0.5/x`, `https://storage.test/big` | Must never be requested with the key; private targets must never be requested at all; `big` streams 30 MiB |
 | `POST …/dependencies/`, `GET /work-item-relation-definitions/`, `POST …/relations/` | Definitions with stored label `Relates To`; a direction that is not an exact match → 404 |
 
-Failure switches: `MOCK_PLANE_FAIL_PATCH`, `MOCK_PLANE_LOSE_PATCH`, `MOCK_PLANE_429_ONCE`, `MOCK_PLANE_429_LONG` (`Retry-After: 120`), `MOCK_PLANE_FAIL_COMMENT`, `MOCK_PLANE_FAIL_CYCLE_ADD`, `MOCK_PLANE_ECHO_KEY`, `MOCK_PLANE_VANISH_AFTER_PATCH` (the next read is a 404), `MOCK_PLANE_CHILDREN_FAIL_PAGE2`, `MOCK_PLANE_RELATION`, `MOCK_PLANE_DENY_VIEW`, `MOCK_PLANE_COND_VIEW`, `MOCK_PLANE_REDIRECT_PRIVATE` (storage answers a redirect to a new host that resolves to `10.0.0.5`).
+Failure switches: `MOCK_PLANE_FAIL_PATCH`, `MOCK_PLANE_LOSE_PATCH`, `MOCK_PLANE_429_ONCE`, `MOCK_PLANE_429_LONG` (`Retry-After: 120`), `MOCK_PLANE_FAIL_COMMENT`, `MOCK_PLANE_FAIL_CYCLE_ADD`, `MOCK_PLANE_ECHO_KEY`, `MOCK_PLANE_VANISH_AFTER_PATCH` (the next read is a 404), `MOCK_PLANE_CHILDREN_FAIL_PAGE2`, `MOCK_PLANE_RELATION`, `MOCK_PLANE_DENY_VIEW`, `MOCK_PLANE_COND_VIEW`, `MOCK_PLANE_ECHO_URL` (an error `detail` with a URL query sentinel), `MOCK_PLANE_REREAD_401` (the post-write reread answers 401), `MOCK_PLANE_REDIRECT_PRIVATE` (storage answers a redirect to a new host that resolves to `10.0.0.5`).
 
 ## Live slices (`bun live/plane.live.ts --slice <n>`)
 
@@ -515,11 +576,11 @@ Fixtures saved from live runs have signed query strings stripped.
 | 1 Auth and init | `init … -y --json`; a bad key | Correct JSON with `signer`, and correct config. The bad key exits 5, writes nothing, and never appears in the output. |
 | 2 Sync and cycle | A cycle active now, one starting in an hour; sync; end the active one; sync; start the next; sync | The first sync holds exactly the in-cycle tickets assigned to me. The second clears `current_cycle` into the history. The third records the next cycle. v1 `cycle_view=current` is logged for comparison, not as the oracle. |
 | 3 Claim and status | Ticket A unassigned: claim (0), then claim from a second directory with the same identity (8: in progress, not assigned to me). Ticket B assigned to me and in progress: claim (0, re-claim, no PATCH). Then `status --set in-review` | Exit codes as listed. Plane shows each status. |
-| 4 Handoff round-trip (P1) | A fence-stable handoff that passes `readsBack`, with `<`, `&`, `"`, `'`, `:`, CJK text, a link without a query, and two blockers; separately, `--next` with a URL that has a query (refused, nothing posted) (the `[2]:` rejection stays a separate unit test, `scripts/handoff.test.ts:173`); then read raw `comment_html`, pickup, rerun, declare, rerun declare | The decoded fence bytes equal the written fence bytes, **and** `parseHandoffs` deep-equals the block. Pickup lists it. Neither rerun posts (comment count unchanged). `latestRisk` returns the risk. |
+| 4 Handoff round-trip (P1) | A handoff that passes `readsBack`, with `<`, `&`, `"`, `'`, `:`, CJK text, an admissible `github.com` link, and two blockers; separately, `--next` with an inadmissible URL (refused, nothing posted) (the `[2]:` rejection stays a separate unit test, `scripts/handoff.test.ts:173`); then read raw `comment_html`, pickup, rerun, declare, rerun declare | The decoded fence bytes equal the written fence bytes, **and** `parseHandoffs` deep-equals the block. Pickup lists it. Neither rerun posts (comment count unchanged). `latestRisk` returns the risk. |
 | 5 Create, edit, assign, cancel | Create with parent, priority, labels, estimate; edit `--blocks` and `--related`; assign; cancel a ticket of a second project from a cold cache | The values read back. The ticket is in the cycle. The relation is stored. Cancel lands in the second project's `cancelled`-group state. |
 | 6 Rate limit (P4) | 70 assigned tickets; sync | Exit 0 with 70 tickets. The first-attempt count matches the formula. Retries and 429 waits are logged separately. No duplicates. |
 | 7 Identity (P2) | Post a comment; read `/users/me` and the roster; then edit that comment as a second member (`PLANE_LIVE_SECOND_KEY`) | `actor_id` equals the `/users/me` id, which equals a roster `member_id`, which maps to the configured email that is the block's `by`. After the edit, the comment has `edited_at` and the block is no longer trusted. |
-| 8 Completion modes and visibility (P7) | The sandbox token's user is a workspace admin. A parent in project QA with two children, one triage child, and one child in a private project the admin has not joined, created by a second member (`PLANE_LIVE_SECOND_KEY`). `upstream_strict` on child 1, child 2, the triage child, then the private child. `strict_review` on another ticket. Then repeat one completion with the second member's key (role `member`). Also one child restricted by an audience that does not admit the admin | `/permissions/me/` says `admin`, and every active project's permissions list `workitem:view`. The admin's listing includes the triage, private, and audience-restricted children (integration check of P7). The parent stays until the last of them is finished, then moves to QA testing. `strict_review` lands in testing. Each read-back exits 0, and a rerun of `done` reports already done. The `member` run leaves the parent unchanged with the visibility message and still completes the child. |
+| 8 Completion modes and visibility (P7) | The sandbox token's user is a workspace admin. A parent in project QA with two children, one triage child, and one child in a private project the admin has not joined, created by a second member (`PLANE_LIVE_SECOND_KEY`). `upstream_strict` on child 1, child 2, the triage child, then the private child. `strict_review` on another ticket. Then repeat one completion with the second member's key (role `member`). Also one child restricted by an audience that does not admit the admin | `/permissions/me/` says `admin`, and every active project's permissions list `workitem:view`. The admin's listing includes the triage, private, and audience-restricted children (integration check of P7). The parent stays until the last of them is finished, then moves to QA testing. `strict_review` lands in testing. Each read-back exits 0. A rerun of `done` on child 1 (Done) reports already done; the `member` run's fallback ticket gets the per-mode rerun result in §done (refused, exit 3). The `member` run leaves the parent unchanged with the visibility message and still completes the child. |
 | 9 Files (P6) | An attachment, an image embedded in the description, one in a comment, an external image whose URL carries a query string, and a visible link whose query holds a synthetic sentinel | Files with correct bytes in `.ttt/output/`, and `localPath` set. The external image is listed without `localPath` and without its query. The image HTML is saved as a fixture without signatures. No signature value, and not the sentinel, appears in `cycle.toon`, output, or fixtures. No request carried the key off `api.plane.so` (transport log). |
 | 10 Description search | The term in the title, the term only in the description, and no term | Exactly the first two are returned. |
 
