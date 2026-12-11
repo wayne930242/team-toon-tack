@@ -1,5 +1,17 @@
 # Changelog
 
+## 4.1.0 (unreleased)
+
+- In a Linear, GitHub, GitLab or Trello workspace the work store keeps a record of each remote ticket ttt hands over, bound to it: `remote` names the source, target and id, with the creation time and a cache of the status, its kind, priority and assignee as last read (work-store spec phase 4). Every write goes through the store's ops and ownership check: the binding, refresh, end and reopen are the `sync` writer's, a claim, a hand to you and a return are `ttt`'s. A record an sb session or another device holds keeps its holder, and work sb offers to named sessions is never seen or bound.
+- `ttt sync` refreshes the record of every ticket it reads, ends it (done or dropped) when the ticket closed, reopens it when the ticket is open again, and gives a Todo ticket that is yours or unassigned a record when it has none. It binds the records sb's pool migrated with a ticket (`ext.sb.ticket`). A full sync also reads at the source each ticket the store still holds open that it did not read, so one closed outside the filter ends its record. `--json` reports the changes in `store`.
+- `ttt claim` records you as the holder of the ticket's record (made if missing, reopened if it had ended); another person's claim is handed to you.
+- `ttt done` and `ttt order close` end the record of a completed ticket (one stopped at the testing status keeps it open), making one if missing so `ticket:` waits are reached. `ttt cancel` drops it, also when an sb session or device holds it; sb tells the holder. In local mode `ttt done` leaves the record until the sync that reads the ticket closed.
+- `ttt done` and `ttt handoff` refuse (exit 3) a ticket whose work-store record is bound to another source or a target outside the binding, before anything changes.
+- `ttt handoff` binds the ticket's record; with `--release` your claim on it goes back to open.
+- `ttt create` gives the new ticket a record. `ttt create --item <record>` binds an existing record to the new ticket instead, keeping its uid and its `item:` waiters; the record's title and body are the defaults, and a missing, bound, ended or offered record, a store with no binding yet, or a local board is refused before anything is created.
+- A store write that fails after the source moved is reported on stderr; the command's result and exit code stand.
+- Tickets read from Linear, GitHub and GitLab carry their status kind and creation time; Trello cards their creation time.
+
 ## 4.0.0
 
 - **Breaking:** the local board lives in the work store (`@weihung1017/work-store`), `<configHome>/projects/<key>/work/`, one record per issue, shared by every worktree of the project and by sb's pool. The board's statuses, labels, team name and cycle are `store.json` `ext.ttt.board`; the team key is the store's alias prefix. `.ttt/local` is no longer read or written.

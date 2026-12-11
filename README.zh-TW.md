@@ -147,6 +147,16 @@ ttt init --source local --team MP --statuses 'Todo,In Progress,Review:started,Sh
 
 不論任務來源為何，每個工作區都有工作存放區。在 Linear、GitHub、GitLab 或 Trello 工作區裡，`local:<alias>`、紀錄的 uid 或存放區別名（`L-3`）指的是本機紀錄，`show`、`comment`、`assign`、`edit` 與 `cancel` 都能處理。
 
+在這些工作區裡，存放區也為 ttt 經手的每張遠端票保留一筆紀錄，綁定到那張票（`remote`，存著上次讀到的來源狀態、狀態類型、優先度、負責人與建立時間），讓 sb 不必問追蹤系統就看得到票：
+
+- `ttt sync` 更新它讀到的每張票的紀錄：票關閉了就結束紀錄，票重新打開就重新打開紀錄；你的或沒人負責的 Todo 票若沒有紀錄就建一筆；sb 的池子綁到某張票的紀錄也一併綁定。完整同步還會到來源讀取存放區裡仍開著、但這次同步沒讀到的票。
+- `ttt claim` 把你記成紀錄的持有人。sb 工作階段或另一台裝置持有的紀錄保留原持有人，由 sb 移交。
+- `ttt done`、`ttt order close` 與 `ttt cancel` 結束紀錄（`ttt cancel` 會取消 sb 工作階段或裝置持有的紀錄，sb 會通知持有人）。紀錄綁到別的來源時，`ttt done` 與 `ttt handoff` 在任何變更之前就拒絕。
+- `ttt handoff --release` 把你對紀錄的認領放回開放狀態。
+- `ttt create` 為新票建一筆紀錄；`--item` 改為綁定既有紀錄（升級時保留它的 uid 與等待者）。
+
+sb 只提供給指定工作階段的工作永遠不會被綁定。來源已變更後存放區寫入失敗時，會在 stderr 回報，指令的結果照舊。
+
 ### GitHub
 
 GitHub 工作區透過已登入的 [GitHub CLI](https://cli.github.com) 處理單一儲存庫的 issue；ttt 執行 `gh api`，從不讀取權杖。
@@ -369,6 +379,7 @@ local 模式下，等待 `--update` 推送的本機變更（認領、審查、�
 `ttt sync <id> --update` 會先查到那張票，且只推送那張票。
 同步失敗，或來源沒有指定的票（結束代碼 7）時，以非零結束代碼結束，`cycle.toon` 不變。
 本機看板直接寫入磁碟，不需同步。
+同步也會寫入它讀到的票的[工作存放區紀錄](#本機看板)；`--json` 在 `store` 回報改了什麼。
 
 ### `ttt claim`
 
@@ -577,10 +588,12 @@ ttt handoff SKALD-42 ... --digest 4f1c2a9b0e7d3c58 --at 2026-11-30T10:00:00+08:0
 ttt create                              # 依提示互動輸入
 ttt create --title 'Fix login' --description 'Redirect repeats' --assignee alice --priority 2 --label Bug --status Todo --no-interactive
 ttt create --title 'Write regression test' --parent MP-123 --estimate 3  # 建立子任務並設定點數
+ttt create --item L-3                   # 由工作存放區紀錄 L-3 建票，並綁定到它
 ```
 
 使用 `--no-interactive` 時必須給 `--title`；`--assignee` 填設定中的使用者代碼，`--priority` 填 `0` 到 `4`，多個標籤用半形逗號分隔。
 Trello 不接受 `--parent`；來源的估計點數僅適用於 Linear 和本機看板。
+`--item` 以紀錄的標題與內文為預設值；紀錄已綁定、已結束、只提供給 sb 工作階段或不存在時，在建立任何東西之前就拒絕，本機看板上的 `--item` 也一樣。
 
 ### `ttt assign`
 

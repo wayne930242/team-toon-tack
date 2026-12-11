@@ -193,6 +193,7 @@ GitHub、GitLab 與 Trello `--resolve` 印的是 [3.22 以前的文件](#322-以
 | `cycle` | `{ "id", "name", "updatedAt" }` 或 null |
 | `count` | number |
 | `tickets` | `[{ "id", "title", "status", "localStatus" }]` |
+| `store` | `{ "created", "bound", "refreshed", "ended", "reopened", "failed" }`：這次同步在工作存放區的遠端票紀錄改了什麼；存放區沒有綁定時為 null |
 | `push` | 加 `--update` 時為 `{ "pushed", "failed", "reviewed" }`，否則為 null |
 
 `--update` 時來源拒絕接受的票以結束碼 3 結束；`error.details.notPushed` 列出這些票。
@@ -228,7 +229,7 @@ GitHub、GitLab 與 Trello `--resolve` 印的是 [3.22 以前的文件](#322-以
 | `message` | string 或 null |
 | `inProgress` | `0`，只在沒有進行中的票時出現 |
 
-失敗的票以它自己的 `code` 決定結束碼。
+失敗的票以它自己的 `code` 決定結束碼。工作存放區紀錄綁到別的來源的票，在任何票變更之前就被拒絕（結束碼 3）；`error.details.crossSource` 列出 `[{ "id", "reason" }]`。
 
 ### `status`
 

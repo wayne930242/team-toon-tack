@@ -193,6 +193,7 @@ GitHub, GitLab, and Trello `--resolve` print the [pre-3.22 documents](#pre-322-j
 | `cycle` | `{ "id", "name", "updatedAt" }` or null |
 | `count` | number |
 | `tickets` | `[{ "id", "title", "status", "localStatus" }]` |
+| `store` | `{ "created", "bound", "refreshed", "ended", "reopened", "failed" }`: what the sync changed in the work store's records of remote tickets; null on a store with no binding |
 | `push` | `{ "pushed", "failed", "reviewed" }` with `--update`, else null |
 
 A ticket the source refused to take from `--update` exits 3; `error.details.notPushed` lists them.
@@ -228,7 +229,7 @@ Exit 3 when a ticket moved on at the source or the source refused it; exit 8 whe
 | `message` | string or null |
 | `inProgress` | `0`, only when no ticket was in progress |
 
-A failed ticket sets the exit code from its own `code`.
+A failed ticket sets the exit code from its own `code`. A ticket whose work-store record is bound to another source is refused (exit 3) before any ticket changes; `error.details.crossSource` lists `[{ "id", "reason" }]`.
 
 ### `status`
 

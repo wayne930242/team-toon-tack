@@ -55,6 +55,8 @@ Each write holds the record's lock and passes the store's ownership check; a rec
 Every workspace has a work store, and sb's pool posts records there. In a Linear, GitHub, GitLab or Trello workspace, `local:<alias>`, a record's uid, or an alias the store hands out (`L-3`, never a ticket key) names a local record, and `show`, `comment`, `assign`, `edit` and `cancel` act on it. Claim, done and handoff of a local record under a remote source are not available yet.
 `ttt init` and `ttt sync` write the store's binding (the team and QA teams, repo, project or board) and remote keys; a local prefix equal to a remote key moves to `L`, the records are renumbered, and the old ids stay reachable as `local:<id>`.
 
+The store also holds a record for each remote ticket ttt hands over, bound to it, so sb sees tickets without calling the tracker. `ttt sync` refreshes, ends or reopens them and gives your or unassigned Todo tickets one; `ttt claim` records you as holder (an sb session's or device's claim stays theirs); `ttt done`, `ttt order close` and `ttt cancel` end it; `ttt handoff --release` returns your claim. To turn a local record into a ticket, run `ttt create --item <alias>`: the record is bound to the new ticket and keeps its uid and waiters. A close or handoff of a ticket whose record is bound to another source is refused before anything changes.
+
 ## Moving the board into Linear
 
 Run this only when the user asks to move the board to Linear: it creates issues in a shared workspace.

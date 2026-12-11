@@ -147,6 +147,16 @@ A ttt 3 board in `.ttt/local` is refused until `ttt migrate --to-store` moves it
 
 Every workspace, whatever its source, has a work store. In a Linear, GitHub, GitLab, or Trello workspace, `local:<alias>`, a record's uid, or a store alias (`L-3`) names a local record, which `show`, `comment`, `assign`, `edit`, and `cancel` act on.
 
+In those workspaces the store also keeps a record of each remote ticket ttt hands over, bound to the ticket (`remote`, with the source's status, its kind, priority, assignee and creation time as last read), so sb sees the ticket without asking the tracker:
+
+- `ttt sync` refreshes the record of every ticket it reads, ends it when the ticket closed and reopens it when the ticket is open again, gives a Todo ticket that is yours or unassigned a record, and binds the records sb's pool tied to a ticket. A full sync also reads at the source each ticket the store still holds open that the sync did not read.
+- `ttt claim` records you as the record's holder. A record an sb session or another device holds keeps its holder; sb moves it.
+- `ttt done`, `ttt order close` and `ttt cancel` end the record (`ttt cancel` drops one an sb session or device holds, and sb tells the holder). `ttt done` and `ttt handoff` refuse a ticket whose record is bound to another source, before anything changes.
+- `ttt handoff --release` returns your claim on the record to open.
+- `ttt create` gives the new ticket a record; `--item` binds an existing record instead (a promotion keeps its uid and waiters).
+
+Work sb offers to named sessions is never bound. A store write that fails after the source moved is reported on stderr; the command's result stands.
+
 ### GitHub
 
 A GitHub workspace works on the issues of one repository through the logged-in [GitHub CLI](https://cli.github.com); ttt runs `gh api` and never reads the token.
@@ -368,6 +378,7 @@ A ticket the source refuses keeps its local status and the other tickets still g
 `ttt sync <id> --update` looks the ticket up first and pushes only that ticket.
 A sync that fails, or a ticket the source does not have (exit 7), exits nonzero and leaves `cycle.toon` unchanged.
 A local board writes directly to disk and has nothing to sync.
+Sync also writes the [work store's records](#local-board) of the tickets it reads; `--json` reports what changed in `store`.
 
 ### `ttt claim`
 
@@ -576,10 +587,12 @@ Create an issue at the source and add it to the local cache.
 ttt create                              # Answer interactive prompts
 ttt create --title 'Fix login' --description 'Redirect repeats' --assignee alice --priority 2 --label Bug --status Todo --no-interactive
 ttt create --title 'Write regression test' --parent MP-123 --estimate 3  # Create a child with points
+ttt create --item L-3                   # A ticket from work-store record L-3, bound to it
 ```
 
 `--title` is required with `--no-interactive`; use a configured user key for `--assignee`, `0`–`4` for `--priority`, and commas between labels.
 Trello rejects `--parent`; source estimate points are for Linear and the local board.
+`--item` takes the record's title and body as defaults; a record already bound, ended, offered to sb sessions, or missing is refused before anything is created, and so is `--item` on a local board.
 
 ### `ttt assign`
 
