@@ -4,7 +4,7 @@ Approved from:
 
 # Plane Cloud source: specification
 
-Decisions and their basis are in [decision.md](decision.md). O1–O6 are confirmed. Review findings F001–F032 each have a disposition there.
+Decisions and their basis are in [decision.md](decision.md). O1–O6 are confirmed. Review findings F001–F033 each have a disposition there.
 "As on Linear" and "as today" mean the existing code at the cited `path:line` stays the rule. This spec changes that code only where it says so.
 
 ## Contract in one paragraph
@@ -17,7 +17,7 @@ Plane state groups give ttt's status types, and the project's active cycle (by t
 Members are matched by email, and the token's own user is the only identity ttt signs handoffs as.
 Comments and descriptions are HTML at Plane. A codec keeps fenced `toon` protocol blocks byte-exact, and dedupe compares canonical text.
 A comment that was edited after it was posted is never trusted as protocol evidence.
-No signed or presigned URL from Plane, whether ttt fetched it, found it in an image tag, or found it as visible text, is ever written to `cycle.toon`, output, errors, or fixtures (§Signed-URL scrub).
+No URL query string, URL fragment, or storage-origin URL path from Plane text is ever written to `cycle.toon`, output, errors, or fixtures (§URL scrub). Signed URLs are covered by that closed rule, whatever their parameter names.
 Completion modes, parent rules, full read-back, Plane-hosted file download, and description search all work on Plane. Parent rules move a parent only when ttt can establish that it saw every child (§done).
 
 ## Configuration
@@ -130,19 +130,24 @@ The values are static: `capabilitiesOf` ignores the config and never throws.
 - Entities decoded: `&amp; &lt; &gt; &quot; &apos; &#39; &nbsp;` (`&nbsp;` becomes a space), and numeric `&#N;` / `&#xH;`. Other named entities are left as written.
 - `\r\n` becomes `\n`, and the whole text is trimmed. `<p></p>` reads as empty.
 - The HTML scanner is inert text processing. It executes nothing and derives no URLs except from `src` attributes of image tags.
-- The decoded text then passes the signed-URL scrub below before `htmlToText` returns.
+- The decoded text then passes the URL scrub below before `htmlToText` returns.
 
-### Signed-URL scrub (F030)
+### URL scrub (F030)
 
-- **What it matches.** Any `http://` or `https://` URL in decoded text, inside or outside `<pre>`, whose query has a parameter named (case-insensitive) `X-Amz-Signature`, `X-Amz-Credential`, `X-Amz-Security-Token`, `X-Goog-Signature`, `X-Goog-Credential`, `Signature`, `sig`, `Key-Pair-Id`, `Policy`, or `token`.
-- **What it does.** It replaces that URL's query and fragment with `?[signed query removed]`, keeping scheme, host, and path. Userinfo is removed too.
-- **Where.** Every Plane text field ttt keeps or shows: title, description, and comment bodies, inside `htmlToText` and for titles at mapping. It runs before anything is stored in `cycle.toon` (`sync/adapter.ts:340-344`), printed, or returned in `--json`.
-- **Protocol fences.** If the scrub changes any byte inside a `toon ttt-handoff` or `toon ttt-declaration` fence, the comment is marked `authorUnproven` (meaning: not usable as protocol evidence), so it is never trusted, deduplicated against, or used as a marker. ttt does not silently present the rewritten block as the signer's.
-- **Test.** A description `<p>See <a href="x">https://uploads.plane.test/f.pdf?X-Amz-Signature=SENTINEL-Q7</a></p>` and a comment with the same URL as plain text: `SENTINEL-Q7` is absent from `cycle.toon`, stdout, stderr, and `--json` output. A handoff fence containing such a URL is not trusted by `pickup`.
+A list of signature parameter names can never be complete (OpenStack Swift uses `temp_url_sig`, for example), so the rule is closed: it does not try to recognize signatures.
+
+- **Matches.** Every `http://` or `https://` URL (a run of non-space characters starting with the scheme) in any string ttt takes from Plane.
+- **Every URL.** Its userinfo, query, and fragment are removed. A URL that had a query or fragment ends with `?[query removed]`. Scheme, host, and path stay.
+- **Storage origins.** A URL whose host is a storage origin keeps only scheme and host: `https://<host>/[storage link removed]`. Storage origins are `uploads.plane.so`, `*.amazonaws.com`, `storage.googleapis.com`, `*.blob.core.windows.net`, and every host an attachment `Location` or asset `asset_url` resolved to in this run. Their object paths can be capabilities too.
+- **Where.** At the adapter boundary, on every string field of every `SourceIssue`, `SourceComment`, and `Attachment` the Plane adapter returns: title, description, comment bodies, label and state names, attachment titles and URLs, and display refs. Nothing Plane-derived reaches `cycle.toon` (`sync/adapter.ts:340-344`), stdout, stderr, or `--json` without it. `canonicalBody` applies it too, so dedupe compares scrubbed forms on both sides.
+- **Promise, exactly.** No Plane-derived output contains a URL query, a URL fragment, URL userinfo, or a storage-origin path. **Not promised:** a secret in the path of a URL on a non-storage host, or a secret that is not inside a URL. Both are user-authored text that ttt keeps as written (decision.md Known gaps).
+- **Cost.** Links with ordinary queries (`?tab=files`) lose the query in ttt's copy. The ticket in Plane is unchanged, and its URL is in `cycle.toon`.
+- **Protocol fences, read side.** If the scrub changes any byte inside a `toon ttt-handoff` or `toon ttt-declaration` fence of a comment someone else posted, the comment is marked `authorUnproven` (meaning: not usable as protocol evidence), so it is never trusted, deduplicated against, or used as a marker. ttt never presents the rewritten block as the signer's. ttt's own handoffs cannot reach this state (§handoff, F033).
+- **Tests.** Inert sentinels in a description `<p>See <a href="x">https://files.example.test/f?temp_url_sig=SENTINEL-SW1&temp_url_expires=1</a></p>`, a plain-text comment URL `https://example.test/p?q=SENTINEL-Q2#SENTINEL-F3`, a storage path `https://uploads.plane.so/ws/SENTINEL-P4.png`, and an attachment title containing a URL with `?k=SENTINEL-T5`. No sentinel appears in `cycle.toon`, stdout, stderr, or `--json` output. A handoff fence posted by another user with such a URL is not trusted by `pickup`.
 
 ### Invariant
 
-- **Supported.** For a **closed, LF-only protocol block** (a `toon ttt-handoff` or `toon ttt-declaration` fence) starting at a line start, the decoded fence bytes equal the written fence bytes. The block also parses to the same object: `parseHandoffs` deep-equals the input, for any `h` that already passes `readsBack(h)`.
+- **Supported.** For a **closed, LF-only protocol block** (a `toon ttt-handoff` or `toon ttt-declaration` fence) starting at a line start, the decoded fence bytes equal the written fence bytes. The block also parses to the same object: `parseHandoffs` deep-equals the input, for any `h` that passes `readsBack(h)` **and** is fence-stable (the URL scrub changes no byte of its fence). ttt refuses to post a block that is not fence-stable (F033), so every block ttt posts is covered.
 - **Not claimed.** Whole-body equality is **not** claimed. Blank lines outside fences are dropped. Trailing spaces of an unclosed fence at the end of the body are lost to the trim. CRLF becomes LF.
 - **Dedupe (F015).** Places that compare a stored comment body with a body ttt would post compare **canonical** forms, `canonical(x) = htmlToText(textToHtml(x))`. This is a new optional **adapter** method, `canonicalBody(text)`, so every caller that holds an adapter gets it, `postCompletionComment` included (its callers are `done-job.ts:372`, `linear-handler.ts:324`, `adapter-handler.ts:69`). Without it, the canonical form is the text itself. Each site keeps its current comparator around the canonical forms:
   - `declare`'s rerun check (`scripts/declare.ts:84`): `canon(c.body) === canon(body)`, exact, as today, plus its `signedBy` check.
@@ -227,7 +232,9 @@ These are the adapter sync phases (`scripts/lib/sync/adapter.ts:86-330`) with th
 - **Single ticket.** An unknown id exits 7 and changes nothing.
 - **Pre-write reads never stand for post-write state (F031).** No adapter-level cache serves `getIssue`. In a single-ticket sync, `sync/adapter.ts` passes the object it already holds into the detail and conversion steps, through a new hook flag `singleReadIsFull` (Plane: true, because `searchIssue` already carries comments; other sources: unset, so `:300` reads detail as today):
   - No push: the `searchIssue` result (`:140`) is both the row and the detail.
-  - After a push: the fresh reread (`:234-237`) replaces it as both the row and the detail, so `:322-332` take the status from the post-write observation.
+  - After a push, with a fresh reread: the reread replaces it as both the row and the detail, so `:322-332` take the status from the post-write observation.
+  - After a push, with the reread missing (`getIssue` returns null, `adapters/types.ts:335`, or throws): today's fallback `?? singleIssue` (`:234-237`) would merge the **pre-write** ticket. With `singleReadIsFull`, there is no fallback: the sync exits 7 with `<id> was updated at Plane, but could not be read after the write; cycle.toon keeps its previous copy. Run 'ttt sync <id>' to check it.`, the push is reported as done, and the cached ticket is not merged or changed. Sources without the flag keep the fallback.
+  - Test: `MOCK_PLANE_VANISH_AFTER_PATCH` on a single-ticket `sync --update`: exit 7, one PATCH, `cycle.toon` byte-identical to before the run.
   - Test: a single-ticket `sync --update` that moves the state persists the new status, and the request log shows lookup, PATCH, reread, in that order, with no further detail read.
 
 ### Files: attachments and embedded images
@@ -292,8 +299,9 @@ ttt reads the ticket at Plane, then classifies it:
 
 - `order review`: a `completed` or `canceled` item is refused (or left as it is with `leaveCanceled`), whatever its name. No review status is written.
 - `order close`: a `canceled` item is refused with the existing `ttt order return` hint; a `completed` item is already done. No completion write and no comment on refusal.
+- **The type is authoritative both ways.** With a `statusType` set, `alreadyDone` is `statusType === "completed"` only; the done-name check at `close.ts:106` (`issue.status === doneStatus`) is skipped, so an open foreign item whose state is named `Done` but is in the `started` group is not taken as completed. The same holds for the done-name check in `order review` (`remote.ts:171-175`).
 - Sources that do not set `statusType` keep the name lookup and the done-name check unchanged.
-- Tests: the same collision and unknown-name items as in §claim, through `order review` and `order close`: refused, zero PATCHes, zero comments, and the order unchanged.
+- Tests: the same collision and unknown-name items as in §claim, through `order review` and `order close`: refused, zero PATCHes, zero comments, and the order unchanged. An open QA item in a `started`-group state named `Done`: `order close` completes it normally (not "already done").
 
 ### `ttt status --set`
 
@@ -306,6 +314,10 @@ Status and label ids are per project in Plane, and a write with another project'
 Before a write, the adapter takes the item's project from `sourceId`. If a given `state_id` or label id belongs to a different project, ttt translates it **by name** to the item's project, reading that project's states or labels once and caching them.
 If the name is missing there, the write is refused with exit 7: `project <IDENT> has no state "<name>"`. No write is guessed.
 
+- **Same group (F014).** A translated state must be in the **same state group** as the state it replaces, because Plane defines progress by group, not by name (states overview). Otherwise the write is refused with exit 3 before any PATCH: `project <IDENT> has "<name>" in group <group>, but the target is <group>; not moved.` This applies to every translated status write: claim, `status --set`, `done`, `order review`, and `order close`.
+- **Read-back checks the group too.** Claim's read-back (`scripts/claim/source.ts:61-69,85-91`) compares only the shown name today. When the read carries `statusType`, the claim holds only if both the name and the group match the target. Other sources keep the name check.
+- Test: the round-5 fixture, a **pending** QA item whose project has `In Progress` in the `cancelled` group: claim exits 3 with zero PATCHes and the cache unchanged.
+
 ### `ttt comment <id> <text>` / `--file`
 
 Posts `comment_html = textToHtml(body)`, with the default access (`INTERNAL`).
@@ -314,6 +326,8 @@ Posts `comment_html = textToHtml(body)`, with the default access (`INTERNAL`).
 
 - The shared rules, plus §Comment trust: unproven comments are skipped, and the signer must be the token's principal.
 - Handoff dedupe uses markers (`block.ts:165-172`). Declare dedupe uses canonical bodies.
+- **Fence-stable posts (F033).** `readsBack` checks the plain TOON block (`scripts/handoff.ts:233-237`), which a URL with a query passes. On Plane, `buildHandoff` and the declaration builder also require that `canonicalBody(body)` leaves every byte of the evidence fence unchanged. Otherwise they refuse with exit 3 **before** the preview is printed, the digest is shown, or anything is posted: `the handoff contains a link with a query string or a storage link (in --next/--blocker/--review/--tests), which Plane cannot carry as evidence: use a link without a query.` The message names the flag, never the URL. `--dry-run` refuses the same way, so no preview carries the value.
+  - Tests: a handoff whose `--next` holds `https://files.example.test/f?temp_url_sig=SENTINEL-H1` exits 3 with zero POSTs, and `SENTINEL-H1` is absent from stdout, stderr, and `--json`. A normal handoff posts once, `pickup` lists it, and a rerun posts nothing.
 - `handoff --release` builds and prints its preview as today, then refuses with `this source has no claim to release.` (exit 3, `scripts/handoff.ts:250-253`).
 
 ### `ttt create`
@@ -387,7 +401,11 @@ The lowest-`sequence` `canceled`-type state **of the item's project** (from `sou
   - **Missing** (null) → exit 7: `<id> is not at Plane after the completion; the completion is not verified.`
   - **Different status** → exit 8: `Remote status verification failed for <id>: expected <s>, got <t>. … check the issue in Plane.`
   - On a match, ttt merges the observation into `cycle.toon` under the merge's ownership rules (`writeTickets("done", …)`) and returns it. **Only fields the read observed are written (F029):** status, title, description, priority, labels, assignees, parent, URL, and comments, set explicitly rather than through `fieldsOf` (`scripts/lib/cycle-cache.ts:188-200`), which reports absent fields as undefined that `withFields` would delete (`:204-212`). `attachments` and their `localPath`s belong to the sync hook and are never in this write. Test: `sync` downloads a file, `done` verifies, and the cached attachment, its `localPath`, and the file remain.
-  - **Derived local status (F032).** The same write sets `localStatus`, derived from the observed status as Linear's read-back does with `preserveLocalStatus: false` (`scripts/lib/sync/single.ts:135-145`, `done-job.ts:311`): `mapRemoteToLocalStatus`, with a terminal `statusType` deciding `completed`. Without it, `done`'s rerun check (`done-job.ts:244-264`) would still see `in-progress` and complete again. Tests: Done → `completed`; Testing → `in-review`; attachments kept; a rerun reports already done with zero PATCHes.
+  - **Derived local status (F032).** The same write sets `localStatus`, derived from the observed status as Linear's read-back does with `preserveLocalStatus: false` (`scripts/lib/sync/single.ts:135-145`, `done-job.ts:311`): `mapRemoteToLocalStatus`, with a terminal `statusType` deciding `completed`. Without it, `done`'s rerun check (`done-job.ts:244-264`) would still see `in-progress` and complete again. Rerun results by mode, all with zero PATCHes, matching Linear's read-back today:
+    - `simple`, `upstream_not_strict`, and `upstream_strict` that reached Done: `localStatus: completed`, so the rerun reports already done (exit 0, `done-job.ts:251-260`).
+    - `strict_review` at Testing: `completionTarget` is the testing status (`done-job.ts:176-183`), so the rerun reports already done (exit 0).
+    - `upstream_strict` **fallback** to Testing (parent could not move): `localStatus: in-review`, and `completionTarget` is unset for this mode, so the rerun refuses with `describeNotInProgress` (exit 3, `done-job.ts:261-263`), as it does on Linear. That refusal is the specified result: the child is in review and is no longer this machine's claim. ttt does not record its own fallback separately.
+    - Tests: each mode above, the fallback as its own fixture, plus attachments kept.
   - `done --from-remote` reads with `readBack.fetch(id, config)`.
   - Linear's existing wrapper keeps its current null behavior (see decision.md F005).
 - With `status_source: local`, ttt writes nothing to Plane until `sync --update`.
@@ -407,10 +425,21 @@ The lowest-`sequence` `canceled`-type state **of the item's project** (from `sou
 |---|---|
 | full `sync` of N tickets | 1 auth + max(1, ⌈cycles/200⌉) + 1 states + max(1, ⌈members/200⌉) + max(1, ⌈rows scanned/200⌉) list pages + Σ max(1, ⌈C/200⌉) comment pages + Σ max(1, ⌈A/200⌉) attachment pages + 1 per attachment + 1 per asset UUID + 1–K per distinct parent (+1 labels with a label filter, +1 states with `--update`, + rereads of retained local work) |
 | single `sync <id>` | 1 auth + 1 lookup + max(1, ⌈C/200⌉) + max(1, ⌈A/200⌉) + attachments + assets + parent probes. No second detail read (F031, §sync). With `--update` and a push: + 1 states + 1 PATCH + one **post-write reread** (1 + max(1, ⌈C/200⌉)). |
-| `claim <id>` | 1 states + (1 + max(1, ⌈C/200⌉)) per `searchIssue`: `fetchRemoteTask` when the ticket is **cold** (not in `cycle.toon`, `claim/resolve.ts:167-173`), `readAtSource`, `stillFree`, plus 1 PATCH, plus each **post-write** read-back try. |
-| `done` (simple, with parent) | the claim-style reads + 1 PATCH + parent: 1 parent lookup + 1 workspace permissions + max(1, ⌈projects/200⌉) + 1 project permissions per active project + 1 states + max(1, ⌈children/200⌉) + 1 PATCH + comment check (1 + max(1, ⌈C/200⌉)) + 1 POST + **post-write** verify (1 + max(1, ⌈C/200⌉)) per try. Permissions and projects are cached per process. |
+| `claim <id>` | See the named fixtures below. A `searchIssue` is 1 lookup + max(1, ⌈C/200⌉) comment pages. A warm ticket gets `readAtSource`; a cold one gets `fetchRemoteTask` **instead** (`claim.ts:77-84` skips `readAtSource` for fetched tasks). |
+| `done` (simple, with parent) | See the named fixtures below. A warm `done` reads the ticket locally (`done-job.ts:238-264`) and makes **no claim reads**. |
 | `show --query` | max(1, ⌈members/200⌉) + 1–10 pages |
 
+  **Named fixtures** (all with ≤ 200 comments per ticket, ≤ 200 projects and children, active projects ENG and QA, and read-backs that match on the first try). States are cached per project in module scope, so every adapter instance in the process shares them.
+
+  | Fixture | Reads, in order (not post-write rereads) | Writes | Post-write rereads (separate log) |
+  |---|---|---|---|
+  | `claim-warm` (ENG-42 in `cycle.toon`, pending) | states ENG (`connectSource`); `readAtSource`: lookup, comments; `stillFree`: lookup, comments | 1 PATCH | read-back: lookup, comments |
+  | `claim-cold` (ENG-42 not cached, pending) | `fetchRemoteTask`: lookup, comments, states ENG (`resolve.ts:134-138`); `stillFree`: lookup, comments (`connectSource` reuses the cached states) | 1 PATCH | read-back: lookup, comments |
+  | `done-simple-parent` (ENG-42 warm, in progress; parent QA-7 resolved; every sibling finished) | states ENG (`moveTo`) | PATCH ENG-42 | — |
+  | (continued: parent) | QA-7: lookup, comments; workspace `permissions/me/`; projects page; `permissions/me/` for ENG and QA; states QA; children page | PATCH QA-7 | — |
+  | (continued: comment and verify) | comment check: lookup, comments | POST comment | verify: lookup, comments |
+
+  So `claim-warm` and `claim-cold` each make 5 reads, 1 PATCH, and 2 post-write rereads; `done-simple-parent` makes 1 + 8 + 2 = 11 reads, 3 writes, and 2 post-write rereads.
   **Every list counts its first page, even when empty** (cycles, members, projects, list pages, comments, attachments, children): learning that a list is empty costs one request.
   The tests count actual calls for each named fixture. Each fixture states its preconditions: number of cycles (0 or more), whether the ticket is warm or cold in `cycle.toon`, comment and attachment counts, and active projects. The fake API logs **post-write rereads** (claim read-back, `sync --update` reread, `done` verify) separately from pre-write reads, so a test can assert both counts and their order. Slice 6 seeds tickets with no comments and a project with no cycles, so the `max(1, …)` terms are exercised.
   For example, 50 tickets each with ≤ 200 comments (none counts as one page), 10 attachments in total, and no foreign parents need 1 + 1 + 1 + 1 + 1 + 50 + 50 + 10 = 115 requests: about 2 minutes at the assumed 60/min.
@@ -425,7 +454,9 @@ The lowest-`sequence` `canceled`-type state **of the item's project** (from `sou
 - **402:** exit 3, with `detail`.
 - **Parent outside configured projects:** unresolved, left alone.
 - **Token user is not a workspace owner or admin:** parents never move automatically; the child still completes (O6).
-- **Signed URL already in source HTML:** as an image, listed as `external` with its query removed and never fetched; as visible text, scrubbed before storage (§Signed-URL scrub).
+- **URL with a query in source HTML:** as an image, listed as `external` with its query removed and never fetched; as visible text, scrubbed before storage (§URL scrub). A storage-origin URL keeps only its host.
+- **Handoff or declaration with a URL that has a query:** refused before preview or post (F033).
+- **Pending foreign item whose project maps the target name to another group:** refused before any write (F014).
 - **Roster says admin, effective relation does not:** completeness is not established; the parent stays (F007).
 - **Foreign `cancelled`-group state with a dev-project name:** closed for claim and order gates; never accepted as a claim (F014).
 - **Key revoked mid-run:** the next API request exits 5. Earlier writes stay. A storage transfer failure never exits 5, since it carries no key.
@@ -462,7 +493,7 @@ It logs every request as `{origin, method, path, query, headers: {xApiKey: bool}
 | `GET`/`PATCH …/projects/{p}/work-items/{i}/` | PATCH answers 400 for a state or label of another project |
 | `POST …/projects/{p}/work-items/` | Next `sequence_id` |
 | `GET …/work-items/{i}/comments/?expand=actor` | Paged; includes one edited by another user (`edited_at`, `updated_by_id`), one with no actor, one hidden, an edited one that carries a completion marker, and one whose only content is an image |
-| Description HTML fixtures | A visible signed link (`SENTINEL-Q7` in its query), a handoff fence containing a signed URL, an `<image-component>` with an asset UUID, an `<img>` with the v1 attachment path, an `<img>` with an unsupported `/api/v2/…/projects/` path, and an `<img src="https://uploads.plane.test/x.png?X-Amz-Signature=sekrit">` |
+| Description HTML fixtures | The §URL scrub sentinels (a Swift `temp_url_sig` link, a plain query and fragment, a storage path, an attachment title), a handoff fence by another user containing a URL with a query, a QA state `Done` in the `started` group and `In Progress` in the `cancelled` group, an `<image-component>` with an asset UUID, an `<img>` with the v1 attachment path, an `<img>` with an unsupported `/api/v2/…/projects/` path, and an `<img src="https://uploads.plane.test/x.png?X-Amz-Signature=sekrit">` |
 | `POST …/work-items/{i}/comments/` | Stores `comment_html` after the sanitizer rewrite (`\n` in `<pre>` → `<br>`, `'` → `&#39;`) |
 | `POST …/cycles/{c}/work-items/` | `{added}` |
 | `GET …/work-items/{i}/attachments/` | Attachments |
@@ -484,7 +515,7 @@ Fixtures saved from live runs have signed query strings stripped.
 | 1 Auth and init | `init … -y --json`; a bad key | Correct JSON with `signer`, and correct config. The bad key exits 5, writes nothing, and never appears in the output. |
 | 2 Sync and cycle | A cycle active now, one starting in an hour; sync; end the active one; sync; start the next; sync | The first sync holds exactly the in-cycle tickets assigned to me. The second clears `current_cycle` into the history. The third records the next cycle. v1 `cycle_view=current` is logged for comparison, not as the oracle. |
 | 3 Claim and status | Ticket A unassigned: claim (0), then claim from a second directory with the same identity (8: in progress, not assigned to me). Ticket B assigned to me and in progress: claim (0, re-claim, no PATCH). Then `status --set in-review` | Exit codes as listed. Plane shows each status. |
-| 4 Handoff round-trip (P1) | A handoff that passes `readsBack`, with `<`, `&`, `"`, `'`, `:`, CJK text, and two blockers (the `[2]:` rejection stays a separate unit test, `scripts/handoff.test.ts:173`); then read raw `comment_html`, pickup, rerun, declare, rerun declare | The decoded fence bytes equal the written fence bytes, **and** `parseHandoffs` deep-equals the block. Pickup lists it. Neither rerun posts (comment count unchanged). `latestRisk` returns the risk. |
+| 4 Handoff round-trip (P1) | A fence-stable handoff that passes `readsBack`, with `<`, `&`, `"`, `'`, `:`, CJK text, a link without a query, and two blockers; separately, `--next` with a URL that has a query (refused, nothing posted) (the `[2]:` rejection stays a separate unit test, `scripts/handoff.test.ts:173`); then read raw `comment_html`, pickup, rerun, declare, rerun declare | The decoded fence bytes equal the written fence bytes, **and** `parseHandoffs` deep-equals the block. Pickup lists it. Neither rerun posts (comment count unchanged). `latestRisk` returns the risk. |
 | 5 Create, edit, assign, cancel | Create with parent, priority, labels, estimate; edit `--blocks` and `--related`; assign; cancel a ticket of a second project from a cold cache | The values read back. The ticket is in the cycle. The relation is stored. Cancel lands in the second project's `cancelled`-group state. |
 | 6 Rate limit (P4) | 70 assigned tickets; sync | Exit 0 with 70 tickets. The first-attempt count matches the formula. Retries and 429 waits are logged separately. No duplicates. |
 | 7 Identity (P2) | Post a comment; read `/users/me` and the roster; then edit that comment as a second member (`PLANE_LIVE_SECOND_KEY`) | `actor_id` equals the `/users/me` id, which equals a roster `member_id`, which maps to the configured email that is the block's `by`. After the edit, the comment has `edited_at` and the block is no longer trusted. |
