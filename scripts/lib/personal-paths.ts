@@ -2,10 +2,11 @@ import { createHash } from "node:crypto";
 import {
 	chmodSync,
 	existsSync,
+	linkSync,
 	mkdirSync,
 	readFileSync,
 	realpathSync,
-	renameSync,
+	unlinkSync,
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -18,6 +19,20 @@ export function configHome(
 ) {
 	const p = platform === "win32" ? path.win32 : path.posix;
 	if (env.TTT_CONFIG_HOME) return p.resolve(env.TTT_CONFIG_HOME);
+	// A test file that would read or write the real config folder (and its
+	// work store) stops here: scripts/test-support/personal-home.ts sets a
+	// disposable one, and bunfig.toml preloads it from the repo root. Only
+	// the test runner's own process: a CLI a test spawns, or ttt run with
+	// NODE_ENV=test, is not a test file
+	if (
+		env === process.env &&
+		env.NODE_ENV === "test" &&
+		/\.test\.[cm]?[jt]sx?$/.test(process.argv[1] ?? "")
+	) {
+		throw new Error(
+			"TTT_CONFIG_HOME is unset under bun test: import scripts/test-support/personal-home.ts so the test never touches the real config folder.",
+		);
+	}
 	return p.join(
 		platform === "win32"
 			? env.APPDATA || p.join(home, "AppData", "Roaming")
@@ -81,19 +96,34 @@ function legacyProjectKey(base: string) {
 }
 const PERSONAL_FILES = ["config.toon", "local.toon", ".env"];
 /**
- * ttt 4 keys the personal folder by the store's project root. When the
- * new folder holds no settings and the folder ttt 3 used does, its files
- * move once. A rename is atomic: of two runs at once, one moves each file.
+ * ttt 4 keys the personal folder by the store's project root. Each settings
+ * file the new folder lacks and the folder ttt 3 used has moves, one by
+ * one: a hard link then the old name's removal, so a file the new folder
+ * has is never overwritten (EEXIST) and a move a crash cut short finishes
+ * on the next run.
  */
 function moveLegacyPersonal(base: string, home: string, dir: string) {
-	if (PERSONAL_FILES.some((name) => existsSync(path.join(dir, name)))) return;
+	const missing = PERSONAL_FILES.filter(
+		(name) => !existsSync(path.join(dir, name)),
+	);
+	if (missing.length === 0) return;
 	const old = path.join(home, "projects", keyOf(legacyProjectKey(base)));
-	if (old === dir || !PERSONAL_FILES.some((n) => existsSync(path.join(old, n))))
-		return;
+	if (old === dir) return;
+	const moving = missing.filter((name) => existsSync(path.join(old, name)));
+	if (moving.length === 0) return;
 	ensurePersonalDir(dir);
-	for (const name of PERSONAL_FILES) {
+	for (const name of moving) {
+		const from = path.join(old, name);
 		try {
-			renameSync(path.join(old, name), path.join(dir, name));
+			linkSync(from, path.join(dir, name));
+		} catch (e) {
+			const code = (e as NodeJS.ErrnoException).code;
+			// Another run moved it, or wrote one meanwhile: keep that one
+			if (code === "EEXIST" || code === "ENOENT") continue;
+			throw e;
+		}
+		try {
+			unlinkSync(from);
 		} catch (e) {
 			if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
 		}
