@@ -119,7 +119,7 @@ stderr 上的錯誤只顯示訊息與代碼；其他物件只顯示種類。
 
 | 指令 | 成功時的 stdout |
 |------|-----------------|
-| `ttt config paths --json` | `{"project","config","local","env","cache","cycle"}`：絕對路徑 |
+| `ttt config paths --json` | `{"project","config","local","env","cache","cycle","store"}`：絕對路徑；`store` 是工作存放區目錄 |
 | `ttt label list --json` | `[{"name","color","description"}]` |
 | `ttt init --source github ... --json` | `{"source":"github","host","repo","user","labels"}` |
 | `ttt init --source gitlab ... --json` | `{"source":"gitlab","host","project","user","labels"}` |

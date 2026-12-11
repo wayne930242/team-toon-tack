@@ -119,7 +119,7 @@ These commands printed JSON before the envelope existed. On success they print t
 
 | Command | stdout on success |
 |---------|-------------------|
-| `ttt config paths --json` | `{"project","config","local","env","cache","cycle"}`: absolute paths |
+| `ttt config paths --json` | `{"project","config","local","env","cache","cycle","store"}`: absolute paths; `store` is the work store's folder |
 | `ttt label list --json` | `[{"name","color","description"}]` |
 | `ttt init --source github ... --json` | `{"source":"github","host","repo","user","labels"}` |
 | `ttt init --source gitlab ... --json` | `{"source":"gitlab","host","project","user","labels"}` |

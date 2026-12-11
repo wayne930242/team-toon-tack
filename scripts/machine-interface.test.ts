@@ -338,7 +338,12 @@ describe("--json on every command", () => {
 			"env",
 			"local",
 			"project",
+			"store",
 		]);
+		// The work store's folder: the personal folder's work/
+		expect((paths as { store: string }).store).toBe(
+			path.join(path.dirname((paths as { config: string }).config), "work"),
+		);
 		const gh = makeGitHubWorkspace({});
 		const labels = await runCli(gh, CLI, ["label", "list", "--json"]);
 		expect(labels.exitCode, labels.stderr).toBe(0);

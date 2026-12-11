@@ -53,6 +53,8 @@ Examples:
 			env: p.envPath,
 			cache: path.join(p.baseDir, "cache.toon"),
 			cycle: p.cyclePath,
+			// The work store: the local board and sb's pool records
+			store: path.join(p.personal, "work"),
 		};
 		// pi-team-work reads this flat object: --json keeps its shape
 		if (args.includes("--json") || isJsonMode()) legacyResult(files);

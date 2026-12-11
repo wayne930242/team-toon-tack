@@ -381,6 +381,7 @@ test("offline config paths finds home and cache without creating a workspace or 
 		env: f.personal(".env"),
 		cache: f.file("cache.toon"),
 		cycle: f.file("cycle.toon"),
+		store: f.personal("work"),
 	});
 	expect(r.requests).toEqual([]);
 });
