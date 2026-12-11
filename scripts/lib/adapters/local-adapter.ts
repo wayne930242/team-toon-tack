@@ -9,7 +9,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import { decode } from "@toon-format/toon";
 import type { WorkRecord } from "@weihung1017/work-store";
-import { claimable, linkStateFrom } from "@weihung1017/work-store/rules";
+import { claimable } from "@weihung1017/work-store/rules";
 import type { Config, LocalConfig } from "../../utils.js";
 import {
 	type Actor,
@@ -427,11 +427,11 @@ export class LocalAdapter implements TaskSourceAdapter {
 		const user = actor.id ?? actor.name;
 		const board = await this.bs.board();
 		const records = await this.bs.records();
-		const info = await this.bs.info();
+		// Link states over every record, offered work included (ttt sees none)
 		const ctx = {
 			now: Date.now(),
 			who: { user },
-			link: linkStateFrom(records, await this.bs.store.tombs(), info?.binding),
+			link: await this.bs.store.linkStates(),
 		};
 		const open = records.filter((r) => claimable(r, ctx));
 		const mine = open.filter((r) => forUser(r) === user);

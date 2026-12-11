@@ -292,6 +292,40 @@ describe("claim next on the store", () => {
 		expect(ids).toEqual([free.alias]);
 	});
 
+	test("skips a record sb offered to sessions (local.reach), which ttt never sees", async () => {
+		const offered = await bs.store.create("pool", {
+			local: { state: "open", title: "Offered", reach: "offered" },
+		});
+		const free = await createIssue(bs, fields("Free"), alice);
+
+		const ids = (await adapter().claimCandidates()).map((i) => i.id);
+
+		expect(ids).toEqual([free.alias]);
+		expect(await bs.issue(offered.alias)).toBeUndefined();
+	});
+
+	test("a record waiting on offered work that ended is free to claim", async () => {
+		const offered = await bs.store.create("pool", {
+			local: {
+				state: "done",
+				ended: new Date().toISOString(),
+				title: "Offered and done",
+				reach: "offered",
+			},
+		});
+		const waiting = await createIssue(bs, fields("Waits"), alice);
+		await bs.store.transact(waiting.uid, "ttt", (r) => {
+			r.local.waits = [`item:${offered.uid}`];
+			return r;
+		});
+
+		const ids = (await adapter().claimCandidates()).map((i) => i.id);
+
+		expect(ids).toEqual([waiting.alias]);
+		const started = await moveTo(bs, waiting, status("In Progress"), alice);
+		expect(started.local.state).toBe("claimed");
+	});
+
 	test("the user's own records come first", async () => {
 		const actor = process.env.TTT_ACTOR;
 		process.env.TTT_ACTOR = "alice";

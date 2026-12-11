@@ -18,7 +18,6 @@ import {
 	handOp,
 	isRefusal,
 	type LocalState,
-	linkStateFrom,
 	type Refusal,
 	releaseOp,
 	reopenOp,
@@ -114,14 +113,16 @@ async function fresh(bs: BoardStore, r: WorkRecord): Promise<WorkRecord> {
 	return got;
 }
 
-/** The context a claim checks: now, the claiming user, links from the store. */
+/**
+ * The context a claim checks: now, the claiming user, and link states from
+ * the store, offered work and tombs included (`linkStates`): ttt does not
+ * see offered records, but a wait on one is reached when it ends.
+ */
 async function ruleCtx(bs: BoardStore, user: string) {
-	const { records } = await bs.store.list({ archived: true });
-	const info = await bs.info();
 	return {
 		now: Date.now(),
 		who: { user },
-		link: linkStateFrom(records, await bs.store.tombs(), info?.binding),
+		link: await bs.store.linkStates(),
 	};
 }
 
