@@ -1,7 +1,7 @@
 # Plane Cloud source: design (draft)
 
 Status: draft. It follows [spec.md](spec.md) (proposed).
-Every row of [decision.md](decision.md) is confirmed or grounded, and review findings F001–F026 are folded in (round 3).
+Every row of [decision.md](decision.md) is confirmed or grounded except O6 (open, recommendation adopted here). Review findings F001–F026 are folded in (round 3), and the re-check's F001–F030 (round 4).
 
 ## Shape
 
@@ -12,7 +12,8 @@ Several shared paths change so that they no longer assume Linear or a done-named
 - `done`'s full read-back goes behind registry `readBack` hooks.
 - The adapter sync gets a closure predicate (F012) and a current-cycle hook.
 - Comment trust gets an `authorUnproven` flag (F002), checked by the shared trust functions.
-- Declare and done dedupe use a `canonicalBody` hook (F015).
+- Declare and done dedupe use an optional adapter `canonicalBody` method (F015), and the unsigned marker checks skip unproven comments (F028).
+- Claim reads classify by the item's own state type when the source reports it (F014).
 - `create` reports partial creates with the identifier (F023).
 - Credential names, the shared-project allowlist, the target pin, and capabilities learn about Plane (F010, F011, F018).
 
@@ -22,22 +23,22 @@ Commands reach the source only through `TaskSourceAdapter`, `SourceCapabilities`
 
 | File | Purpose |
 |---|---|
-| `scripts/lib/adapters/plane/transport.ts` | `PlaneTransport`. **Origin rule (F001):** the key is attached only when the parsed URL's origin is exactly `https://api.plane.so` and its path starts with `/api/v1/` or `/api/v2/`. Requests use `redirect: "manual"`, and a redirect is never followed while the key is attached; resolution steps return the `Location` instead. The key is read through `readKey()` on each request and registered with `registerSecret` before use; `hideToken` cleans bodies and thrown fetch errors (F018). problem+json becomes `PlaneHttpError {status, code, detail}`. **Retries:** one loop, two counters. 429: wait `Retry-After` (delta or HTTP date) up to 3 times; above 60 s, throw at once (exit 6). GET 5xx or network: 2^n × 500 ms, up to 4 times. It does not use `withRetry`, whose `isTransientError` treats 429 as transient too (`retry.ts:33`). **Paging (F021):** `listAll(path, query)` uses `paginate=cursor` with a cursor-safe `order_by` and throws `IncompleteTraversal` on a failure midway. `scanOffset(path, query, {max})` is offset paging for the bounded search only. |
-| `scripts/lib/adapters/plane/html.ts` | `textToHtml`, `htmlToText`, `canonical(x) = htmlToText(textToHtml(x))`, and `imageRefs(html) → ImageRef[]` (spec §Text). |
-| `scripts/lib/adapters/plane/net.ts` | `fetchStorage(url, outPath)` (F017): `https:` with no userinfo; DNS-resolves the host and refuses if any address is loopback, private, link-local, CGNAT, ULA, multicast, or metadata; follows at most 10 redirects, re-checking each hop; streams into the file with a 25 MiB cap and a 30 s `AbortSignal`; **never sends a key**. On failure it returns a reason string, so storage stays best-effort (F026). |
+| `scripts/lib/adapters/plane/transport.ts` | `PlaneTransport`. **Origin rule (F001):** the key is attached only when the parsed URL's origin is exactly `https://api.plane.so` and its path starts with `/api/v1/` or `/api/v2/`. Requests use `redirect: "manual"`, and a redirect is never followed while the key is attached; resolution steps return the `Location` instead. The key is read through `readKey()` on each request and registered with `registerSecret` before use; `hideToken` cleans bodies and thrown fetch errors (F018). problem+json becomes `PlaneHttpError {status, code, detail}`. **Retries:** one loop, two counters. 429: wait `Retry-After` (delta or HTTP date) up to 3 times; above 60 s, throw at once (exit 6). GET 5xx or network: 2^n × 500 ms, up to 4 times. It does not use `withRetry`, whose `isTransientError` treats 429 as transient too (`retry.ts:33`). **Paging (F021):** `listAll(path, query)` uses `paginate=cursor` with a cursor-safe `order_by`, follows `next_cursor` while `has_more`, resends every filter, `order_by`, and `per_page` with each cursor, deduplicates by id, and throws `IncompleteTraversal` on a failure midway. It promises no snapshot. `scanOffset(path, query, {max})` is offset paging for the bounded search only. |
+| `scripts/lib/adapters/plane/html.ts` | `textToHtml`, `htmlToText`, `canonical(x) = htmlToText(textToHtml(x))`, and `imageRefs(html, slug) → ImageRef[]` (spec §Text, §Files). `imageRefs` classifies each `src` into `asset`, `attachment`, or `external` and returns only `{kind, id/path, display}`; the raw `src` never leaves the function (F030). `htmlToText` takes the display refs from it. The module imports nothing from `utils` or the registry. |
+| `scripts/lib/adapters/plane/net.ts` | `fetchStorage(fetchUrl, outPath)` (F017): `https:` with no userinfo; one `dns.lookup(host, {all: true})`, refusing if any address is not globally routable (spec list, including IPv4-mapped, NAT64, 6to4, and Teredo forms); then `https.request` with a `lookup` override that returns only the validated address, and `servername` = host, so the socket connects to the checked address and TLS verifies the hostname. Each redirect hop repeats both steps (at most 10). Streams into the file with a 25 MiB cap and a 30 s `AbortSignal`; **never sends a key**. On failure it returns a reason with any URL reduced to its origin, so storage stays best-effort (F026, F030). `fetchUrl` is never logged or returned. |
 | `scripts/lib/adapters/plane/types.ts` | Wire types, including `PlaneComment.edited_at` and `updated_by_id`, and `PlaneMember.member_id`. |
-| `scripts/lib/adapters/plane/map.ts` | Group → type (`cancelled` → `canceled`), `closed`, priority, row → `SourceIssue` (composite `sourceId`, `closed`, `imageRefs`), comment → `SourceComment` (`authorUnproven` rule), `activeCycle(cycles, now)` by timestamps (F020). |
-| `scripts/lib/adapters/plane/ids.ts` | `sourceId` encode and decode (`<project>:<item>`); refuses ids without `:`. |
-| `scripts/lib/adapters/plane/files.ts` | `downloadPlaneFiles` sync hook. **Stage 1** (transport, keyed): attachment list (cursor); v1 attachment detail → must be a 3xx, taking `Location`; v1 asset lookup → `asset_url`; `api-path` refs only if they are `/api/` on the exact origin. **Stage 2:** `fetchStorage`. Skips `external` refs (listed without `localPath`). Caps: 20 per ticket and 200 per sync. Stores the v1 or asset URL as `Attachment.url`, never the presigned URL. |
-| `scripts/lib/adapters/plane/parent.ts` | `resolveParent(child, parentRef)` (F006): probe `<IDENT>-<sequence_id>` in the child's project first, then the other configured projects, accepting only when the returned `id` equals `parent_id`. Cached by UUID for the process. |
+| `scripts/lib/adapters/plane/map.ts` | Group → type (`cancelled` → `canceled`), `statusType`, `closed`, priority, row → `SourceIssue` (composite `sourceId`, `statusType`, `closed`, `imageRefs` from description and non-hidden comments, deduplicated by display ref), comment → `SourceComment` (`authorUnproven` rule), `activeCycle(cycles, now)` by timestamps (F020). |
+| `scripts/lib/adapters/plane/ids.ts` | `sourceId` encode and decode (`<project>:<item>`). `decodeWireId` is the one decoder for every id the adapter receives (method `sourceId`s, `CreateIssueOptions.parentIssueId`, `addRelation`'s second operand); it refuses a missing `:` or a component that is not a UUID (F009). |
+| `scripts/lib/adapters/plane/files.ts` | `downloadPlaneFiles` sync hook, reading `fullIssue.imageRefs` and `fullIssue`'s attachments (F013). **Stage 1** (transport, keyed): attachment list (cursor); v1 attachment detail → must be a 3xx, taking `Location`; v1 asset lookup → `asset_url`. No other API path is requested (F017). **Stage 2:** `fetchStorage` with the ephemeral storage URL. Skips `external` refs (listed with their display ref, without `localPath`). Caps: 20 per ticket and 200 per sync. `Attachment.url` is always the display ref (F030). |
+| `scripts/lib/adapters/plane/parent.ts` | `resolveParent(child, parentRef)` (F006): probe `<IDENT>-<sequence_id>` in the child's project first, then the other configured projects, accepting only when the returned `id` equals `parent_id`. Cached by UUID for the process. `childrenComplete(parentSourceId)` (F007): principal role check (`members/?member_id=`), the archived-project set (`projects/`), and the inclusive children listing (`archived=true&is_draft=false`), filtered on ttt's side; returns `{complete: true, children}` or `{complete: false, reason}`. |
 | `scripts/lib/adapters/plane/search.ts` | `searchPlaneText(options, config)` (spec §show). |
-| `scripts/lib/adapters/plane-adapter.ts` | `PlaneAdapter implements TaskSourceAdapter`, including `principalIdentity()` and `getChildren()`. |
+| `scripts/lib/adapters/plane-adapter.ts` | `PlaneAdapter implements TaskSourceAdapter`, including `principalIdentity()`, `childrenComplete()`, and `canonicalBody()`. |
 | `scripts/lib/done/modes.ts` | The mode logic moved from `linear-handler.ts`, with every source call through `CompletionPort` and log lines prefixed with `port.name`. |
 | `scripts/lib/done/adapter-port.ts` | `adapterCompletionPort(context)`. |
 | `scripts/lib/init/plane-init.ts` | `initPlane` (spec §init, steps 1–11, write boundary last). |
 | `scripts/lib/sync/plane.ts` | `syncPlane`. |
 | `scripts/lib/sync/cycle.ts` | `recordCurrentCycle(config, cycle, existingData, { clearWhenNone })`, extracted from `linear.ts:72-124`. Linear passes `false`, so its behavior is unchanged. |
-| `scripts/lib/sync/adapter-single.ts` | Plane's `readBack.verify(id, ctx)` (fresh `searchIssue`, ignoring filter and cache; null → `TttError("not_found")`; then `writeTickets("done", …)` with source fields) and `readBack.fetch(id, config)` (`searchIssue` + `sourceIssueToTask`). |
+| `scripts/lib/sync/adapter-single.ts` | Plane's `readBack.verify(id, ctx)` (fresh `searchIssue`, ignoring filter and cache; null → `TttError("not_found")`; then `writeTickets("done", …)` with an explicit list of observed fields, never `attachments`, F029) and `readBack.fetch(id, config)` (`searchIssue` + `sourceIssueToTask`). |
 | Tests | Listed in the test plan below. |
 | Live | `live/plane.live.ts`, `live/plane-sandbox.ts`. |
 
@@ -45,22 +46,23 @@ Commands reach the source only through `TaskSourceAdapter`, `SourceCapabilities`
 
 | File | Change | Finding |
 |---|---|---|
-| `scripts/lib/adapters/types.ts` | `"plane"` in `TaskSourceType`. Optional `SourceIssue.closed`, `SourceIssue.imageRefs`, `SourceComment.authorUnproven`. Optional adapter methods `principalIdentity(): Promise<string>` and `getChildren(parentSourceId)`. | F002, F003, F012, F013 |
+| `scripts/lib/adapters/types.ts` | `"plane"` in `TaskSourceType`. Optional `SourceIssue.closed`, `SourceIssue.statusType`, `SourceIssue.imageRefs`, `SourceComment.authorUnproven`. Optional adapter methods `principalIdentity(): Promise<string>`, `childrenComplete(parentSourceId)`, and `canonicalBody(text): string`. | F002, F003, F007, F012, F013, F014, F015 |
 | `scripts/utils.ts` | `SourceConfig.plane?: { workspace: string }` | |
-| `scripts/lib/adapters/registry.ts` | The `plane` entry and `planeWorkspaceOf`. New optional hooks: `completionPort(context)`, `readBack {verify, fetch}`, `canonicalBody(text)`, `workspaceReport(config)`. `searchText` gains a `config` parameter. Linear gets `completionPort` (wrapping the current functions with `localConfig.team`) and `readBack` (wrapping `fetchIssueDetail` and `syncSingleIssue`, keeping their null behavior). | F004, F005, F010, F015 |
-| `scripts/lib/handoff/block.ts`, `declaration.ts`, `scripts/declare.ts` | `trustedHandoffs`, `latestRisk`, and the declare dedupe skip `authorUnproven` comments. The declare dedupe compares `canonicalBody(c.body) === canonicalBody(body)`. `signedBy`'s rule is unchanged. | F002, F015 |
+| `scripts/lib/adapters/registry.ts` | The `plane` entry and `planeWorkspaceOf`. New optional hooks: `loadCompletionPort()`, `loadReadBack()`, `workspaceReport(config, localTeam)`. The two loaders are **lazy** (`async () => (await import(…))`), like `loadInit`/`loadSync`, so the registry never statically imports `done/*`, `sync/linear.ts`, or `sync/single.ts`; an eager import would close `registry → linear-handler/linear → utils → registry` and fail the cycle guard in `source-routing.test.ts:99-117`. `searchText` gains a `config` parameter. Linear gets both loaders (wrapping the current functions with `localConfig.team`, and `fetchIssueDetail`/`syncSingleIssue` with their null behavior). | F004, F005, F010 |
+| `scripts/lib/handoff/block.ts`, `declaration.ts`, `scripts/declare.ts` | `trustedHandoffs`, `latestRisk`, and the declare dedupe skip `authorUnproven` comments. The declare dedupe compares `canon(c.body) === canon(body)` with `canon = adapter.canonicalBody ?? identity`, exact as today. `signedBy`'s rule is unchanged. | F002, F015 |
 | `scripts/handoff.ts`, `scripts/declare.ts` | Before posting: if the adapter has `principalIdentity`, compare it with `by` (case-insensitive), and refuse with exit 3 on a mismatch. | F003 |
-| `scripts/lib/done/comment.ts` | The message-only dedupe compares canonical bodies. | F015 |
-| `scripts/lib/done/handler.ts` | `completionModes ? handleModeCompletion(context, sourceOf(config).completionPort!(context)) : handleAdapterCompletion(context)` | F004 |
+| `scripts/lib/done/comment.ts` | `hasMarker` skips `authorUnproven` comments, which also covers `order/close.ts:134`. The message-only dedupe skips them too and compares `canon(c.body).trim() === canon(body).trim()`, with `canon` from the adapter it already receives, so all three callers get it without new parameters. | F015, F028 |
+| `scripts/claim/resolve.ts`, `scripts/claim/source.ts` | `fetchRemoteTask`, `readAtSource`, and `stillFree` use `issue.statusType ?? <dev-project lookup>`. | F014 |
+| `scripts/lib/done/handler.ts` | `completionModes ? handleModeCompletion(context, (await sourceOf(config).loadCompletionPort!())(context)) : handleAdapterCompletion(context)` | F004 |
 | `scripts/lib/done/linear-handler.ts` | Becomes the Linear port and a **compatibility wrapper**. It keeps exporting `CompletionDeps` and `handleUpstreamCompletion(context, strict, deps)`, adapting `deps.updateIssueStatus` and `deps.updateParentToTesting` into a port, so `linear-handler.test.ts` compiles and passes unchanged. | F008 |
-| `scripts/done-job.ts` | With `fullReadBack`, call `sourceOf(config).readBack`. The mismatch message uses `getSourceName`. Plane's `verify` throws not-found itself, so Linear's `if (syncedTask)` path (`done-job.ts:315`) is untouched. | F005 |
+| `scripts/done-job.ts` | With `fullReadBack`, call `(await sourceOf(config).loadReadBack!())`. The mismatch message uses `getSourceName`. Plane's `verify` throws not-found itself, so Linear's `if (syncedTask)` path (`done-job.ts:315`) is untouched. | F005 |
 | `scripts/lib/sync/adapter.ts` | `closed = read.closed ?? read.status === transitions.done` at `:176`, `:259`, `:322`. The optional `currentCycle` hook calls `recordCurrentCycle(…, {clearWhenNone: true})`. Retained-work rereads count in the request log. | F012, F020 |
 | `scripts/lib/sync/linear.ts` | `resolveCycle` delegates to `recordCurrentCycle` with `clearWhenNone: false`. | |
 | `scripts/show.ts` | Passes `config` to `searchText`. | F010 |
-| `scripts/capabilities.ts` | `workspaceOf` merges `sourceOf(config).workspaceReport?.(config)`; the forge branch is unchanged. | F010 |
+| `scripts/capabilities.ts` | Reads the effective `local.toon` `team` offline (no credentials) and merges `sourceOf(config).workspaceReport?.(config, localTeam)`; the forge branch is unchanged, and Plane's report has no `auth`. | F010 |
 | `scripts/create.ts` | In `submitCreate`, when `created.created && created.issue`: fail with `Created <id>, but <error>. Do not recreate it; …` and details `{created:true, id, sourceId}`. | F023 |
 | `scripts/lib/credential-names.ts` | `PLANE_API_KEY` in `credentialNames()` | F018 |
-| `scripts/lib/project-settings.ts`, `scripts/lib/init/personal-target.ts` | A `plane` branch in `sourceFields` (workspace slug validated as `[a-z0-9-]+`); `targetPin` → `plane:<workspace>/<PROJECT>`; drift refusal before credentials are used. | F011 |
+| `scripts/lib/project-settings.ts`, `scripts/lib/init/personal-target.ts`, `scripts/lib/init/share-project.ts` | A `plane` branch in `sourceFields` (workspace slug validated as `[a-z0-9-]+`). `targetPin` hashes `["plane", workspace, dev UUID, sorted QA/PM UUIDs]`; `targetDescription` adds the workspace. `assertPersonalTarget` and the changed-pin check accept `--workspace`/`--team` for Plane and run before any request. `personalOptions` passes `plane: {workspace, projectId, identifier}` to `initPlane`. | F011 |
 | `scripts/lib/init/args.ts` | `--workspace`; `-k`/`--api-key`/`--trello-*` with `--source plane` → usage error in both parse paths (`:131-132`, `:173-174`); help block. | F025 |
 
 ## Ids and cross-project writes (F009)
@@ -84,28 +86,32 @@ export interface CompletionPort {
   updateParentStatus(parentId: string, childId: string, status: string): Promise<ParentUpdateResult>;
   updateParentToTesting(parentId: string, childId: string, qaPmTeams: QaPmTeamConfig[], devTestingStatus?: string): Promise<ParentUpdateResult>;
 }
-// built per completion: completionPort(context) — context carries config and localConfig (localConfig.team)
+// built per completion: (await loadCompletionPort())(context) — context carries config and localConfig (localConfig.team)
 ```
 
 `adapterCompletionPort(context)`:
 
 - **`moveTo`.** `getStatuses(config.teams[localConfig.team].id)`, find the name, then `updateIssueStatus` (with the cross-project translation above). An unknown name is `{success:false, errorCode:"not_found"}`, as `linear.ts:46-55` gives.
+- **Loading.** `handler.ts` awaits `sourceOf(config).loadCompletionPort!()` and calls the result with the context, so the port module loads only on `done`.
 - **Parent updates:**
   1. The parent comes from the child's resolved `parentIssueId` (F006). If it is unset, return `{success:false}` with a reason line.
   2. `searchIssue(parent)` gives the parent's project from its `sourceId`.
   3. That project must be in `config.teams`, and for testing in `qa_pm_teams`.
   4. Find the target state in the parent's project.
-  5. `getChildren(parentSourceId)`: cursor list with `parent_id`, `state_group__in` all six groups, and `is_draft=false`. An incomplete traversal returns `{success:false}` with the line `could not list all sub-issues`.
+  5. `childrenComplete(parentSourceId)` (F007). `{complete:false, reason}` returns `{success:false}` with the matching `Parent <id> unchanged (…)` line, which `modes.ts` treats as "the parent did not move".
   6. `listUnfinishedSiblings` (`parent-issue.ts:20-40`).
   7. PATCH the parent.
   8. Errors print `Failed to update parent issue: …` and return `{success:false}`, as `parent-issue.ts:127,210` do.
 
-`modes.ts` keeps Linear's branch order and outcomes exactly:
+`modes.ts` keeps Linear's branch order and outcomes exactly (`linear-handler.ts:163-282`, F027):
 
-- **strict, no hand-off destination**: testing only.
-- **strict, eligible parent that cannot move**: Done, then testing.
+- **strict, no hand-off destination, testing status exists**: testing only; that write decides.
+- **strict, no testing status**: the general path, writing Done.
+- **strict, parent did not move and is not waiting**: testing fallback; that write decides, even after a failed Done write.
 - **parent waiting on siblings**: keep Done.
-- **a failed write of the ticket's own state**: fails the completion.
+- **otherwise**: a failed Done write fails the completion.
+
+The compatibility wrapper is the same code, so `linear-handler.test.ts` pins the order.
 
 ## Registry entry
 
@@ -118,10 +124,9 @@ plane: {
   searchText: searchPlaneText,                          // (options, config)
   capabilitiesOf: () => PLANE_CAPABILITIES,
   createAdapter: (config) => new PlaneAdapter(planeWorkspaceOf(config), config, new PlaneTransport(readPlaneKey)),
-  completionPort: adapterCompletionPort,
-  readBack: { verify: verifyThroughAdapter, fetch: fetchThroughAdapter },
-  canonicalBody: canonical,
-  workspaceReport: (config) => ({ project: devIdentifier(config), key: devIdentifier(config) }),
+  loadCompletionPort: async () => (await import("../done/adapter-port.js")).adapterCompletionPort,
+  loadReadBack: async () => (await import("../sync/adapter-single.js")).planeReadBack,
+  workspaceReport: (config, localTeam) => planeWorkspaceReport(config, localTeam), // identifier of localTeam, or {}
   loadInit: async () => (await import("../init/plane-init.js")).initPlane,
   loadSync: async () => (await import("../sync/plane.js")).syncPlane,
   ownerIdentity: byEmail,
@@ -141,12 +146,13 @@ Paths are relative to `/api/v2/workspaces/{w}/` unless they say otherwise. "Curs
 | `getCurrentCycle(p)` | `GET projects/{p}/cycles/` (cursor) → `activeCycle` by timestamps |
 | `getIssues(o)` | `GET projects/{p}/work-items/?expand=state,assignees,labels,parent&fields=all&…&paginate=cursor&order_by=-created_at`. Rows are cached for one `getIssue` each. Creator and exclusions are filtered on ttt's side before `limit`. Parents are resolved (`parent.ts`). |
 | `getIssue(sourceId)` | The cached row, or `GET projects/{p}/work-items/{i}/?expand=…`; plus comments `GET …/comments/?expand=actor` (cursor, `order_by=created_at`) |
-| `searchIssue(id)` | `GET work-items/{identifier}/?expand=…` + comments (cursor). Never cached. 404 or `archived_at` → null. |
+| `searchIssue(id)` | `GET work-items/{identifier}/?expand=…` + comments (cursor). Never served from a cache; the result is kept once for the next `getIssue` of the same `sourceId` in this process (the single-ticket sync, F019). 404 or `archived_at` → null. |
 | `updateIssueStatus`, `updateIssue`, `cancelIssue` | `PATCH projects/{p}/work-items/{i}/`, with translation |
 | `addComment` | `POST projects/{p}/work-items/{i}/comments/` |
 | `createIssue` | `POST projects/{p}/work-items/`, then `POST projects/{p}/cycles/{c}/work-items/ {add}`. A failure of the second → `{success:false, created:true, issue}`. |
 | `addRelation` | Dependencies `POST …/dependencies/ {relation_type, work_item_ids}`. Related: `GET work-item-relation-definitions/` (cursor), case-insensitive match on `outward == "relates to"`, then `POST …/relations/ {relation_definition_id, direction: <stored outward label>, work_item_ids}` (F024). |
-| `getChildren` | `GET work-items/?parent_id=…&state_group__in=…&is_draft=false&expand=state&fields=identifier,state_id,project_id` (cursor) |
+| `childrenComplete` | `GET members/?member_id=<principal>` (cached); `GET projects/` (cursor, cached); `GET work-items/?parent_id=…&archived=true&is_draft=false&expand=state&fields=identifier,state_id,project_id,archived_at,is_draft` (cursor) |
+| `canonicalBody` | Pure: `canonical` from `html.ts` |
 
 ## Sync path
 
@@ -187,23 +193,26 @@ The key the prompt gets, and every file, are written only after all checks pass,
   - 429 with delta and HTTP-date `Retry-After`; `Retry-After: 120` → immediate exit-6 error.
   - POST: 429 is retried, 500 is not.
   - Separate budgets.
-  - The cursor traversal, and `IncompleteTraversal`.
-- **`net.test.ts`**: private and loopback, metadata, CGNAT, and ULA targets refused on the first hop and after a redirect; the 25 MiB stream cap; the timeout; never a key.
-- **`map.test.ts`**: group table, `closed`, `activeCycle` at the start and end instants, ties, undated cycles; `authorUnproven` for edited, foreign-updater, and actor-less comments.
-- **`plane-adapter.test.ts`**: composite ids; cross-project translation and refusal; a cancel from a cold cache in a second project; the parent probe (`ENG-7` vs `QA-7`); `getChildren` with triage and a failure on page 2; the relation `direction` taken from the stored label; created-but-cycle-failed.
-- **`files.test.ts`**: each ref form end to end through the hook; external refs skipped; caps; no presigned URL stored.
+  - The cursor traversal resends filters with every cursor; `IncompleteTraversal`.
+- **`net.test.ts`**: private and loopback, metadata, CGNAT, ULA, IPv4-mapped, NAT64, and 6to4 targets refused on the first hop and after a redirect; a rebinding resolver (public, then private) refused; the socket's remote address equals the validated one; TLS hostname still verified; the 25 MiB stream cap; the timeout; never a key; errors carry only the origin.
+- **`map.test.ts`**: group table, `statusType`, `closed`, `activeCycle` at the start and end instants, ties, undated cycles; `authorUnproven` for edited, foreign-updater, and actor-less comments.
+- **`html.test.ts` (refs)**: each `src` form classified; an unsupported `/api/` path is `external`; a signed external URL's display ref has no query.
+- **`plane-adapter.test.ts`**: composite ids and `decodeWireId` on every entry point (create parent, relation operand); cross-project translation and refusal; a cancel from a cold cache in a second project; the parent probe (`ENG-7` vs `QA-7`); `childrenComplete` with `archived=true` in the request, triage counted, draft, archived item and archived-project child dropped, a `member` role → incomplete, and a failure on page 2; the single-sync `searchIssue` reuse; the relation `direction` taken from the stored label; created-but-cycle-failed.
+- **`files.test.ts`**: each ref form end to end through the hook, using `fullIssue`; a comment-only image; external refs skipped; caps; no signed URL stored or printed.
 - **`search.test.ts`**: description-only matches, the scan cap and warning, the 500 cap, substring filters.
-- **`adapter-port.test.ts`**: every mode through the adapter port, mirroring `linear-handler.test.ts:67-124`, plus: the selected team not first, with the same state name in two teams; parent unresolved; incomplete children.
+- **`adapter-port.test.ts`**: every mode through the adapter port, mirroring `linear-handler.test.ts:67-124`, plus: the selected team not first, with the same state name in two teams; parent unresolved; incomplete children; Done fails then strict fallback succeeds → success at testing; strict with no parent and no testing status → Done.
+- **`comment.test.ts`**: `hasMarker` and the message-only check ignore an `authorUnproven` comment carrying the marker; trimmed comparison kept.
 - **`scripts/plane-source.test.ts`** (CLI, fake API per spec):
-  - `init --json`, including `signer`; unknown `--team`/`--user` → 7 and nothing written (`.env` included); `-k` → 2; share-project fresh init, second-machine init, and drift refusal.
-  - Sync: cycle active → none → next; a canceled-at-source waiting claim with `--update` → **zero PATCHes**; files and policy; exact first-attempt request counts.
-  - Claim: each outcome in the table; `status --set` without a read-back.
+  - `init --json`, including `signer`; unknown `--team`/`--user` → 7 and nothing written (`.env` included); `-k` → 2; share-project fresh init, second-machine init using the confirmed (non-first) project, and drift refusals (dev UUID substituted, QA-only UUID drift, other workspace) each with **zero** fake-API requests.
+  - Sync: cycle active → none → next; a canceled-at-source waiting claim with `--update` → **zero PATCHes**; files and policy; a signed `src` in input HTML absent from every serialized output; exact request counts per named fixture, including empty first pages.
+  - Claim: each outcome in the table, blocked included; a foreign-only canceled state → 3 with zero PATCHes; `status --set` without a read-back.
+  - `capabilities` with two projects and the second selected.
   - Comments: comment; handoff → pickup → rerun (one POST); declare rerun (one POST); `done -m fixed` rerun (one POST); a handoff in an edited comment not trusted; a signer that is not the principal → 3.
   - Create in the cycle, and partial create (the id appears in the error).
   - Edit relations, assign, cancel.
-  - Done: each mode; the vanished ticket → 7; mismatch → 8.
+  - Done: each mode; the vanished ticket → 7; mismatch → 8; `sync` with a file → `done` → attachment and `localPath` still cached; an edited comment with the commit marker does not suppress the completion comment; `order close` likewise.
   - `show --query`; `capabilities --toon`; `credential-output` with `PLANE_API_KEY` only in the shell.
-- **Updated tests**: `capabilities.test.ts` (`plane`), `source-routing.test.ts`, `machine-docs.test.ts`, `public-exports.test.ts`, `project-config.test.ts` (Plane allowlist and pin), `credential-output.test.ts` (Plane key), `create.test.ts` (partial create shared branch), `declare.test.ts` (canonical dedupe with the identity default).
+- **Updated tests**: `capabilities.test.ts` (`plane`), `source-routing.test.ts`, `machine-docs.test.ts`, `public-exports.test.ts`, `project-config.test.ts` (Plane allowlist and pin), `credential-output.test.ts` (Plane key), `create.test.ts` (partial create shared branch), `declare.test.ts` (canonical dedupe with the identity default), `done-job.test.ts:145` (unchanged: whitespace-tolerant Linear rerun), `claim` tests (sources without `statusType` unchanged).
 
 ## Live script
 
@@ -214,7 +223,7 @@ Saved fixtures strip query strings.
 
 ## Docs to update
 
-- **`README.md` and `README.zh-TW.md`**, in one commit: the Plane section (key, init, signer rule, ids, cycles by timestamp, claim outcomes, completion modes and the hidden-children limit, Plane-hosted files and the download policy, search limits, formatting, edited comments are untrusted); env table; concepts table.
+- **`README.md` and `README.zh-TW.md`**, in one commit: the Plane section (key, init, signer rule, ids, cycles by timestamp, claim outcomes, completion modes and the owner-or-admin precondition for parent moves, Plane-hosted files and the download policy, search limits, formatting, edited comments are untrusted); env table; concepts table.
 - **`docs/machine-interface.md` and its `.zh-TW` pair**: secret names, Plane `init --json` (with `signer`), the `source` enum.
 - **`bundled-skills/managing-linear-tasks/index.md`** and a new `plane.md`.
 - **`CLAUDE.md`**: source list, adapters row, `PLANE_API_KEY` in credentials.

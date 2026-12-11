@@ -4,7 +4,7 @@ Approved from:
 
 # Plane Cloud source: specification
 
-Decisions and their basis are in [decision.md](decision.md). O1–O5 are confirmed. Review findings F001–F026 each have a disposition there.
+Decisions and their basis are in [decision.md](decision.md). O1–O5 are confirmed; O6 is open. Review findings F001–F030 each have a disposition there.
 "As on Linear" and "as today" mean the existing code at the cited `path:line` stays the rule. This spec changes that code only where it says so.
 
 ## Contract in one paragraph
@@ -17,7 +17,8 @@ Plane state groups give ttt's status types, and the project's active cycle (by t
 Members are matched by email, and the token's own user is the only identity ttt signs handoffs as.
 Comments and descriptions are HTML at Plane. A codec keeps fenced `toon` protocol blocks byte-exact, and dedupe compares canonical text.
 A comment that was edited after it was posted is never trusted as protocol evidence.
-Completion modes, parent rules, full read-back, Plane-hosted file download, and description search all work on Plane.
+No signed or presigned URL from Plane, whether ttt fetched it or found it in source HTML, is ever written to `cycle.toon`, output, errors, or fixtures.
+Completion modes, parent rules, full read-back, Plane-hosted file download, and description search all work on Plane. Parent rules move a parent only when ttt can establish that it saw every child (§done).
 
 ## Configuration
 
@@ -54,8 +55,11 @@ Other keys under `source.plane` are ignored silently.
 
 `project.toon` carries `source: { type: plane, plane: { workspace } }`, `team`, and the portable local fields.
 This means adding `plane` to `sourceFields`' allowlist (`scripts/lib/project-settings.ts:49-60`).
-The target pin is `plane:<workspace>/<PROJECT identifier>`, set through `targetPin` and `init/personal-target.ts`.
-A second machine's personal init takes the workspace and project from `project.toon`. It refuses, before any credential is used, if `--workspace` or `--team` names something else (exit 2 `usage`, naming both values).
+
+- **Pin (F011).** `targetPin` hashes `["plane", <workspace slug>, <dev project UUID>, <sorted QA/PM project UUIDs>]`. This keeps today's rule for non-forge sources, which pins the dev and every QA/PM destination id (`project-settings.ts:183-199`), and adds the workspace. A changed `project.toon` that keeps the slug and team key but changes a destination UUID fails `checkPin`.
+- **Confirmation.** `targetDescription` shows `plane <workspace>: ENG (<uuid>), QA (<uuid>)`, which personal init prints and, interactively, asks to confirm (`share-project.ts:159-197`).
+- **Drift.** A second machine's personal init takes the workspace and projects from `project.toon`. It refuses with exit 2 (`usage`) if `--workspace` or `--team` names something else, naming both values. A changed pin without `--force` and a matching `--workspace` and `--team` is refused with the existing `Project target changed` message. Both refusals happen **before any authenticated request**: the drift tests assert zero entries in the fake API log.
+- **Confirmed target.** `personalOptions` passes the confirmed Plane target (`workspace`, dev project UUID and identifier) to `initPlane`, which uses it instead of picking the first listed project. If the confirmed UUID is no longer listed, init exits 7.
 The project file never contains the key: `verifyPublishable` checks `PLANE_API_KEY` through `credentialNames()`.
 
 ### Status types
@@ -73,6 +77,7 @@ There is one mapping, used everywhere ttt names a type:
 
 The Plane spelling `cancelled` appears only in requests to Plane.
 A ticket is **closed** when its type is `completed` or `canceled`, as Linear's sync decides (`scripts/lib/sync/linear.ts:280-288`).
+Every Plane read sets `SourceIssue.statusType` (new, optional) from the item's **own** state group, and `SourceIssue.closed` from that type. Commands that classify a read use `statusType` before they look the name up in the dev project's states (F014).
 
 ## Ticket ids
 
@@ -80,6 +85,7 @@ A ticket is **closed** when its type is `completed` or `canceled`, as Linear's s
 - The trimmed input is what `singleIssueId` is tested against. Each source's regex is consulted only in a workspace of that source (`scripts/lib/adapters/registry.ts:91`).
 - Any identifier in the workspace resolves. A 404 (malformed, other workspace, invisible, archived, deleted) means not found (exit 7). So does a 200 with `archived_at` set.
 - **`sourceId` is `<project UUID>:<work item UUID>`.** It is opaque to commands. Every UUID-only write (`cancel.ts:79-97` uses the cached `sourceId` without a read) therefore knows the item's project, in any process and from a cold cache. A `sourceId` without `:`, from a hand-edited cache, is refused with exit 7 and `run 'ttt sync <id>'`.
+- **Every Plane wire id is decoded (F009).** The same decoder handles every UUID that crosses the adapter boundary: the `sourceId` argument of every method, `CreateIssueOptions.parentIssueId`, and `addRelation`'s second operand. Both components must be UUIDs (8-4-4-4-12 hex), or the call is refused with exit 7 before any request.
 
 ## Capabilities (`SourceCapabilities`)
 
@@ -105,7 +111,7 @@ The values are static: `capabilitiesOf` ignores the config and never throws.
 | `pullDescriptions` | false | |
 
 `supportsEstimate` is true. The registry entry has a `searchText`, so the doc comment at `registry.ts:104` ("titles and descriptions") holds.
-`ttt capabilities` reports `project` through a new optional registry hook, `workspaceReport(config)`. Plane's returns `{ project: <dev project identifier>, key: <same> }`. Forges keep their current report (`scripts/capabilities.ts:61-81`).
+`ttt capabilities` reports `project` through a new optional registry hook, `workspaceReport(config, localTeam)`. `capabilities.ts` reads the effective `local.toon` `team` offline and passes it, because `readConfig` loads only `Config` (`scripts/capabilities.ts:40-59`). Plane's hook returns `{ project: <identifier of localTeam>, key: <same> }`, with no `auth` field. Without a local team it returns `{}`. Forges keep their current report (`capabilities.ts:61-81`). Test: two projects, the second selected, reports the second.
 
 ## Text in comments and descriptions (codec)
 
@@ -119,7 +125,7 @@ The values are static: `capabilitiesOf` ignores the config and never throws.
 ### Read (`htmlToText`)
 
 - Inside `<pre>`: tags are dropped, `<br>` becomes `\n`, entities are decoded, and every other character is kept. Nothing inside `<pre>` collapses.
-- Outside `<pre>`: each closing `p`, `div`, `li`, `h1`–`h6`, `blockquote`, or `<br>` ends a line, and several boundaries in a row end one line. Other tags are dropped. `<img>` and `<image-component>` become a line `![image](<src>)` for the reader. Downloads never re-parse that line (§Files).
+- Outside `<pre>`: each closing `p`, `div`, `li`, `h1`–`h6`, `blockquote`, or `<br>` ends a line, and several boundaries in a row end one line. Other tags are dropped, and so are `href` values. `<img>` and `<image-component>` become a line `![image](<display ref>)` for the reader, where the display ref is the sanitized form from §Files, never the raw `src`. Downloads never re-parse that line (§Files).
 - A `<pre>` block starts on a new line and is followed by one.
 - Entities decoded: `&amp; &lt; &gt; &quot; &apos; &#39; &nbsp;` (`&nbsp;` becomes a space), and numeric `&#N;` / `&#xH;`. Other named entities are left as written.
 - `\r\n` becomes `\n`, and the whole text is trimmed. `<p></p>` reads as empty.
@@ -129,10 +135,9 @@ The values are static: `capabilitiesOf` ignores the config and never throws.
 
 - **Supported.** For a **closed, LF-only protocol block** (a `toon ttt-handoff` or `toon ttt-declaration` fence) starting at a line start, the decoded fence bytes equal the written fence bytes. The block also parses to the same object: `parseHandoffs` deep-equals the input, for any `h` that already passes `readsBack(h)`.
 - **Not claimed.** Whole-body equality is **not** claimed. Blank lines outside fences are dropped. Trailing spaces of an unclosed fence at the end of the body are lost to the trim. CRLF becomes LF.
-- **Dedupe.** Every place that compares a stored comment body with a body ttt would post compares **canonical** forms, `canonical(x) = htmlToText(textToHtml(x))`. This is a new optional registry hook, `canonicalBody`; the default is identity, so other sources are unchanged. It applies to:
-  - `declare`'s rerun check (`scripts/declare.ts:84`, `c.body === body`).
-  - `done -m`'s message-only check (`scripts/lib/done/comment.ts:47-50`, `trim()` equality).
-  - Both keep their author checks.
+- **Dedupe (F015).** Places that compare a stored comment body with a body ttt would post compare **canonical** forms, `canonical(x) = htmlToText(textToHtml(x))`. This is a new optional **adapter** method, `canonicalBody(text)`, so every caller that holds an adapter gets it, `postCompletionComment` included (its callers are `done-job.ts:372`, `linear-handler.ts:324`, `adapter-handler.ts:69`). Without it, the canonical form is the text itself. Each site keeps its current comparator around the canonical forms:
+  - `declare`'s rerun check (`scripts/declare.ts:84`): `canon(c.body) === canon(body)`, exact, as today, plus its `signedBy` check.
+  - `done -m`'s message-only check (`scripts/lib/done/comment.ts:47-50`): `canon(c.body).trim() === canon(body).trim()`, keeping today's trim, so `done-job.test.ts:145` (whitespace-tolerant rerun on Linear) still passes.
   - Handoff dedupe compares parsed markers (`block.ts:165-172`) and needs no change.
 - Markdown outside fences is posted literally (O3).
 
@@ -141,6 +146,7 @@ The values are static: `capabilitiesOf` ignores the config and never throws.
 - **Edited comments are untrusted evidence.**
   - A Plane comment with `edited_at` set, or with `updated_by_id` set to someone other than `actor_id`, is read with `authorUnproven: true` (a new optional `SourceComment` field). The same holds for a comment with no `actor_id`.
   - `trustedHandoffs`, `latestRisk`, and every `signedBy` dedupe (`block.ts:122-157`, `declaration.ts:12-40`, `declare.ts:84`) skip comments with `authorUnproven`. Plane documents that comment edits are not restricted to the poster, so the current body is not proven to be `actor_id`'s.
+  - **Unsigned marker paths (F028).** `hasMarker` (`scripts/lib/done/comment.ts:20-25`, used by `done` and by `ttt order close` at `scripts/lib/order/close.ts:134`) and `done -m`'s message-only comparison also skip `authorUnproven` comments. An edited comment therefore cannot stand in for a required completion or order comment, and ttt posts a fresh one. Only Plane sets `authorUnproven`, so other sources keep their current author policy exactly.
   - Such comments are still shown by `show` and kept in `cycle.toon`.
   - ttt never falls back to a display name for authorship: an unproven comment has no `authorId`, and `commentAuthor` is never asked.
 - **Signer equals token principal.**
@@ -171,7 +177,7 @@ Any 2xx answer to a write is success. Messages carry Plane's problem+json `detai
   1. **Key.** Missing and interactive: a masked prompt. The value is held in memory and used for this run. The offer to save it to `InitPaths.envPath` (fresh init: the personal directory) through `writeDotEnv` (merge, private file, `scripts/lib/env.ts:84-100`) is made **after** step 10, and declining saves nothing. Missing and headless: exit 5.
   2. **Validate.** `GET /users/me/` (401 → exit 5). This also gives the token principal's id and email.
   3. **Projects.** None → exit 7.
-  4. **Dev project.** `--team` matches identifier or name, case-insensitive. Unknown → exit 7, listing identifiers. Absent: headless takes the first listed, as Linear does (`linear-prompts.ts:198-224`); interactive gets a picker.
+  4. **Dev project.** `--team` matches identifier or name, case-insensitive. Unknown → exit 7, listing identifiers. With a confirmed shared target, its project UUID is used and nothing is picked (§Shared project). Absent: headless takes the first listed, as Linear does (`linear-prompts.ts:198-224`); interactive gets a picker.
   5. **Members** (`?expand=member`). A member without an email is skipped, with a warning naming them.
   6. **Current user.** `--user`, matched by email, case-insensitive. Unknown → exit 7. Default: the principal's email. If the principal was skipped or is absent → exit 7, `pass --user <email>`. `--user` ≠ principal → a warning (§Comment trust).
   7. **Dev project details.** States, labels, current cycle. With `cycle_view` false: no cycle, and `No active cycle on this team.`
@@ -207,7 +213,7 @@ These are the adapter sync phases (`scripts/lib/sync/adapter.ts:86-330`) with th
   - Results are cached per run by parent UUID.
   - No match: `parentIssueId` stays unset, with a warning `parent of <id> is not in a configured project`.
   - Test: `ENG-7` and `QA-7` both exist, and the real parent is `QA-7`.
-- **Pagination.** Every exhaustive read (work item list, comments, attachments, children, members, cycles) uses `?paginate=cursor` with `order_by=created_at` or `-created_at`, both cursor-safe. These are not capped at an offset of 10,000, and concurrent edits cannot skip rows. A traversal that fails partway throws.
+- **Pagination (F021).** Every exhaustive read (work item list, comments, attachments, children, members, cycles, projects) uses `?paginate=cursor` with `order_by=created_at` or `-created_at`, both cursor-safe, so it is not capped at an offset of 10,000. ttt follows `next_cursor` until `has_more` is false, and repeats every filter, `order_by`, and `per_page` on each request, because the cursor encodes only a position (Plane pagination docs). Rows are deduplicated by id. A cursor traversal is **not a snapshot**: a row whose filter membership changes during the traversal can be missed or seen twice, as on Linear. No completeness claim in this spec depends on a snapshot. A traversal that fails partway throws.
 - **`--update`** follows `push.ts:150-190` with the closure fix above. An `in_progress` push is a plain status write.
 - **Single ticket.** An unknown id exits 7 and changes nothing.
 
@@ -216,20 +222,27 @@ These are the adapter sync phases (`scripts/lib/sync/adapter.ts:86-330`) with th
 Only **Plane-hosted** files are downloaded, as Linear downloads only Linear-hosted files (`isLinearImageUrl`, `scripts/lib/sync/linear-details.ts:97,123`).
 A third-party image URL is listed in `attachments` without `localPath`, and ttt never fetches it.
 
-- **Extraction.** The adapter takes image refs from the raw `description_html` and `comment_html` (`src` of `<img>` and `<image-component>`) while it reads them. It passes them as typed refs on `SourceIssue.imageRefs` (new, optional): `{ kind: "asset", id } | { kind: "api-path", path } | { kind: "external", url }`. The Plane `downloadFiles` hook iterates these refs directly. It does not go through `extractImageUrls`, which accepts only absolute image URLs (`scripts/lib/files.ts:49-67`).
+- **Extraction (F013, F030).** The adapter takes the `src` of every `<img>` and `<image-component>` from the raw `description_html` and the `comment_html` of non-hidden comments while it reads them, and classifies it at once:
+  - `asset`: a bare asset UUID, or an `/api/v1|v2/workspaces/<this slug>/assets/<uuid>/` path on `https://api.plane.so`. Display ref: `plane-asset:<uuid>`.
+  - `attachment`: an `/api/v1|v2/workspaces/<this slug>/projects/<uuid>/work-items/<uuid>/attachments/<uuid>/` path on that origin. Display ref: the API URL, which carries no signature.
+  - `external`: anything else, including storage URLs that carry a signature. Display ref: the URL with its query string, fragment, and userinfo removed. ttt never fetches it.
+  - The **raw `src` is discarded at extraction**. Only the typed ref and its display ref leave the adapter. The display ref is what `htmlToText`, `Attachment.url`, warnings, and errors use.
+  - The refs go on `SourceIssue.imageRefs` (new, optional), deduplicated by display ref. `getIssue` and `searchIssue` fill them from the description **and** the comments. The Plane `downloadFiles` hook reads `fullIssue.imageRefs` (the detail read that also has the comments, `scripts/lib/sync/adapter.ts:300-310`), not the list row. It does not go through `extractImageUrls`, which accepts only absolute image URLs (`scripts/lib/files.ts:49-67`).
+  - Test: a full sync where the only image is in a comment downloads it.
 - **Two stages.**
   - **Authenticated API resolution** goes through `PlaneTransport`, with its 429 retry and auth semantics. A 401 or 403 fails the sync with exit 5, as any API request does. Each step sends the key and does not follow redirects:
     - Attachment list: `GET …/attachments/?is_uploaded=true` (v2).
     - Attachment: v1 `GET …/work-items/{i}/attachments/{id}/`. It must answer with a redirect, whose `Location` is the storage URL.
-    - Asset UUID: v1 `GET /api/v1/workspaces/{slug}/assets/{id}/`, giving `asset_url`.
-    - `api-path` ref: resolved against `https://api.plane.so`, and used only if the result is an `/api/` route on that exact origin.
-  - **Storage transfer** is best-effort and **never carries the key**. A failure warns `Failed to download file: <reason>`, leaves `localPath` unset, and the sync continues.
+    - Asset: v1 `GET /api/v1/workspaces/{slug}/assets/{id}/`, giving `asset_url`.
+    - No other API path is requested for an image (F017): a ref that matches neither route is `external`.
+  - **Storage transfer** is best-effort and **never carries the key**. The storage URL (the `Location` or `asset_url`) is an ephemeral fetch URL: it lives only in memory for that transfer. A failure warns `Failed to download file <display ref>: <reason>`, with any URL in the reason reduced to its origin, leaves `localPath` unset, and the sync continues.
 - **Download policy (F017).** Every storage request, the first and every redirect hop, must satisfy:
   - `https:`, with no userinfo.
-  - The host resolves only to public addresses: not loopback, private, link-local, CGNAT `100.64/10`, unique-local, multicast, or metadata `169.254.169.254`. The check applies to every resolved address.
+  - The host resolves only to globally routable addresses. Refused: `0.0.0.0/8`, loopback, RFC 1918, link-local (metadata `169.254.169.254` included), CGNAT `100.64/10`, benchmarking `198.18/15`, documentation ranges, `240/4` and broadcast, multicast, `::`, `::1`, unique-local `fc00::/7`, link-local `fe80::/10`, and the IPv6 forms that embed IPv4 (`::ffff:0:0/96` mapped, `64:ff9b::/96` NAT64, `2002::/16` 6to4, `2001::/32` Teredo). The check applies to every resolved address.
+  - **The connection goes to the validated address.** The client resolves once, validates, and connects to exactly that address through a `lookup` override on `node:https`, so a second resolution by the HTTP client cannot swap in another address. TLS still verifies the certificate against the hostname (`servername`). This repeats on every hop. A test asserts the socket's remote address is the validated one, and that a resolver answering public first and private second (rebinding) is refused.
   - At most 10 redirects (`files.ts:148-161`), 30 s per file, and 25 MiB per file, read as a stream and aborted past the cap.
   - At most 20 files per ticket and 200 per sync. Beyond that, ttt warns and skips.
-- **Storage.** Files go to `.ttt/output/` (`scripts/lib/paths.ts:93`) as `<ticket id>_<attachment id>.<ext>` (`files.ts:166-172`). Embedded images get ids `embedded_<n>`. `Attachment.url` stores the v1 API URL or the asset ref, **never a presigned URL**. Presigned query strings never appear in logs, errors, fixtures, or `cycle.toon`.
+- **Storage.** Files go to `.ttt/output/` (`scripts/lib/paths.ts:93`) as `<ticket id>_<attachment id>.<ext>` (`files.ts:166-172`). Embedded images get ids `embedded_<n>`. `Attachment.url` stores the display ref, **never a presigned or signed URL**. No signed query string, whether fetched or present in the source HTML, appears in `cycle.toon`, the decoded description or comments, attachment metadata, stdout, stderr, `--json` output, errors, or saved fixtures. Test: input HTML whose `src` is `https://uploads.plane.test/x.png?X-Amz-Signature=sekrit`; `sekrit` is absent from every serialized output.
 
 ### `ttt show [<id>] [--remote] [--any-cycle] [--query <text>]`
 
@@ -249,7 +262,7 @@ ttt reads the ticket at Plane, then classifies it:
 
 | Reading at the source | Outcome | Basis |
 |---|---|---|
-| Closed, or mapped to completed or in-review (moved on) | Not claimed, **exit 3** (`refused`), "moved on at the source" | `scripts/claim.ts:92-105` |
+| Closed (its own `statusType` is `completed` or `canceled`), blocked, or mapped to completed or in-review (moved on) | Not claimed, **exit 3** (`refused`), "moved on at the source" | `scripts/claim.ts:92-105`; `scripts/claim/resolve.ts:201-207` |
 | In progress (the `in_progress` state or any `started` type), and one of the assignees' emails is a current user identity | Re-claim, **exit 0**, nothing written | `claim.ts:141-167` |
 | In progress and not assigned to a current user | **exit 8** (`conflict`) | `claim.ts:141-167` |
 | Pending, but moved on by the time of the pre-write check (`stillFree`) | **exit 8** | `scripts/claim/source.ts:143-200` |
@@ -257,6 +270,7 @@ ttt reads the ticket at Plane, then classifies it:
 
 - "Mapped past todo" means `mapRemoteToLocalStatus(state) ≠ "pending"`: the state is done, in progress, a review status, or blocked (`scripts/lib/status-helpers.ts:57-75`). `backlog`- and `unstarted`-type states with none of those names are pending.
 - No assignee is written (O1), so Linear's two-reader window remains.
+- **Foreign-project states (F014).** Both claim reads, `fetchRemoteTask` (`scripts/claim/resolve.ts:111-140`) and `readAtSource`/`stillFree` (`scripts/claim/source.ts:143-260`), classify with `issue.statusType ?? <type of the name in the dev project's states>`. This is a shared change; sources that do not set `statusType` keep today's lookup. A closed item is refused before any status id is resolved or translated (§Cross-project writes), so a translated write can never reopen it. Test: a QA item in `Won't fix` (a `cancelled`-group state whose name the dev project lacks) exits 3 with zero PATCHes.
 
 ### `ttt status --set`
 
@@ -318,21 +332,33 @@ The lowest-`sequence` `canceled`-type state **of the item's project** (from `sou
     - A parent waiting on siblings: **keep Done**.
   - `upstream_not_strict`: Done, then the parent to testing, with no fallback.
   - The default mode is `upstream_strict` with `qa_pm_teams`, else `simple`.
-- **Failures.** A failed parent update by itself does not fail the completion. A failed write of the ticket's own state, the strict fallback write included, does: it exits with that write's code.
+- **Failures (F027)**, in Linear's branch order (`linear-handler.ts:163-282`), which the port keeps exactly:
+  1. `upstream_strict` with no hand-off destination **and** a testing status (`dev_testing_status` or `testing`): one testing write; its result is the completion's. Without a testing status, this branch does not apply, and the general path below writes Done.
+  2. General upstream path: write Done, without ending the completion yet if it fails. Then try the parent.
+  3. In strict mode, when the parent did not move, is not waiting on siblings, and a testing status exists: write testing. **That write decides the completion**: success returns testing, even after a failed Done write; failure exits with its own code.
+  4. Otherwise, a failed Done write fails the completion with its code.
+  5. A failed parent update by itself never fails the completion.
+  - Tests pin "Done fails, fallback succeeds → exit 0 at testing" and "strict, no parent, no testing status → Done".
 - **Parent rules.**
   - The parent is the resolved parent from the work item read (§sync parent identifier), not a prefixed guess. No resolved parent: the parent is left alone, with a line saying why.
   - The parent's project must be in `config.teams`, and for testing in `qa_pm_teams`.
-  - **Children** come from `GET work-items/?parent_id=<uuid>&expand=state&paginate=cursor&order_by=created_at` with `state_group__in=backlog,unstarted,started,completed,cancelled,triage`, so triage children count as unfinished. Drafts (`is_draft=true`) do not count, because Plane keeps them out of boards and they are not committed work.
+  - **Children (F007)** come from the inclusive listing `GET work-items/?parent_id=<uuid>&archived=true&is_draft=false&expand=state&paginate=cursor&order_by=created_at`. Plane documents that `archived=true` drops **all** default exclusions, triage included, and also returns drafts and items of archived projects (workspace list, `archived` parameter). ttt then drops, on its side, rows with `archived_at` set, rows with `is_draft` true, and rows whose project is archived (from `GET projects/`, cursor, cached per process). Triage children therefore count as unfinished. Drafts do not count, because Plane keeps them out of boards and they are not committed work.
   - A child is finished when its type is `completed` or `canceled`, or, for testing, when it is in a hand-off status (`scripts/lib/done/parent-issue.ts:20-40`).
-  - **Fail closed.** If the children traversal does not finish (an error or a short page with a cursor), the parent is left alone: `Plane: Parent <id> unchanged (could not list all sub-issues: <reason>)`. Unfinished children: `Plane: Parent <id> unchanged (unfinished sub-issues: …)`.
-  - Work items hidden from the token are invisible, so ttt cannot count them. This is a stated limit (decision.md Known gaps).
+  - **Completeness precondition (F007, O6).** A parent is written only when ttt can establish that the listing shows every child:
+    - The token's user is a workspace `owner` or `admin`, read with `GET members/?member_id=<principal id>` (one request, cached per process). Plane documents that owners and admins always see restricted work items (audiences overview, "Who can see a restricted work item").
+    - Premise P7, checked by live slice 8 before merge: an owner or admin also lists children in private projects they have not joined.
+    - The traversal finished (no error, and `has_more` false on the last page).
+  - **Fail closed.** When completeness is not established, the parent is left alone and ttt says why; the child still completes. In `upstream_strict` this counts as "the parent did not move", so step 3 above applies, as for any failed parent update. Messages:
+    - `Plane: Parent <id> unchanged (cannot confirm every sub-issue is visible: the token's user is <role>, not a workspace owner or admin)`
+    - `Plane: Parent <id> unchanged (could not list all sub-issues: <reason>)`
+    - `Plane: Parent <id> unchanged (unfinished sub-issues: …)`
 - **Log lines** use the source name (`Plane: ENG-42 → Done`). Linear's are unchanged.
 - **Comment.** Posted after the move. Its dedupe uses canonical bodies or the commit marker. If it is missing: exit 3 with the existing rerun message (`scripts/lib/done/comment.ts:65-76`).
 - **Read-back (F005).**
   - After a remote completion, Plane's `readBack.verify(id)` reads the ticket fresh with `searchIssue`, **ignoring the sync filter and the cache**, waiting out lag (`syncUntilStatus`).
   - **Missing** (null) → exit 7: `<id> is not at Plane after the completion; the completion is not verified.`
   - **Different status** → exit 8: `Remote status verification failed for <id>: expected <s>, got <t>. … check the issue in Plane.`
-  - On a match, ttt merges the observation into `cycle.toon` under the merge's ownership rules (`writeTickets("done", …)` with source fields and local status) and returns that observation.
+  - On a match, ttt merges the observation into `cycle.toon` under the merge's ownership rules (`writeTickets("done", …)`) and returns it. **Only fields the read observed are written (F029):** status, title, description, priority, labels, assignees, parent, URL, and comments, set explicitly rather than through `fieldsOf` (`scripts/lib/cycle-cache.ts:188-200`), which reports absent fields as undefined that `withFields` would delete (`:204-212`). `attachments` and their `localPath`s belong to the sync hook and are never in this write. Test: `sync` downloads a file, `done` verifies, and the cached attachment, its `localPath`, and the file remain.
   - `done --from-remote` reads with `readBack.fetch(id, config)`.
   - Linear's existing wrapper keeps its current null behavior (see decision.md F005).
 - With `status_source: local`, ttt writes nothing to Plane until `sync --update`.
@@ -350,13 +376,14 @@ The lowest-`sequence` `canceled`-type state **of the item's project** (from `sou
 
 | Command | First-attempt API requests |
 |---|---|
-| full `sync` of N tickets | 1 auth + ⌈cycles/200⌉ + 1 states + ⌈members/200⌉ + max(1, ⌈rows scanned/200⌉) list pages + Σ⌈C/200⌉ comment pages + Σ max(1, ⌈A/200⌉) attachment pages + 1 per attachment + 1 per asset UUID + 1–K per distinct parent (+1 labels with a label filter, +1 states with `--update`, + rereads of retained local work) |
-| single `sync <id>` | 1 auth + 1 lookup + ⌈C/200⌉ + max(1, ⌈A/200⌉) + attachments + assets + parent probes |
-| `claim <id>` | 1 states + (1 + ⌈C/200⌉) per `searchIssue`: `readAtSource`, `stillFree`, and each read-back try. Typically 1 + 2·(1 + ⌈C/200⌉) + 1 PATCH + 1–3·(1 + ⌈C/200⌉). |
-| `done` (simple, with parent) | the claim-style reads + 1 PATCH + parent: 1 states + ⌈children/200⌉ + 1 PATCH + comment check (1 + ⌈C/200⌉) + 1 POST + verify (1 + ⌈C/200⌉) per try |
+| full `sync` of N tickets | 1 auth + ⌈cycles/200⌉ + 1 states + ⌈members/200⌉ + max(1, ⌈rows scanned/200⌉) list pages + Σ max(1, ⌈C/200⌉) comment pages + Σ max(1, ⌈A/200⌉) attachment pages + 1 per attachment + 1 per asset UUID + 1–K per distinct parent (+1 labels with a label filter, +1 states with `--update`, + rereads of retained local work) |
+| single `sync <id>` | 1 auth + 1 lookup + max(1, ⌈C/200⌉) + max(1, ⌈A/200⌉) + attachments + assets + parent probes. The later `getIssue` of the same item (`sync/adapter.ts:300`) reuses the `searchIssue` result, which the adapter keeps once per `sourceId`, so it costs nothing; a moved ticket's reread (`:235`) costs 1 + max(1, ⌈C/200⌉). |
+| `claim <id>` | 1 states + (1 + max(1, ⌈C/200⌉)) per `searchIssue`: `readAtSource`, `stillFree`, and each read-back try, plus 1 PATCH. |
+| `done` (simple, with parent) | the claim-style reads + 1 PATCH + parent: 1 parent lookup + 1 role check + ⌈projects/200⌉ + 1 states + max(1, ⌈children/200⌉) + 1 PATCH + comment check (1 + max(1, ⌈C/200⌉)) + 1 POST + verify (1 + max(1, ⌈C/200⌉)) per try. The role check and projects are cached per process. |
 | `show --query` | ⌈members/200⌉ + 1–10 pages |
 
-  For example, 50 tickets each with ≤ 200 comments, 10 attachments in total, and no foreign parents need 1 + 1 + 1 + 1 + 1 + 50 + 50 + 10 = 115 requests: about 2 minutes at the assumed 60/min.
+  The tests count actual calls for each named fixture, including the first page of an empty list. Slice 6 seeds tickets with no comments, so the `max(1, …)` terms are exercised.
+  For example, 50 tickets each with ≤ 200 comments (none counts as one page), 10 attachments in total, and no foreign parents need 1 + 1 + 1 + 1 + 1 + 50 + 50 + 10 = 115 requests: about 2 minutes at the assumed 60/min.
 
 ## Edge cases
 
@@ -367,6 +394,8 @@ The lowest-`sequence` `canceled`-type state **of the item's project** (from `sou
 - **Hidden comment:** dropped.
 - **402:** exit 3, with `detail`.
 - **Parent outside configured projects:** unresolved, left alone.
+- **Token user is not a workspace owner or admin:** parents never move automatically; the child still completes (O6).
+- **Signed URL already in source HTML:** listed as `external` with its query removed; never fetched, never stored.
 - **Key revoked mid-run:** the next API request exits 5. Earlier writes stay. A storage transfer failure never exits 5, since it carries no key.
 
 ## Non-goals
@@ -388,15 +417,18 @@ It logs every request as `{origin, method, path, query, headers: {xApiKey: bool}
 | `GET /api/v2/users/me/` | The principal, or 401 unless the key is `test-key` |
 | `GET /api/v2/workspaces/{w}/projects/` | Projects, including `Engineering Platform`/`ENG` and `QA` |
 | `GET /api/v2/workspaces/{w}/members/?expand=member` | Rows with a `member_id` different from the row `id`; one without an email; two with the same display name |
-| `GET …/projects/{p}/states/` | States with groups and sequence; one project with no `unstarted` state |
+| `GET /api/v2/workspaces/{w}/members/?member_id=<id>` | The principal's row with `role`; `MOCK_PLANE_ROLE` sets it (default `admin`) |
+| `GET …/projects/{p}/states/` | States with groups and sequence; one project with no `unstarted` state; QA has `Won't fix` (`cancelled`), a name the dev project lacks |
 | `GET …/projects/{p}/labels/` | Labels |
 | `GET …/projects/{p}/cycles/` | Cycles with timestamp boundaries (a start later today, an end earlier today) |
 | `GET …/projects/{p}/work-items/` | Filters `state_id__in`, `assignee_id__in`, `label_id__in`, `cycle_id`; cursor and offset paging |
-| `GET /api/v2/workspaces/{w}/work-items/` | Filters `project_id__in`, `parent_id`, `state_group__in`, `assignee_id__in`, `assignee_id__isnull`, `priority`; triage and draft children |
+| `GET /api/v2/workspaces/{w}/work-items/` | Filters `project_id__in`, `parent_id`, `state_group__in`, `assignee_id__in`, `assignee_id__isnull`, `priority`, `is_draft`, `archived`. Applies Plane's default exclusions (triage, drafts, archived) unless `archived=true`, so a children listing without it misses the triage child. Children include a triage, a draft, an archived one, and one in an archived project |
+| `GET /api/v2/workspaces/{w}/projects/` | Includes one archived project |
 | `GET /api/v2/workspaces/{w}/work-items/{identifier}/` | One item; 404 for unknown, archived, or a key starting with a digit |
 | `GET`/`PATCH …/projects/{p}/work-items/{i}/` | PATCH answers 400 for a state or label of another project |
 | `POST …/projects/{p}/work-items/` | Next `sequence_id` |
-| `GET …/work-items/{i}/comments/?expand=actor` | Paged; includes one edited by another user (`edited_at`, `updated_by_id`), one with no actor, and one hidden |
+| `GET …/work-items/{i}/comments/?expand=actor` | Paged; includes one edited by another user (`edited_at`, `updated_by_id`), one with no actor, one hidden, an edited one that carries a completion marker, and one whose only content is an image |
+| Description HTML fixtures | An `<image-component>` with an asset UUID, an `<img>` with the v1 attachment path, an `<img>` with an unsupported `/api/v2/…/projects/` path, and an `<img src="https://uploads.plane.test/x.png?X-Amz-Signature=sekrit">` |
 | `POST …/work-items/{i}/comments/` | Stores `comment_html` after the sanitizer rewrite (`\n` in `<pre>` → `<br>`, `'` → `&#39;`) |
 | `POST …/cycles/{c}/work-items/` | `{added}` |
 | `GET …/work-items/{i}/attachments/` | Attachments |
@@ -406,7 +438,7 @@ It logs every request as `{origin, method, path, query, headers: {xApiKey: bool}
 | `GET https://evil.plane.so/x`, `https://10.0.0.5/x`, `https://storage.test/big` | Must never be requested with the key; private targets must never be requested at all; `big` streams 30 MiB |
 | `POST …/dependencies/`, `GET /work-item-relation-definitions/`, `POST …/relations/` | Definitions with stored label `Relates To`; a direction that is not an exact match → 404 |
 
-Failure switches: `MOCK_PLANE_FAIL_PATCH`, `MOCK_PLANE_LOSE_PATCH`, `MOCK_PLANE_429_ONCE`, `MOCK_PLANE_429_LONG` (`Retry-After: 120`), `MOCK_PLANE_FAIL_COMMENT`, `MOCK_PLANE_FAIL_CYCLE_ADD`, `MOCK_PLANE_ECHO_KEY`, `MOCK_PLANE_VANISH_AFTER_PATCH` (the next read is a 404), `MOCK_PLANE_CHILDREN_FAIL_PAGE2`.
+Failure switches: `MOCK_PLANE_FAIL_PATCH`, `MOCK_PLANE_LOSE_PATCH`, `MOCK_PLANE_429_ONCE`, `MOCK_PLANE_429_LONG` (`Retry-After: 120`), `MOCK_PLANE_FAIL_COMMENT`, `MOCK_PLANE_FAIL_CYCLE_ADD`, `MOCK_PLANE_ECHO_KEY`, `MOCK_PLANE_VANISH_AFTER_PATCH` (the next read is a 404), `MOCK_PLANE_CHILDREN_FAIL_PAGE2`, `MOCK_PLANE_ROLE`, `MOCK_PLANE_REBIND` (the storage host resolves public, then `10.0.0.5`).
 
 ## Live slices (`bun live/plane.live.ts --slice <n>`)
 
@@ -422,8 +454,8 @@ Fixtures saved from live runs have signed query strings stripped.
 | 5 Create, edit, assign, cancel | Create with parent, priority, labels, estimate; edit `--blocks` and `--related`; assign; cancel a ticket of a second project from a cold cache | The values read back. The ticket is in the cycle. The relation is stored. Cancel lands in the second project's `cancelled`-group state. |
 | 6 Rate limit (P4) | 70 assigned tickets; sync | Exit 0 with 70 tickets. The first-attempt count matches the formula. Retries and 429 waits are logged separately. No duplicates. |
 | 7 Identity (P2) | Post a comment; read `/users/me` and the roster; then edit that comment as a second member (`PLANE_LIVE_SECOND_KEY`) | `actor_id` equals the `/users/me` id, which equals a roster `member_id`, which maps to the configured email that is the block's `by`. After the edit, the comment has `edited_at` and the block is no longer trusted. |
-| 8 Completion modes | A parent in project QA with two children (plus one triage child); `upstream_strict` on child 1, then child 2, then triage done; `strict_review` on another ticket | The parent stays until the triage child is finished, then moves to QA testing. `strict_review` lands in testing. Each read-back exits 0. |
-| 9 Files (P6) | An attachment, an image embedded in the description, and one in a comment | Files with correct bytes in `.ttt/output/`, and `localPath` set. The image HTML is saved as a fixture without signatures. No request carried the key off `api.plane.so` (transport log). |
+| 8 Completion modes and visibility (P7) | The sandbox token's user is a workspace admin. A parent in project QA with two children, one triage child, and one child in a private project the admin has not joined, created by a second member (`PLANE_LIVE_SECOND_KEY`). `upstream_strict` on child 1, child 2, the triage child, then the private child. `strict_review` on another ticket. Then repeat one completion with the second member's key (role `member`) | The admin's listing includes the triage child and the private child (P7). The parent stays until the last of them is finished, then moves to QA testing. `strict_review` lands in testing. Each read-back exits 0. The `member` run leaves the parent unchanged with the visibility message and still completes the child. If P7 fails, stop: the precondition must change before merge. |
+| 9 Files (P6) | An attachment, an image embedded in the description, one in a comment, and an external image whose URL carries a query string | Files with correct bytes in `.ttt/output/`, and `localPath` set. The external image is listed without `localPath` and without its query. The image HTML is saved as a fixture without signatures. No signature value appears in `cycle.toon`, output, or fixtures. No request carried the key off `api.plane.so` (transport log). |
 | 10 Description search | The term in the title, the term only in the description, and no term | Exactly the first two are returned. |
 
 ## Anchor commands
