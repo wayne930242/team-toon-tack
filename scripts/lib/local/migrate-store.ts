@@ -238,7 +238,8 @@ function migrateRecords(
 	const prefix = keyIsRemote ? "L" : key;
 	// A new store takes the board's key; one sb's pool made first keeps its
 	// own prefix (spec §8). A store an earlier run of this migration began
-	// (every record from this board, the prefix its key) is still new
+	// (every record from this board, the prefix its key) is still new, and
+	// so is one that never minted a record (its counter at 1)
 	const ids = new Set(issues.map((i) => i.identifier));
 	const earlierRun =
 		before !== undefined &&
@@ -247,12 +248,15 @@ function migrateRecords(
 			const from = fromOf(r);
 			return typeof from === "string" && ids.has(from);
 		});
-	const newStore = before === undefined || earlierRun;
+	const empty =
+		before !== undefined && before.next === 1 && existing.length === 0;
+	const newStore = before === undefined || earlierRun || empty;
 	let info: StoreInfo = store.init({
 		root,
 		...(before === undefined ? { prefix, next: 1 } : {}),
 		...(request.remoteKeys ? { remoteKeys: request.remoteKeys } : {}),
 	});
+	if (empty && info.prefix !== prefix) info = store.setPrefix(prefix);
 	const keepIds = newStore && !keyIsRemote;
 
 	const done = new Map<string, WorkRecord>();
@@ -296,12 +300,21 @@ function migrateRecords(
 				});
 			} catch (error) {
 				if (!(error instanceof CounterMoved)) throw error;
+				// The rest is minted past every board id (below)
 				log(
 					`  ${issue.identifier}: the store's counter moved meanwhile; it gets a new id and keeps ${issue.identifier} as a former one`,
 				);
 			}
 		}
-		record ??= store.create("ttt", input([issue.identifier]));
+		if (!record) {
+			// A minted id never equals a board id a later issue keeps as its
+			// former alias: the counter starts past the board's (spec §8's
+			// next = max(next, next_number), applied before the first mint)
+			if (info.next < board.next_number) {
+				info = store.init({ root, next: board.next_number });
+			}
+			record = store.create("ttt", input([issue.identifier]));
+		}
 		info = { ...info, next: Number(record.alias.split("-")[1]) + 1 };
 		migrated.push(issue.identifier);
 		aliases[issue.identifier] = record.alias;

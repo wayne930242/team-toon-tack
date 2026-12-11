@@ -209,6 +209,52 @@ describe("ttt migrate --to-store", () => {
 		expect(store.get("GAM-1")?.uid).toBe(first.uid);
 	});
 
+	test("an L board joining an L store sb made mints past the board's ids, so no old id names another record", async () => {
+		const ids = ["L-1", "L-2", "L-3"];
+		const dir = legacyBoard(
+			ids.map((identifier, i) => ({
+				...GAM_2,
+				identifier,
+				number: i + 1,
+				title: `Old ${identifier}`,
+			})),
+			{ team: { key: "L", name: "Local" } },
+		);
+		const store = openStore(storeDir(dir));
+		store.init({ root: path.dirname(dir), prefix: "L", next: 1 });
+		store.create("pool", { local: { state: "open", title: "sb's own" } });
+
+		const summary = await migrateToStore({ baseDir: dir, user: "weihung" });
+
+		expect(summary).toMatchObject({ newStore: false, prefix: "L", next: 7 });
+		expect(summary.aliases).toEqual({
+			"L-1": "L-4",
+			"L-2": "L-5",
+			"L-3": "L-6",
+		});
+		// Every old id but L-1 (sb's record holds that alias) names its issue
+		for (const old of ["L-2", "L-3"]) {
+			expect((await boardStore(dir).issue(old))?.title).toBe(`Old ${old}`);
+		}
+	});
+
+	test("an existing store with no records takes the board's key and keeps its ids", async () => {
+		const dir = legacyBoard([GAM_1, GAM_2]);
+		const store = openStore(storeDir(dir));
+		store.init({ root: path.dirname(dir) });
+		expect(store.info()?.prefix).toBe("L");
+
+		const summary = await migrateToStore({ baseDir: dir, user: "weihung" });
+
+		expect(summary).toMatchObject({
+			newStore: true,
+			prefix: "GAM",
+			next: 3,
+			aliases: { "GAM-1": "GAM-1", "GAM-2": "GAM-2" },
+		});
+		expect(store.get("GAM-1")?.aliases).toEqual([]);
+	});
+
 	test("started, canceled, and blocked issues: holder, ended, waits", async () => {
 		const dir = legacyBoard([
 			{
