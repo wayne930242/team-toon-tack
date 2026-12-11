@@ -20,21 +20,41 @@ import {
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 
-/** A superproject S with a submodule checkout S/apps/sub, each with a .ttt. */
-function superproject() {
+/**
+ * A superproject S (its own .git folder) with a submodule checkout
+ * S/apps/sub; `ttt` gives the submodule its own .ttt workspace, as mosahill's
+ * frontend-client has.
+ */
+function superproject(o: { ttt?: boolean } = {}) {
 	const top = realpathSync.native(mkdtempSync(path.join(tmpdir(), "ttt-pp-")));
 	const s = path.join(top, "S");
-	mkdirSync(path.join(s, ".git", "modules", "apps", "sub"), {
-		recursive: true,
-	});
+	const modules = path.join(s, ".git", "modules", "apps", "sub");
+	mkdirSync(modules, { recursive: true });
+	writeFileSync(
+		path.join(s, ".gitmodules"),
+		'[submodule "apps/sub"]\n\tpath = apps/sub\n',
+	);
 	const sub = path.join(s, "apps", "sub");
-	mkdirSync(path.join(sub, ".ttt"), { recursive: true });
+	mkdirSync(sub, { recursive: true });
+	if (o.ttt) mkdirSync(path.join(sub, ".ttt"));
 	writeFileSync(
 		path.join(sub, ".git"),
 		"gitdir: ../../.git/modules/apps/sub\n",
 	);
 	const home = mkdtempSync(path.join(tmpdir(), "ttt-pp-home-"));
-	return { s, sub, home };
+	return { top, s, sub, modules, home };
+}
+
+/** A linked worktree W of the submodule (no .ttt of its own). */
+function submoduleWorktree(top: string, modules: string) {
+	const w = path.join(top, "W");
+	const g = path.join(modules, "worktrees", "w");
+	mkdirSync(g, { recursive: true });
+	mkdirSync(w);
+	writeFileSync(path.join(w, ".git"), `gitdir: ${g}\n`);
+	writeFileSync(path.join(g, "gitdir"), `${path.join(w, ".git")}\n`);
+	writeFileSync(path.join(g, "commondir"), "../..\n");
+	return w;
 }
 
 describe("personal folder key", () => {
@@ -46,18 +66,39 @@ describe("personal folder key", () => {
 		expect(storeDir(path.join(sub, ".ttt"), home)).toBe(path.join(dir, "work"));
 	});
 
+	test("a submodule with its own .ttt keeps its own personal folder and store (mosahill)", () => {
+		const { s, sub, home } = superproject({ ttt: true });
+		mkdirSync(path.join(s, ".ttt"));
+		// The superproject still keeps its settings in the checkout (ttt 3)
+		writeFileSync(path.join(s, ".ttt", "config.toon"), "board A\n");
+		const mine = personalDir(path.join(sub, ".ttt"), home);
+		const theirs = personalDir(path.join(s, ".ttt"), home);
+		expect(mine).toBe(path.join(home, "projects", storeKey(sub)));
+		expect(theirs).toBe(path.join(home, "projects", storeKey(s)));
+		expect(storeDir(path.join(sub, ".ttt"), home)).not.toBe(
+			storeDir(path.join(s, ".ttt"), home),
+		);
+		// ttt init in the submodule writes its personal settings
+		mkdirSync(mine, { recursive: true });
+		writeFileSync(path.join(mine, "config.toon"), "board B\n");
+		const files = workspaceFiles(path.join(s, ".ttt"), home);
+		expect(readFileSync(files.configPath, "utf8")).toBe("board A\n");
+	});
+
 	test("config.toon and local.toon move once from the old key's folder", () => {
-		const { s, sub, home } = superproject();
-		const base = path.join(sub, ".ttt");
-		// ttt 3 keyed this checkout by its own path
-		const old = path.join(home, "projects", sha(sub));
+		const { top, sub, modules, home } = superproject({ ttt: true });
+		const w = submoduleWorktree(top, modules);
+		const base = path.join(w, ".ttt");
+		expect(projectRoot(w).root).toBe(sub);
+		// ttt 3 keyed a submodule's linked worktree by its own path
+		const old = path.join(home, "projects", sha(w));
 		mkdirSync(old, { recursive: true });
 		writeFileSync(path.join(old, "config.toon"), "source:\n  type: local\n");
 		writeFileSync(path.join(old, "local.toon"), "current_user: a\n");
 
 		const files = workspaceFiles(base, home);
 
-		const fresh = path.join(home, "projects", storeKey(s));
+		const fresh = path.join(home, "projects", storeKey(sub));
 		expect(files.configPath).toBe(path.join(fresh, "config.toon"));
 		expect(readFileSync(files.configPath, "utf8")).toContain("local");
 		expect(readFileSync(files.localPath, "utf8")).toContain("current_user");
@@ -70,15 +111,16 @@ describe("personal folder key", () => {
 	});
 
 	test("the move goes file by file and never overwrites one the new folder has", () => {
-		const { s, sub, home } = superproject();
-		const base = path.join(sub, ".ttt");
-		const old = path.join(home, "projects", sha(sub));
+		const { top, sub, modules, home } = superproject({ ttt: true });
+		const w = submoduleWorktree(top, modules);
+		const base = path.join(w, ".ttt");
+		const old = path.join(home, "projects", sha(w));
 		mkdirSync(old, { recursive: true });
 		writeFileSync(path.join(old, "config.toon"), "old config\n");
 		writeFileSync(path.join(old, "local.toon"), "old local\n");
 		writeFileSync(path.join(old, ".env"), "TOKEN_VAR=x\n");
 		// A run stopped after config.toon moved, and a new config was written
-		const fresh = path.join(home, "projects", storeKey(s));
+		const fresh = path.join(home, "projects", storeKey(sub));
 		mkdirSync(fresh, { recursive: true });
 		writeFileSync(path.join(fresh, "config.toon"), "new config\n");
 

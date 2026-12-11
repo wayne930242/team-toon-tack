@@ -46,8 +46,10 @@ const rootOf = (base: string) =>
 
 /**
  * The project a workspace belongs to, as the work store keys it: the main
- * checkout of a linked worktree, the superproject of a submodule checkout,
- * else the folder itself. Read from files only, no process spawned.
+ * checkout of a linked worktree, the superproject of a submodule checkout
+ * (unless the submodule's main checkout holds its own .ttt: a separate
+ * workspace keeps its own settings and store), else the folder itself.
+ * Read from files only, no process spawned.
  */
 function projectKey(base: string) {
 	return projectRoot(rootOf(base)).root;
