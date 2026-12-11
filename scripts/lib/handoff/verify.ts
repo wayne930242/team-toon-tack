@@ -6,6 +6,7 @@
  * never posted as "reported". Git runs in `cwd`, the checkout of the branch.
  */
 import { spawnSync } from "node:child_process";
+import { gitChildEnv } from "../git-env.js";
 import type { ErrorCode } from "../machine/index.js";
 import type { HandoffTest } from "./block.js";
 
@@ -29,6 +30,7 @@ interface GitRun {
 function git(args: string[], cwd: string): GitRun {
 	const run = spawnSync("git", args, {
 		cwd,
+		env: gitChildEnv(),
 		stdio: ["ignore", "pipe", "pipe"],
 	});
 	// spawnSync without an encoding keeps the bytes; each stream is decoded once
@@ -137,6 +139,8 @@ export interface PullRequestRead {
 	branch: string;
 	/** Its head branch is in the configured repo, not a fork */
 	sameRepo: boolean;
+	/** When supplied, the current full head reported by the provider. */
+	headSha?: string;
 }
 
 /** Refused unless PR `number` is open with `branch` as its head branch. */
@@ -144,6 +148,7 @@ export function verifyPullRequest(
 	number: number,
 	branch: string,
 	pr: PullRequestRead | null,
+	head?: string,
 ): number {
 	if (!pr)
 		throw new HandoffRefusal(
@@ -159,6 +164,12 @@ export function verifyPullRequest(
 	if (pr.branch !== branch) {
 		throw new HandoffRefusal(
 			`--pr ${number} is the pull request of ${pr.branch}, not ${branch}.`,
+		);
+	}
+	if (pr.headSha !== undefined && pr.headSha !== head) {
+		throw new HandoffRefusal(
+			`--pr ${number} does not hold the verified origin head.`,
+			"conflict",
 		);
 	}
 	return number;

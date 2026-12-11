@@ -31,6 +31,8 @@ export interface ForgeClaimIssue {
 	removeLabel(name: string): Promise<void>;
 	addAssignee(login: string): Promise<void>;
 	removeAssignee(login: string): Promise<void>;
+	/** Roll back acknowledged changes when the provider needs fresh, validated reads independent of claim eligibility. */
+	compensate?(): Promise<void>;
 }
 
 export interface ClaimRules {
@@ -107,7 +109,8 @@ export async function claimOnForge(
 	) => {
 		const code = errorCode ? { errorCode } : {};
 		try {
-			await undo(current);
+			if (issue.compensate) await issue.compensate();
+			else await undo(current);
 		} catch (error) {
 			return {
 				kind: "refused" as const,
@@ -132,12 +135,18 @@ export async function claimOnForge(
 			};
 		return refuse(
 			reasonOf(error),
-			await issue.read().catch(() => null),
+			issue.compensate ? null : await issue.read().catch(() => null),
 			classify(error).code,
 		);
 	}
 
-	const after = await issue.read();
+	let after: ClaimRead | null;
+	try {
+		after = await issue.read();
+	} catch (error) {
+		if (!issue.compensate) throw error;
+		return refuse(reasonOf(error), null, classify(error).code);
+	}
 	if (!after) return { kind: "refused", reason: "it is gone at the source" };
 	const newcomer = newcomerIn(after);
 	if (newcomer) {

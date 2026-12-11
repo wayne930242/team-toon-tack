@@ -50,6 +50,9 @@ export interface InitOptions {
 	appSlug?: string;
 	shareProject?: boolean;
 	project?: string;
+	/** Plane: the workspace slug and API origin. */
+	workspace?: string;
+	baseUrl?: string;
 	portable?: ProjectSettings;
 	force?: boolean;
 	interactive?: boolean;

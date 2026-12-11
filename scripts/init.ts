@@ -56,6 +56,8 @@ async function init() {
 		return;
 	}
 	let options = parseArgs(args);
+	if (options.source && SOURCES[options.source].standalone)
+		await SOURCES[options.source].loadInit();
 	const paths = getPaths({ search: false });
 	if (isResolveInit("init", args)) {
 		checkedProject(paths);
@@ -67,6 +69,13 @@ async function init() {
 	checkLegacyPersonal(paths);
 	const original = readProject(paths.projectPath);
 	const prior = storedLocal(paths.localPath);
+	const requestedPrivate =
+		options.source && SOURCES[options.source].privateSettings;
+	if (requestedPrivate && (options.shareProject || original))
+		throw new TttError(
+			"refused",
+			"This source requires private settings; shared project settings are not supported.",
+		);
 	if (!original && prior?.project_target)
 		throw new TttError(
 			"not_found",
@@ -240,6 +249,20 @@ async function init() {
 		return;
 	}
 	const source = await selectTaskSource(options);
+	const entry = SOURCES[source];
+	if (entry.privateSettings) {
+		if (options.shareProject || original)
+			throw new TttError(
+				"refused",
+				"This source requires private settings; shared project settings are not supported.",
+			);
+		options.shareProject = false;
+	} else if (options.workspace !== undefined || options.baseUrl !== undefined) {
+		throw new TttError(
+			"usage",
+			"--workspace and --base-url require a source that uses them (Plane).",
+		);
+	}
 	if (
 		((options.json && !isJsonMode()) ||
 			options.createLabels ||
@@ -252,14 +275,14 @@ async function init() {
 			"usage",
 			"--json and label creation options require --source github or --source gitlab.",
 		);
+	const flow = await entry.loadInit();
 	ensurePersonalDir(personal);
-	await mergeLegacyEnv();
+	if (!entry.privateSettings) await mergeLegacyEnv();
 	const initPaths: InitPaths = {
 		...out,
 		persist,
 		legacyConfigPath: legacy ? paths.configPath : undefined,
 	};
-	const flow = await SOURCES[source].loadInit();
 	await flow(options, initPaths);
 }
 // A plain error init throws refuses an option or a setting: usage

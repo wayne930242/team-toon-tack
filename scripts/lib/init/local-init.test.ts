@@ -16,6 +16,8 @@ describe("local init", () => {
 			"local",
 			"github",
 			"gitlab",
+			"forgejo",
+			"plane",
 		]);
 	});
 

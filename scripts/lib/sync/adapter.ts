@@ -58,6 +58,8 @@ export interface AdapterSyncHooks {
 	noun: { one: string; many: string };
 	/** Lines printed when the adapter cannot connect */
 	connectionHelp: string[];
+	/** Destination a scoped pull must still have when it saves. */
+	cacheTarget?: string;
 	/** The cycle a source without cycles stands in for (a board, a repo) */
 	cycleOf: (
 		teamId: string,
@@ -335,6 +337,9 @@ export async function syncThroughAdapter(
 					),
 					...assigneeFields(issue, userEmails),
 					...(issue.ref ? { ref: { ...issue.ref } } : {}),
+					...(issue.sourceBinding
+						? { sourceBinding: issue.sourceBinding }
+						: {}),
 					priority: issue.priority,
 					labels: issue.labels,
 					description: issue.description,
@@ -347,15 +352,19 @@ export async function syncThroughAdapter(
 		}
 
 		const cycle = hooks.cycleOf(teamId, config.teams[localConfig.team]?.name);
-		await saveSynced(cycle, {
-			base: existingData,
-			reads,
-			keepAsIs: new Set(keptAsIs.map((t) => t.id)),
-			singleIssueId,
-			pushed,
-			priorityOrder: config.priority_order,
-			ctx: { mode: pullMode, transitions: statusTransitions, localConfig },
-		});
+		await saveSynced(
+			cycle,
+			{
+				base: existingData,
+				reads,
+				keepAsIs: new Set(keptAsIs.map((t) => t.id)),
+				singleIssueId,
+				pushed,
+				priorityOrder: config.priority_order,
+				ctx: { mode: pullMode, transitions: statusTransitions, localConfig },
+			},
+			hooks.cacheTarget,
+		);
 
 		if (singleIssueId) {
 			console.log(`\n✅ Synced ${noun.one} ${singleIssueId}.`);

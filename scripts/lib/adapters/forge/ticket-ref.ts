@@ -9,7 +9,7 @@ import type { TicketInput } from "../types.js";
 
 /** The one repo a forge workspace takes tickets from. */
 export interface ForgeRepo {
-	provider: "github" | "gitlab";
+	provider: "github" | "gitlab" | "forgejo";
 	host: string;
 	/** owner/name (GitHub) or the project path (GitLab) */
 	project: string;

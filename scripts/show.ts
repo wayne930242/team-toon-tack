@@ -287,6 +287,7 @@ async function searchIssuesFromRemote(
 		status: issue.status,
 		localStatus: "pending",
 		...assigneeFields(issue, me),
+		...(issue.sourceBinding ? { sourceBinding: issue.sourceBinding } : {}),
 		priority: issue.priority,
 		labels: issue.labels,
 		description: issue.description,
@@ -300,7 +301,7 @@ async function searchIssuesFromRemote(
 		const localById = new Map(data.tasks.map((task) => [task.id, task]));
 		for (const task of tasks) {
 			const local = localById.get(task.id);
-			if (local) {
+			if (local && local.sourceBinding === task.sourceBinding) {
 				carryLocalStatus(task, local);
 				task.estimate = local.estimate;
 			}
@@ -411,13 +412,15 @@ Examples:
 
 	// Find issue ID: Linear-style (MP-123) or Trello shortLink (8+ alphanumeric)
 	const showConfig = await loadConfig();
+	const entry = sourceOf(showConfig);
 	const issueArg = pickup
 		? args.find((arg) => !arg.startsWith("-"))
 		: args.find(
 				(arg, i) =>
 					!optionValues.has(i) &&
 					!arg.startsWith("-") &&
-					(arg.match(/^[A-Z]+-\d+$/i) ||
+					(entry.strictShowTicket ||
+						arg.match(/^[A-Z]+-\d+$/i) ||
 						arg.match(/^[A-Za-z0-9]{8,}$/) ||
 						BARE_NUMBER.test(arg) ||
 						sourceOf(showConfig).singleIssueId.test(arg)),
@@ -564,7 +567,7 @@ Examples:
 		const data = await loadCycleData();
 		if (data) {
 			const localTask = data.tasks.find((t) => t.id === task.id);
-			if (localTask) {
+			if (localTask && localTask.sourceBinding === task.sourceBinding) {
 				carryLocalStatus(task, localTask);
 				hasLocal = true;
 			}
@@ -645,7 +648,9 @@ async function showToon(issueId: string): Promise<void> {
 	}
 	const teamId = config.teams[localConfig.team]?.id ?? "";
 	const statuses = teamId ? await adapter.getStatuses(teamId) : [];
-	const local = (await loadCycleData())?.tasks.find((t) => t.id === issue.id);
+	const local = (await loadCycleData())?.tasks.find(
+		(t) => t.id === issue.id && t.sourceBinding === issue.sourceBinding,
+	);
 	const doc = ticketDocument(
 		issue,
 		statuses,

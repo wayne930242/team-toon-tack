@@ -204,6 +204,7 @@ export async function connectSource(
 			`❌ ${getSourceName(config)}: cannot claim (${target.reason}). No ticket claimed.`,
 		);
 	}
+	await target.value.adapter.verifyMutationActor?.();
 	return target.value;
 }
 
@@ -239,6 +240,11 @@ export async function readAtSource(
 			{ id: task.id },
 		);
 	}
+	if (task.sourceBinding !== issue.sourceBinding)
+		fail(
+			"conflict",
+			`Cached identity differs from the source for ${task.id}; sync the issue before claiming.`,
+		);
 	const assigned = assigneeFields(
 		issue,
 		getUserIdentities(config, localConfig),

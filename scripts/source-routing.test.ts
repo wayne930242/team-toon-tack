@@ -19,7 +19,13 @@ import {
 import { makeTrelloWorkspace } from "./test-support/trello-workspace.js";
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url));
-const EXEMPT = ["lib/adapters/", "lib/init/", "lib/migrate/", "test-support/"];
+const EXEMPT = [
+	"lib/adapters/",
+	"lib/init/",
+	"lib/migrate/",
+	"lib/plane/",
+	"test-support/",
+];
 const NAME_CHECK =
 	/(getSourceType\([^)]*\)|\bsourceType\b|source\?\.type)\s*[!=]==|[!=]==\s*(getSourceType\(|\bsourceType\b|[\w.]*source\?\.type)/;
 
@@ -53,7 +59,7 @@ test("no command compares the source type outside the adapters and the registry"
 
 /** Modules that belong to one provider: only the registry wires them in. */
 const PROVIDER_MODULE =
-	/from "[^"]*(?:-adapter|-init|sync\/linear|sync\/trello|sync\/github)\.js"/;
+	/from "[^"]*(?:-adapter|-init|sync\/linear|sync\/trello|sync\/github|plane\/(?:adapter|sync))\.js"/;
 
 test("the registry entry is each source's one wiring: adapter, init flow, sync, owner identity", () => {
 	for (const entry of Object.values(SOURCES)) {

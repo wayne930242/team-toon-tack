@@ -106,6 +106,17 @@ function setForgeOption(
 		flag === "--label-color" ? labelColor(value) : value;
 }
 
+function setPlaneOption(
+	options: InitOptions,
+	flag: string,
+	value: string | undefined,
+): void {
+	if (!value || value.startsWith("-"))
+		throw new TttError("usage", `${flag} needs a value.`);
+	if (flag === "--workspace") options.workspace = value;
+	else options.baseUrl = value;
+}
+
 function trelloId(value: string | undefined, flag: string): string {
 	if (!value || value.startsWith("--"))
 		throw new TttError("usage", `${flag} needs an ID.`);
@@ -156,6 +167,10 @@ export function parseArgs(args: string[]): InitOptions {
 				case "-l":
 					options.labels = value.split(",").map((l) => l.trim());
 					break;
+				case "--workspace":
+				case "--base-url":
+					setPlaneOption(options, key, value);
+					break;
 				default:
 					setLocalOption(options, key, value);
 					setForgeOption(options, key, value);
@@ -205,6 +220,10 @@ export function parseArgs(args: string[]): InitOptions {
 			case "--members":
 			case "--statuses":
 				setLocalOption(options, arg, args[++i]);
+				break;
+			case "--workspace":
+			case "--base-url":
+				setPlaneOption(options, arg, args[++i]);
 				break;
 			case "--repo":
 			case "--project":
@@ -344,6 +363,12 @@ GITLAB SOURCE (plain issues of one project, statuses from its labels):
   Without --project, the project of 'git remote get-url origin' on that host.
   The token needs the api scope. Whether an issue keeps several assignees is
   read from the plan; edit source.gitlab.multi_assignee if it is wrong.
+
+PLANE SOURCE (one private project; use PLANE_API_KEY, never a key flag):
+  --workspace <slug>    Plane workspace slug
+  --project <key|UUID>  One accessible project
+  --base-url <origin>   API origin (default: https://api.plane.so)
+  The PAT owner is the configured user. Shared project settings are not supported.
 
 FORGE LABELS AND OUTPUT (GitHub, GitLab):
   --create-labels         Create missing in-progress and in-review labels; bind

@@ -1,4 +1,5 @@
 import { encode } from "@toon-format/toon";
+import type { CommentTarget } from "./target.js";
 import { HandoffRefusal } from "./verify.js";
 
 export interface PreviewArgs {
@@ -29,13 +30,26 @@ export function printPreview(
 	body: string,
 	digest: string,
 	at: string,
+	target?: CommentTarget,
 ): void {
 	// TOON 2.1 preserves arbitrary comment bodies in a table cell.
-	if (args.toon) console.log(encode({ digest, at, comment: [{ body }] }));
-	else
+	if (args.toon)
 		console.log(
-			`${body}\ndigest: ${digest}\nat: ${at}\n\nNothing posted. To post this: ttt ${command} ... --digest ${digest} --at ${at}`,
+			encode({
+				digest,
+				at,
+				comment: [{ body }],
+				...(target ? { target } : {}),
+			}),
 		);
+	else {
+		const destination = target
+			? `\nTarget: ${target.origin} / ${target.workspace} / ${target.projectId} / ${target.ticket} (${target.sourceId}), actor ${target.actor}`
+			: "";
+		console.log(
+			`${body}${destination}\ndigest: ${digest}\nat: ${at}\n\nNothing posted. To post this: ttt ${command} ... --digest ${digest} --at ${at}`,
+		);
+	}
 }
 
 export function checkDigest(

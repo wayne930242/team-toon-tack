@@ -1,7 +1,6 @@
 import { parseArgs } from "node:util";
-import { createAdapter } from "./lib/adapters/index.js";
 import { commentAuthor } from "./lib/handoff/author.js";
-import { digestOf, localTimestamp, signedBy } from "./lib/handoff/block.js";
+import { localTimestamp, signedBy } from "./lib/handoff/block.js";
 import {
 	declarationBody,
 	parseDeclaration,
@@ -12,6 +11,11 @@ import {
 	printPreview,
 } from "./lib/handoff/preview.js";
 import { checkRisk } from "./lib/handoff/risk.js";
+import {
+	commentDigest,
+	readCommentTarget,
+	readPostingIssue,
+} from "./lib/handoff/target.js";
 import { HandoffRefusal } from "./lib/handoff/verify.js";
 import { reportError, result, writeErrorCode } from "./lib/machine/index.js";
 import { recordPostedRisk } from "./lib/order/risk.js";
@@ -66,32 +70,39 @@ async function declare(argv: string[]) {
 	const body = declarationBody({ ticket, by, at, risk });
 	if (parseDeclaration(body)?.risk !== risk)
 		throw new HandoffRefusal("the declaration would not read back as written");
-	const digest = digestOf(body);
-	const output = { ticket, at, digest, risk };
+	const approval = await readCommentTarget(config, ticket);
+	const digest = commentDigest(body, approval?.target);
+	const output = {
+		ticket,
+		at,
+		digest,
+		risk,
+		...(approval ? { target: approval.target } : {}),
+	};
 	if (args.dryRun) {
-		printPreview(args, "declare", body, digest, at);
+		printPreview(args, "declare", body, digest, at, approval?.target);
 		result({ ...output, body, posted: false, dryRun: true });
 		return;
 	}
 	checkDigest(args.digest, digest);
-	const adapter = createAdapter(config);
-	const issue = await adapter.searchIssue(ticket);
-	if (!issue)
-		throw new HandoffRefusal(`${ticket} not found at the source.`, "not_found");
+	const { adapter, issue } =
+		approval ?? (await readPostingIssue(config, ticket));
 	const author = commentAuthor(config);
 	const alreadyPosted =
 		issue.comments?.some(
-			(c) => c.body === body && signedBy(c, by, author(c)),
+			(c) =>
+				(approval ? c.body.trimEnd() === body.trimEnd() : c.body === body) &&
+				signedBy(c, by, author(c)),
 		) ?? false;
 	if (!alreadyPosted) {
-		const post = await adapter.addComment(issue.sourceId, body);
+		const post = await adapter.addComment(issue.sourceId, body, issue.id);
 		if (!post.success)
 			throw new HandoffRefusal(
 				`posting the declaration failed: ${post.error}`,
 				writeErrorCode(post),
 			);
 	}
-	await recordPostedRisk(config, adapter, issue.id);
+	if (!approval) await recordPostedRisk(config, adapter, issue.id);
 	console.error(
 		`${ticket}: risk declaration ${alreadyPosted ? "posted already; nothing posted" : "posted"}.`,
 	);

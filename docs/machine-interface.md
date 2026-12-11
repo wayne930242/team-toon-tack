@@ -167,7 +167,7 @@ These commands printed JSON before the envelope existed. On success they print t
 |-------|------|
 | `initialized` | boolean |
 | `aborted` | boolean, only when the overwrite was declined |
-| `source` | `linear`, `trello`, `local`, `github`, or `gitlab` |
+| `source` | `linear`, `trello`, `local`, `github`, `gitlab`, or `plane` |
 | `team` | string |
 | `user` | string or string[] |
 | `shared` | boolean: `project.toon` is shared |

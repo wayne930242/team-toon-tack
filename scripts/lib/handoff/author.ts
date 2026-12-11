@@ -17,9 +17,22 @@ import type { SourceComment } from "../adapters/types.js";
 export function commentAuthor(
 	config: Config,
 ): (comment: SourceComment) => string | undefined {
-	const { ownerIdentity } = sourceOf(config);
+	const { standalone, ownerIdentity } = sourceOf(config);
 	const users = Object.values(config.users ?? {});
 	return (comment) => {
+		if (standalone) {
+			const login = comment.user;
+			if (!login || comment.authorId === undefined) return undefined;
+			const configured = users.find(
+				(u) =>
+					typeof u.login === "string" &&
+					u.login.toLowerCase() === login.toLowerCase(),
+			);
+			return configured?.id === undefined ||
+				String(configured.id) === comment.authorId
+				? login
+				: undefined;
+		}
 		if (comment.authorId === undefined) return comment.user;
 		const user = users.find((u) => u.id === comment.authorId);
 		return user ? ownerIdentity(user) : undefined;

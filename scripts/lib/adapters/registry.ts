@@ -6,9 +6,12 @@
  * so a new source is one entry here and one adapter.
  */
 import type { Config, LocalConfig, UserConfig } from "../../utils.js";
+import type { CommentTarget } from "../handoff/target.js";
 import type { InitOptions, InitPaths } from "../init/types.js";
-import { exitAs } from "../machine/index.js";
+import { exitAs, TttError } from "../machine/index.js";
 import { registerSecret } from "../machine/redact.js";
+import { ISSUE_KEY } from "../plane/http.js";
+import { planeConfigOf, planeTicketId } from "../plane/scope.js";
 import type { SyncOptions } from "../sync/linear.js";
 import { workspaceTransport } from "./forge/auth.js";
 import { forgeCapabilities, forgeMissingCapability } from "./forge/entry.js";
@@ -18,11 +21,24 @@ import {
 	type ForgeRepo,
 	parseForgeTicket,
 } from "./forge/ticket-ref.js";
+import { ForgejoAdapter } from "./forgejo-adapter.js";
+import {
+	forgejoIdentity,
+	forgejoLabelsOf,
+	forgejoRepoOf,
+	parseForgejoTicket,
+	requirePersonalForgejoConfig,
+} from "./forgejo-config.js";
 import { GitHubAdapter } from "./github-adapter.js";
 import { GitLabAdapter } from "./gitlab-adapter.js";
 import { LinearAdapter } from "./linear-adapter.js";
 import { searchLinearText } from "./linear-text-search.js";
 import { LocalAdapter } from "./local-adapter.js";
+import {
+	describePlane,
+	planeAdapter,
+	planeCommentTarget,
+} from "./plane-entry.js";
 import { TrelloAdapter } from "./trello-adapter.js";
 import type {
 	IssueTextSearch,
@@ -80,7 +96,17 @@ export type Syncer = (
 	options: SyncOptions,
 ) => Promise<void>;
 
+/** Sources that work on explicit issues, without a local cycle or work orders. */
+export interface StandaloneSource {
+	identityOf(
+		config: Config,
+		local: LocalConfig,
+	): { login: string; id?: string };
+	requirePersonalConfig(): void;
+}
+
 export interface SourceEntry {
+	standalone?: StandaloneSource;
 	type: TaskSourceType;
 	/** The source's name in messages ("Linear: MP-1 → Done") */
 	name: string;
@@ -103,6 +129,16 @@ export interface SourceEntry {
 	createAdapter: (config: Config) => TaskSourceAdapter;
 	/** Search titles and descriptions across configured teams, when supported. */
 	searchText?: (options: IssueTextSearch) => Promise<SourceIssue[]>;
+	/** The source takes settings only from personal init, never project.toon. */
+	privateSettings?: boolean;
+	/** No inferred, local-only or work-order claims. */
+	explicitRemoteClaim?: boolean;
+	/** When show takes a positional, always validate it as a source ticket. */
+	strictShowTicket?: boolean;
+	/** When present, approved comments bind to the live issue and authenticated actor. */
+	commentApprovalTarget?: (config: Config, issue: SourceIssue) => CommentTarget;
+	/** Workspace metadata for offline capabilities. */
+	describe?: (config: Config) => { project: string; key: string; auth: string };
 	/** The init flow, loaded when `ttt init` runs */
 	loadInit: () => Promise<InitFlow>;
 	/** The sync, loaded when `ttt sync` runs; null when there is nothing to pull */
@@ -382,6 +418,98 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 		loadSync: async () => (await import("../sync/gitlab.js")).syncGitLab,
 		ownerIdentity: byLogin,
 	},
+	forgejo: {
+		type: "forgejo",
+		name: "Forgejo",
+		standalone: {
+			identityOf: forgejoIdentity,
+			requirePersonalConfig: requirePersonalForgejoConfig,
+		},
+		menu: {
+			label: "Forgejo (manual setup)",
+			description:
+				"Standalone issue reads, claims and confirmed handoffs in one repository",
+		},
+		singleIssueId: FORGE_TICKET_INPUT,
+		parseTicketInput: (input, config) =>
+			parseForgejoTicket(input, forgejoRepoOf(config)),
+		capabilitiesOf: (config) => ({
+			...forgeCapabilities(forgejoLabelsOf(config), {
+				parents: false,
+				cancels: () => false,
+				multiAssignee: true,
+			}),
+			reviews: false,
+			pullDescriptions: false,
+		}),
+		createAdapter: (config) => {
+			requirePersonalForgejoConfig();
+			return new ForgejoAdapter(forgejoRepoOf(config), forgejoLabelsOf(config));
+		},
+		missingCapability: (capability) =>
+			capability === "claims"
+				? "set source.forgejo.labels.in_progress to an existing non-exclusive repository label"
+				: undefined,
+		loadInit: async () => {
+			throw new TttError(
+				"refused",
+				"Forgejo requires private configuration; ttt init is not supported.",
+			);
+		},
+		loadSync: async () => async () => {
+			throw new TttError(
+				"refused",
+				"Forgejo standalone workspaces do not support ttt sync.",
+			);
+		},
+		ownerIdentity: byLogin,
+	},
+	plane: {
+		type: "plane",
+		name: "Plane",
+		menu: {
+			label: "Plane (preview)",
+			description: "Work items in one Plane project, using a personal API key",
+		},
+		singleIssueId: ISSUE_KEY,
+		parseTicketInput: (input, config) => {
+			const id = planeTicketId(input, planeConfigOf(config));
+			return id
+				? { ok: true, id }
+				: {
+						ok: false,
+						reason:
+							"Use an issue identifier of the configured Plane project (e.g. DEV-42).",
+					};
+		},
+		capabilitiesOf: () => ({
+			cycles: false,
+			parents: false,
+			creatorFilter: false,
+			completionModes: false,
+			fullReadBack: false,
+			createNeedsCycleData: false,
+			appActor: false,
+			localBoard: false,
+			handsOutUnassigned: false,
+			claims: true,
+			reviews: false,
+			cancels: false,
+			priorities: false,
+			multiAssignee: true,
+			linearConfig: false,
+			pullDescriptions: false,
+		}),
+		createAdapter: planeAdapter,
+		loadInit: async () => (await import("../init/plane-init.js")).initPlane,
+		loadSync: async () => (await import("../plane/sync.js")).syncPlane,
+		ownerIdentity: (user) => user.id,
+		privateSettings: true,
+		explicitRemoteClaim: true,
+		strictShowTicket: true,
+		describe: describePlane,
+		commentApprovalTarget: planeCommentTarget,
+	},
 };
 
 /** The repo or project of a forge workspace; undefined on other sources. */
@@ -389,6 +517,7 @@ export function forgeRepoOf(config: Config): ForgeRepo | undefined {
 	const type = sourceOf(config).type;
 	if (type === "github") return githubRepoOf(config);
 	if (type === "gitlab") return gitlabProjectOf(config);
+	if (type === "forgejo") return forgejoRepoOf(config);
 	return undefined;
 }
 

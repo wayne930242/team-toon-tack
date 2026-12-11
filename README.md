@@ -2,7 +2,7 @@
 
 [繁體中文](./README.zh-TW.md) | English
 
-`ttt` is a task CLI for Linear, Trello, a local board, GitHub issues, or GitLab issues, built for coding agents such as Claude Code and Codex.
+`ttt` is a task CLI for Linear, Trello, a local board, GitHub issues, GitLab issues, or standalone Forgejo issues, built for coding agents such as Claude Code and Codex.
 Agents can read cycle data from a local TOON cache instead of making repeated API or MCP calls.
 
 ## Why ttt
@@ -204,6 +204,85 @@ The claim is the GitHub claim, with one change: GitLab's write sets the whole as
 On GitLab Free an issue keeps one assignee. Init reads the plan of the project's namespace and writes `source.gitlab.multi_assignee`; when GitLab does not show the plan, it writes `false`.
 With one assignee, a claim of an issue assigned to someone else is refused before any write, and refused again when someone was assigned between the claim's label write and its assignee write, so a claim never replaces another person.
 When `multi_assignee` is `true` but GitLab keeps only one assignee, the claim is refused, takes its label back, and names the key to set to `false`.
+
+### Forgejo (standalone)
+
+Use `ttt config paths` to find this workspace's personal configuration directory outside the checkout.
+Create these files there, not in the checkout or as a shared `.ttt/project.toon`:
+
+`config.toon`:
+
+```toon
+source:
+  type: forgejo
+  forgejo:
+    host: "https://forgejo.example.com"
+    repo: team/app
+    labels:
+      in_progress: doing
+users:
+  alice:
+    login: alice
+```
+
+`local.toon`:
+
+```toon
+current_user: alice
+```
+
+Supply a personal Forgejo token in the calling environment as `FORGEJO_TOKEN`, not in either file.
+TTT calls the Forgejo REST API directly, sends the token only in the Authorization header, and does not follow redirects.
+Set `FORGE_READ_ONLY=true` to allow reads and block all Forgejo writes before they are sent.
+The host must be an HTTPS origin, with HTTP allowed only for explicit loopback.
+For a private certificate authority, point `NODE_EXTRA_CA_CERTS` at its PEM file before starting TTT under Node; TLS verification stays enabled.
+For writes, the authenticated Forgejo login must match the configured login; if `users.<key>.id` is set, the numeric Forgejo user ID must also match.
+
+```bash
+ttt capabilities
+ttt show APP-42 --remote --toon
+ttt claim APP-42
+ttt handoff APP-42 --branch feat/example --head <sha> --pr 17 --next "Run integration" --dry-run --toon
+```
+
+Claim requires an existing, non-exclusive repository label for `in_progress` and an explicit issue ID.
+Forgejo replaces the whole assignee list and has no compare-and-set.
+TTT reads the current roster before each assignment write and checks the result, but a concurrent edit between the read and write can still be lost, including during claim cleanup.
+If a claim no longer qualifies, TTT refuses it, checks the issue again, and takes back only acknowledged changes it can identify safely.
+If cleanup cannot be verified, check the issue before repeating the claim.
+Handoff checks the Forgejo PR's full head SHA against the fetched origin head when `--pr` is supplied.
+To run from source, run `bun run build` in a trusted TTT source checkout with its dependencies and without any Forge or ticket credentials.
+From the ticket checkout, replace `ttt` with `node /absolute/ttt/dist/bin/cli.js`, using the absolute path to that trusted build.
+Do not run Bun or build TTT from the ticket checkout: Bun can load checkout startup configuration.
+An installed `ttt` command does not need this build step.
+After a person approves the exact preview, repeat the handoff with its `--digest` and `--at` in place of `--dry-run --toon`; the digest includes the target issue URL.
+Forgejo does not support `init`, `sync`, work orders, `done` or issue closure, `--release`, raw comments, or other issue mutations through TTT.
+Use the CLI directly; installed `pi-team-work` setup and routing do not support this source.
+
+### Plane (preview)
+
+Set `PLANE_API_KEY` in your environment to a personal API key belonging to an active member of the project.
+ttt stores the target and the key owner's ID in private settings, never the key.
+
+```bash
+ttt init --source plane --workspace lab --project DEV -y
+ttt sync
+ttt show DEV-42 --remote
+ttt claim DEV-42
+ttt comment DEV-42 -m "Verified the fix"
+```
+
+For a self-hosted instance, pass its HTTPS API origin with `--base-url`.
+Use a project key or UUID at init, and the full issue key (such as `DEV-42`) in ticket commands.
+`ttt show` reads the local cache; add `--remote` for live data and comments.
+The default list and pull track the PAT owner's issues; `sync --all` lifts the status filter, not the assignee filter.
+Use a standalone `ttt handoff` preview and its digest to post a verified handoff comment.
+
+An explicit claim moves a backlog or unstarted item to a started state and assigns it to the PAT owner.
+ttt refuses items already assigned to another member, but Plane does not provide a conditional claim, so another write can race the last read.
+If a write fails with an unknown outcome, read the issue before retrying.
+This preview does not support shared settings, OAuth, cycles, attachments, parent or relation edits, work-order automation, releasing a claim, or pushing changes with `sync --update`.
+Other issue mutations, including create, edit, assign, status changes outside claim, and close, are not supported.
 
 ### GitHub and GitLab labels
 

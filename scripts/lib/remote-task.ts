@@ -52,6 +52,7 @@ export function sourceIssueToTask(
 		// other sources stays as it was
 		...(issue.estimate !== undefined ? { points: issue.estimate } : {}),
 		...(issue.ref ? { ref: { ...issue.ref } } : {}),
+		...(issue.sourceBinding ? { sourceBinding: issue.sourceBinding } : {}),
 		...(issue.relations
 			? { relations: issue.relations.map((r) => ({ ...r })) }
 			: {}),

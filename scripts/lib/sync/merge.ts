@@ -159,6 +159,10 @@ export function mergeTicket(
 	reviewPushedAt?: string,
 ): Task | undefined {
 	if (!local) return base ? undefined : read.task;
+	// A source may bind an issue to a stronger identity than its display ID.
+	// Never carry local state to a different issue reusing that ID.
+	if (local.sourceBinding !== read.task.sourceBinding)
+		return local.sourceBinding !== base?.sourceBinding ? local : read.task;
 	const b = base as Fields | undefined;
 	const l = local as unknown as Fields;
 	const r = read.task as unknown as Fields;
@@ -321,23 +325,28 @@ export async function recordPushedReviews(
 export async function saveSynced(
 	cycle: { cycleId: string; cycleName: string },
 	input: Omit<MergeSyncInput, "local">,
+	expectedCacheTarget?: string,
 ): Promise<void> {
-	await writeTickets("sync", (current) => {
-		const merged = mergeSync({ ...input, local: current });
-		const held = new Map(current?.tasks.map((t) => [t.id, t]));
-		const after = new Set(merged.map((t) => t.id));
-		return {
-			cycle,
-			// A ticket kept as cycle.toon holds it is not written again
-			tickets: merged
-				.filter((t) => held.get(t.id) !== t)
-				.map((t) => ({
-					id: t.id,
-					fields: fieldsOf(t, WRITERS.sync),
-					add: t,
-				})),
-			remove: [...held.keys()].filter((id) => !after.has(id)),
-			sortedIds: merged.map((t) => t.id),
-		};
-	});
+	await writeTickets(
+		"sync",
+		(current) => {
+			const merged = mergeSync({ ...input, local: current });
+			const held = new Map(current?.tasks.map((t) => [t.id, t]));
+			const after = new Set(merged.map((t) => t.id));
+			return {
+				cycle,
+				// A ticket kept as cycle.toon holds it is not written again
+				tickets: merged
+					.filter((t) => held.get(t.id) !== t)
+					.map((t) => ({
+						id: t.id,
+						fields: fieldsOf(t, WRITERS.sync),
+						add: t,
+					})),
+				remove: [...held.keys()].filter((id) => !after.has(id)),
+				sortedIds: merged.map((t) => t.id),
+			};
+		},
+		expectedCacheTarget,
+	);
 }
