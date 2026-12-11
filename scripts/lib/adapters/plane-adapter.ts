@@ -516,6 +516,43 @@ export class PlaneAdapter implements TaskSourceAdapter {
 		);
 	}
 
+	private async estimatePointId(
+		project: string,
+		value: number,
+	): Promise<string> {
+		const path = this.projectPath(project);
+		const ident = this.identifier(project) ?? project;
+		const { estimate_id: scale } = await this.transport.get<{
+			estimate_id?: string | null;
+		}>(path, { fields: "estimate_id" });
+		if (!scale)
+			throw new TttError(
+				"refused",
+				`Plane project ${ident} has no active estimate scale.`,
+			);
+		if (!UUID.test(scale))
+			throw new TttError(
+				"network",
+				"Plane returned an invalid estimate scale id.",
+			);
+		const points = await this.transport.listAll<{ id: string; value: string }>(
+			`${path}estimates/${scale}/points/`,
+			{ fields: "id,value" },
+		);
+		const matches = points.filter((point) => point.value === String(value));
+		if (matches.length !== 1)
+			throw new TttError(
+				"refused",
+				`Plane project ${ident} has ${matches.length ? "more than one" : "no"} point with estimate value ${value}.`,
+			);
+		if (!UUID.test(matches[0].id))
+			throw new TttError(
+				"network",
+				"Plane returned an invalid estimate point id.",
+			);
+		return matches[0].id;
+	}
+
 	private async fields(project: string, value: UpdateIssueFields) {
 		const parent =
 			typeof value.parentIssueId === "string"
@@ -542,8 +579,10 @@ export class PlaneAdapter implements TaskSourceAdapter {
 							value.labelIds.map((id) => this.translate("labels", project, id)),
 						),
 			parent_id: parent ? parent.item : parent,
-			estimate:
-				value.estimate === undefined ? undefined : String(value.estimate),
+			estimate_point_id:
+				value.estimate === undefined
+					? undefined
+					: await this.estimatePointId(project, value.estimate),
 		};
 	}
 

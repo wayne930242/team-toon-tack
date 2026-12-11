@@ -190,6 +190,18 @@ async function planeFetch(
 					}
 				: { relation: env.MOCK_PLANE_RELATION ?? "admin" },
 		);
+	const estimate = project ? state.estimates[project] : undefined;
+	if (project && !itemRoute.length && method === "GET") {
+		const found = projects.find(({ id }) => id === project);
+		return found
+			? Response.json({ ...found, estimate_id: estimate?.id ?? null })
+			: problem(404, "unknown project");
+	}
+	if (project && itemRoute[0] === "estimates" && itemRoute[2] === "points") {
+		return estimate && itemRoute[1] === estimate.id
+			? page(estimate.points, q)
+			: problem(404, "unknown estimate scale");
+	}
 	if (project && itemRoute[0] === "states")
 		return page(state.states[project] ?? [], q);
 	if (project && itemRoute[0] === "labels") return page(state.labels, q);
@@ -211,6 +223,21 @@ async function planeFetch(
 	if (route[0] === "work-item-relation-definitions")
 		return page([{ id: uuid(501), outward: "Relates To", is_active: true }], q);
 	if (!workItem) return problem(404, "unknown fixture API route");
+	if (body?.estimate !== undefined)
+		return problem(
+			400,
+			"estimate must be sent as estimate_point_id",
+			"invalid_request",
+		);
+	const point = estimate?.points.find(
+		({ id }) => id === body?.estimate_point_id,
+	);
+	if (body?.estimate_point_id !== undefined && !point)
+		return problem(
+			400,
+			"estimate point belongs to another scale",
+			"invalid_request",
+		);
 	if (!match && method === "POST" && project) {
 		const n = Math.max(0, ...state.rows.map((row) => row.sequence_id)) + 1;
 		const ident =
@@ -222,10 +249,7 @@ async function planeFetch(
 			state_id: String(body?.state_id ?? state.states[project]?.[1]?.id),
 			description_html: body?.description_html as string,
 			...(body?.parent_id ? { parent_id: String(body.parent_id) } : {}),
-			estimate_point:
-				body?.estimate === undefined
-					? undefined
-					: { value: String(body.estimate) },
+			estimate_point: point && { value: point.value },
 		});
 		state.rows.push(row);
 		persist(state);
@@ -293,8 +317,7 @@ async function planeFetch(
 			lastPatch = row.id;
 			if (!env.MOCK_PLANE_LOSE_PATCH) {
 				Object.assign(row, body);
-				if (body?.estimate !== undefined)
-					row.estimate_point = { value: String(body.estimate) };
+				if (point) row.estimate_point = { value: point.value };
 			}
 			persist(state);
 			return new Response(null, { status: 204 });

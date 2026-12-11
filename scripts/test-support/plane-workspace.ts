@@ -22,6 +22,10 @@ export const ENG = uuid(1),
 	PEER = uuid(5),
 	LABEL = uuid(6),
 	CYCLE = uuid(7);
+export const ENG_ESTIMATE = uuid(601),
+	ENG_TWO = uuid(602),
+	QA_ESTIMATE = uuid(603),
+	QA_TWO = uuid(604);
 export const eng = (n: number) => uuid(10 + n);
 export const qa = (n: number) => uuid(20 + n);
 export const item = (n: number) => uuid(100 + n);
@@ -98,6 +102,10 @@ export interface PlaneMockState {
 	cycles: PlaneCycle[];
 	labels: { id: string; name: string; color: string }[];
 	cycleItems?: string[];
+	estimates: Record<
+		string,
+		{ id: string; points: { id: string; value: string }[] }
+	>;
 }
 
 export interface PlaneRequest {
@@ -136,6 +144,10 @@ export function makePlaneWorkspace(
 			attachments: {},
 			cycles: [],
 			labels: [{ id: LABEL, name: "Ship it", color: "red" }],
+			estimates: {
+				[ENG]: { id: ENG_ESTIMATE, points: [{ id: ENG_TWO, value: "2" }] },
+				[QA]: { id: QA_ESTIMATE, points: [{ id: QA_TWO, value: "2" }] },
+			},
 		};
 		options.configure?.(state);
 		writeFileSync(statePath, JSON.stringify(state));

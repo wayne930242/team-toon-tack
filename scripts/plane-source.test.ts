@@ -20,6 +20,8 @@ import {
 	attachment,
 	CYCLE,
 	ENG,
+	ENG_ESTIMATE,
+	ENG_TWO,
 	editState,
 	eng,
 	item,
@@ -31,6 +33,8 @@ import {
 	planeItem,
 	planeTask,
 	QA,
+	QA_ESTIMATE,
+	QA_TWO,
 	qa,
 	readToon,
 	runPlane,
@@ -841,6 +845,60 @@ test("Plane handoffs keep admissible evidence across separate trust lists and re
 	expect(posts(second.requests)).toEqual([]);
 });
 
+test("Plane estimate writes use the active scale's point UUID in the target project", async () => {
+	const qaItem = planeItem(7, {
+		identifier: "QA-7",
+		project_id: QA,
+		state_id: qa(1),
+	});
+	const ws = makePlaneWorkspace({ rows: [planeItem(1), qaItem] });
+	const create = await runPlane(ws, [
+		"create",
+		"-t",
+		"Sized",
+		"--estimate",
+		"2",
+		"--json",
+	]);
+	result(create);
+	expect(posts(create.requests)[0].body).toMatchObject({
+		estimate_point_id: ENG_TWO,
+	});
+	expect(posts(create.requests)[0].body).not.toHaveProperty("estimate");
+	expect(
+		api(create.requests).some(({ path }) =>
+			path.endsWith(`/${ENG}/estimates/${ENG_ESTIMATE}/points/`),
+		),
+	).toBe(true);
+
+	const edit = await runPlane(ws, [
+		"edit",
+		"QA-7",
+		"--estimate",
+		"2",
+		"--json",
+	]);
+	result(edit);
+	expect(patches(edit.requests).map(({ body }) => body)).toEqual([
+		{ estimate_point_id: QA_TWO },
+	]);
+	expect(
+		api(edit.requests).some(({ path }) =>
+			path.endsWith(`/${QA}/estimates/${QA_ESTIMATE}/points/`),
+		),
+	).toBe(true);
+
+	for (const args of [
+		["create", "-t", "Never created"],
+		["edit", "QA-7", "--title", "Never changed"],
+	]) {
+		const refused = await runPlane(ws, [...args, "--estimate", "99", "--json"]);
+		result(refused, 3);
+		expect(refused.stdout).toContain("no point with estimate value 99");
+		expect(refused.requests.every(({ method }) => method === "GET")).toBe(true);
+	}
+});
+
 test("Plane searches decoded descriptions, rejects partial create retry, and supports edits, assign and cancel", async () => {
 	const other = planeItem(2, {
 		name: "Other",
@@ -889,7 +947,7 @@ test("Plane searches decoded descriptions, rejects partial create retry, and sup
 	expect(create.stdout).toContain("Do not recreate it");
 	expect(posts(create.requests)[0].body).toMatchObject({
 		parent_id: item(1),
-		estimate: "2",
+		estimate_point_id: ENG_TWO,
 	});
 	const edit = await runPlane(ws, [
 		"edit",

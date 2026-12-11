@@ -359,11 +359,9 @@ async function createEdit(s: Sandbox) {
 		name: "Live numeric",
 		type: "points",
 	});
-	const point = await api.json<{ id: string }>(
-		"POST",
-		`${proj}estimates/${estimate.id}/points/`,
-		{ value: "2" },
-	);
+	await api.json("POST", `${proj}estimates/${estimate.id}/points/`, {
+		value: "2",
+	});
 	await api.json("PATCH", proj, { estimate_id: estimate.id });
 	const [selected, points] = await Promise.all([
 		api.json<{ estimate_id?: string }>("GET", proj, undefined, {
@@ -411,23 +409,6 @@ async function createEdit(s: Sandbox) {
 	const validation = ws
 		.attempts()
 		.flatMap(({ invalidFields }) => invalidFields ?? []);
-	if (created.status !== 0 && validation.includes("estimate")) {
-		for (const [field, value] of [
-			["estimate", "2"],
-			["estimate_point_id", point.id],
-		] as const) {
-			const probe = await api.request(
-				"POST",
-				items(p),
-				{},
-				{ name: `Live probe ${field}`, [field]: value },
-			);
-			console.log(
-				`Independent Plane create with ${field}: HTTP ${probe.status}`,
-			);
-			await probe.body?.cancel();
-		}
-	}
 	ok(
 		created,
 		`create with parent, priority, label, and estimate (validation fields: ${validation.join(", ") || "none"})`,

@@ -450,13 +450,19 @@ Posts `comment_html = textToHtml(body)`, with the default access (`INTERNAL`).
   - Labels: config, then Plane. An unknown name exits **7** (`create.ts:216-224`).
   - `--parent`: looked up first; not found → 7.
   - Current cycle: read live.
-- Then `POST` the work item, with `estimate` as the point value; a 400 → exit 3 and nothing is created. Then, if a cycle is current, `POST …/cycles/{c}/work-items/ {add:[id]}`.
+- With `--estimate`, read the target project's `estimate_id` and list that scale's points.
+  Match the CLI value to exactly one point value and send its UUID as `estimate_point_id`; Plane Cloud rejects the raw `estimate` value.
+  If there is no active scale or no unique match, exit 3 without writing.
+- Then `POST` the work item; a 400 → exit 3 and nothing is created.
+  If a cycle is current, `POST …/cycles/{c}/work-items/ {add:[id]}`.
 - **Partial create (F023).** When the item exists but the cycle add fails, the adapter returns `{success:false, created:true, issue}`. `submitCreate` gains a branch for that case (shared, so other sources get it too) that prints `Created <id>, but <step> failed: <error>. Do not recreate it; add it to the cycle in Plane.`, exits with the failure's code, and puts `{created: true, id, sourceId}` in the error details. Today that branch prints no identifier (`create.ts:412-421`).
 - CLI example: `ttt create -t "Fix login" --parent ENG-40 -p 2`. `-p` takes 0–4 (`create.ts:76-80`).
 
 ### `ttt edit <id>`
 
 - Fields as today: `--title`, `--description` (codec), `--priority`, `--estimate`. `--label` resolves names from `config.toon` only, and warns about and skips unknown names (`scripts/edit.ts:239-259`).
+- Resolve `--estimate` as in create, using the item's project rather than the configured dev project.
+  A missing or ambiguous point refuses the edit before any write.
 - The field `PATCH` comes first, then the relations in argument order. Each looks up the other ticket (not found → 7). The first failure exits with its code, and earlier writes stay (`edit.ts:122-151,354-368`).
 - `--blocks` and `--blocked-by` create a dependency (`blocking` / `blocked_by`).
 - `--related`: ttt finds the active definition whose `outward` label equals `relates to`, case-insensitive, and sends **that definition's stored label** as `direction`, because Plane matches `direction` exactly and case-sensitively. No definition → exit 3 after the field PATCH.
