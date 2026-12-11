@@ -231,7 +231,8 @@ Init refuses any project, state, or label name with a non-bare-origin URL (exit 
 ## Live script
 
 `live/plane-sandbox.ts` creates `ttt-live-<slice>-<yyyymmddHHMM>` (identifier `TL<ddHHMM>`) in `PLANE_LIVE_WORKSPACE`, seeds it, and deletes it in `finally`. The prefix guard and `--sweep` behave as `live/sandbox.ts` does.
-Slice 7 needs a second member's key in `PLANE_LIVE_SECOND_KEY` to edit a comment; without it, the slice fails rather than skipping.
+Slice 7 edits the comment with its author's key and checks that the unchanged block is no longer trusted.
+Slice 8 requires a second workspace member's key in `PLANE_LIVE_SECOND_KEY` and fails if the member cannot create the private project.
 Saved fixtures strip query strings.
 `live/plane.live.ts --slice <n>` asserts each pass condition from the spec's §Live slices.
 

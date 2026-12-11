@@ -48,7 +48,6 @@ import {
 	ROOT,
 	readItem,
 	Sandbox,
-	SECOND_EMAIL,
 	states,
 	ticketId,
 	type Workspace,
@@ -594,21 +593,21 @@ async function identity(s: Sandbox) {
 			c.authorId === me.id ? owner?.email : undefined,
 		);
 	check(latest(c) === risk, "unmodified marker is trusted");
-	const second =
-		s.second ??
-		fail("PLANE_LIVE_SECOND_KEY is required to edit another member’s comment");
-	const peer = await second.json<PlaneUser>("GET", PERSON);
-	check(
-		peer.email === SECOND_EMAIL && peer.id !== me.id,
-		"editor is the independent second member",
-	);
-	await second.json("PATCH", `${itemPath(p, row)}comments/${c.id}/`, {
-		comment_html: `${c.comment_html}<p>Second member edited this.</p>`,
+	await s.owner.json("PATCH", `${itemPath(p, row)}comments/${c.id}/`, {
+		comment_html: `${c.comment_html}<p>The author edited this.</p>`,
 	});
 	const [edited] = await comments(s.owner, p, row);
 	check(
-		!!edited.edited_at && edited.actor_id === me.id && !latest(edited),
-		"edited_at is present and the block is no longer trusted",
+		edited?.id === c.id && edited.actor_id === me.id && !!edited.edited_at,
+		"the same author and comment ID read back with edited_at",
+	);
+	deepStrictEqual(
+		parseDeclaration(decodedHtml(edited.comment_html ?? "", SANDBOX)),
+		block,
+	);
+	check(
+		!latest(edited),
+		"the unchanged block is no longer trusted after its author’s edit",
 	);
 }
 
