@@ -1,6 +1,6 @@
-Status: proposed
-Approved at:
-Approved from:
+Status: approved
+Approved at: 2026-12-10
+Approved from: boss "ask fable to review then start" + "I don't use Fable now, use astra instead"; "Keep looping until P0/P1=0"; Astra re-check 10 (6ca9834): Blocking P0=0 P1=0
 
 # Plane Cloud source: specification
 
