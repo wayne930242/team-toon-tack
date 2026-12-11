@@ -160,9 +160,11 @@ export class BoardStore {
 	/** Write the board definition, keeping the rest of `ext.ttt`. */
 	async setBoardDef(def: LocalBoardDef): Promise<void> {
 		await refuseDuringMigration(this.baseDir);
-		const info = await this.info();
-		const ttt = (info?.ext.ttt as Record<string, unknown> | undefined) ?? {};
-		await this.store.setExt("ttt", { ...ttt, board: def });
+		// Under the store lock: a concurrent write of another ext.ttt key stays
+		await this.store.updateExt("ttt", (old) => ({
+			...(old ?? {}),
+			board: def,
+		}));
 	}
 }
 
