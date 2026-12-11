@@ -293,6 +293,8 @@ async function planeFetch(
 	if (!row || row.archived_at) return problem(404, "ticket not found");
 	const sub = itemRoute[2];
 	if (!sub) {
+		if (expanded(state, row).state?.group === "triage")
+			return problem(404, "triage work item is not served by this route");
 		if (method === "GET") {
 			if (observed && env.MOCK_PLANE_VANISH_AFTER_PATCH)
 				return problem(404, "ticket vanished");

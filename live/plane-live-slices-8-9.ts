@@ -41,7 +41,7 @@ export const testing = (api: Api, p: Project) =>
 
 export async function completion(s: Sandbox, promote = false) {
 	const api = s.owner;
-	const dev = await s.project(api, 2, { intake_view: true });
+	const dev = await s.project();
 	const qa = await s.project();
 	const member =
 		s.second ??
@@ -132,17 +132,6 @@ export async function completion(s: Sandbox, promote = false) {
 	const childArgs = { parent_id: parent.id, state_id: devStarted.id };
 	const c1 = await item(api, dev, "Child one", childArgs);
 	const c2 = await item(api, dev, "Child two (restricted)", childArgs);
-	const intake = await api.json<{ work_item_id: string }>(
-		"POST",
-		`${projectPath(dev)}intake-issues/`,
-		{ name: "Triage child" },
-	);
-	const triage = await readItem(api, dev, { ...c1, id: intake.work_item_id });
-	check(
-		triage.state?.group === "triage",
-		"real intake work item has triage state",
-	);
-	await api.json("PATCH", itemPath(dev, triage), { parent_id: parent.id });
 	const audiences = `${ROOT}audiences/`;
 	const audience = await api.json<{
 		id: string;
@@ -178,10 +167,10 @@ export async function completion(s: Sandbox, promote = false) {
 			fields: "id,identifier,state_id,project_id,archived_at,is_draft",
 		});
 		check(
-			[c1, c2, triage, privateChild].every(({ id }) =>
+			[c1, c2, privateChild].every(({ id }) =>
 				children.some((child) => child.id === id),
-			) && children.length === 4,
-			"owner/admin listing contains ordinary, restricted, triage, and unjoined-private children",
+			) && children.length === 3,
+			"owner/admin listing contains ordinary, restricted, and unjoined-private children",
 		);
 		const setup = (ws: Workspace, mode: CompletionMode) =>
 			ws.configure({
@@ -215,7 +204,6 @@ export async function completion(s: Sandbox, promote = false) {
 		for (const [p, row] of [
 			[dev, c1],
 			[dev, c2],
-			[dev, triage],
 			[hidden, privateChild],
 		] as const) {
 			await complete(ws, p, row, "completed");

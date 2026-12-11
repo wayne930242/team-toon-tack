@@ -641,6 +641,50 @@ test("Plane done checks complete children with its own project state and preserv
 	}
 });
 
+test("Plane done leaves the parent unchanged with a listed triage sibling whose detail is 404", async () => {
+	const parent = planeItem(7, {
+		identifier: "QA-7",
+		project_id: QA,
+		state_id: qa(1),
+	});
+	const child = planeItem(1, {
+		state_id: eng(2),
+		parent_id: parent.id,
+		parent: { id: parent.id, sequence_id: parent.sequence_id },
+	});
+	const triage = planeItem(2, { state_id: eng(6), parent_id: parent.id });
+	const ws = makePlaneWorkspace({
+		rows: [parent, child, triage],
+		cache: [planeTask(child, { parentIssueId: "QA-7" })],
+		local: {
+			completion_mode: "upstream_strict",
+			dev_testing_status: "In Review",
+			qa_pm_teams: [{ team: "qa", testing_status: "In Review" }],
+		},
+	});
+	const direct = await runPlane(ws, ["show", "ENG-2", "--remote"]);
+	result(direct, 7);
+	const done = await runPlane(ws, ["done", "ENG-1"]);
+	result(done);
+	expect(done.stdout + done.stderr).toContain("ENG-2");
+	expect(
+		done.requests.some(
+			({ query }) => query.parent_id === parent.id && query.archived === "true",
+		),
+	).toBe(true);
+	expect(
+		done.requests.some(
+			({ path }) => path.endsWith("/ENG-2/") || path.endsWith(`/${triage.id}/`),
+		),
+	).toBe(false);
+	expect(patches(done.requests).map(({ body }) => body?.state_id)).toEqual([
+		eng(4),
+	]);
+	expect(readToon(ws).tasks.find(({ id }) => id === "ENG-1")?.localStatus).toBe(
+		"completed",
+	);
+});
+
 test("Plane done does not claim verification or merge the cache after a missing or different read", async () => {
 	const row = planeItem(1, { state_id: eng(2) });
 	for (const [switches, code] of [
