@@ -4,7 +4,7 @@ Approved from:
 
 # Plane Cloud source: specification
 
-Decisions and their basis are in [decision.md](decision.md). O1–O7 are confirmed. Review findings F001–F034 each have a disposition there.
+Decisions and their basis are in [decision.md](decision.md). O1–O7 are confirmed. Review findings F001–F036 each have a disposition there.
 "As on Linear" and "as today" mean the existing code at the cited `path:line` stays the rule. This spec changes that code only where it says so.
 
 ## Contract in one paragraph
@@ -62,6 +62,7 @@ This means adding `plane` to `sourceFields`' allowlist (`scripts/lib/project-set
 - **Drift.** A second machine's personal init takes the workspace and projects from `project.toon`. It refuses with exit 2 (`usage`) if `--workspace` or `--team` names something else, naming both values. A changed pin without `--force` and a matching `--workspace` and `--team` is refused with the existing `Project target changed` message. Both refusals happen **before any authenticated request**: the drift tests assert zero entries in the fake API log.
 - **Confirmed target.** `personalOptions` passes the confirmed Plane target (`workspace`, dev project UUID and identifier) to `initPlane`, which uses it instead of picking the first listed project. If the confirmed UUID is no longer listed, init exits 7.
 The project file never contains the key: `verifyPublishable` checks `PLANE_API_KEY` through `credentialNames()`.
+It also never contains a URL that is not a canonical bare origin: `--share-project` refuses before writing (exit 3) if any portable free-text field has one, independent of the user's trusted list (F035, §Strict policy and names).
 
 ### Status types
 
@@ -136,7 +137,7 @@ The values are static: `capabilitiesOf` ignores the config and never throws.
 ### URL policy (F030, F033, F034)
 
 A list of signature parameter names can never be complete (OpenStack Swift uses `temp_url_sig`, for example), so ttt does not try to recognize signatures.
-It applies two policies: a **display policy** to everything it stores or shows, and a stricter, machine-independent **evidence policy** to protocol fences.
+It applies a personal **display policy** to its own cache and output, and two machine-independent policies: **strict** for names and shared files, and **evidence** for protocol fences (§Three forms).
 
 #### URLs and hosts
 
@@ -153,40 +154,61 @@ It applies two policies: a **display policy** to everything it stores or shows, 
   - Trust affects display only. It grants no download, no redirect, and no key: the download policy (§Files) and the key's origin rule (§Environment) ignore it.
   - **What trust means.** A trusted URL's query and fragment are kept as written, and **may contain a credential**. ttt does not look for signatures there.
 
+#### Three forms
+
+ttt uses one personal policy and two machine-independent ones. Each is a pure function of its inputs, rewrites a URL token only when a rule below fires, and otherwise leaves its bytes untouched.
+
+| Form | Used for | Depends on |
+|---|---|---|
+| **Display** (personal) | `cycle.toon`, personal stdout, stderr, `--json`, errors, saved fixtures | storage set (static + learned + this run), trusted list |
+| **Strict** (machine-independent) | names (§Names), anything written to a file meant for sharing or commit (`project.toon`, §Shared project) | nothing |
+| **Evidence** (machine-independent) | protocol fences (§Evidence policy) | nothing |
+
 #### Display policy
 
 For each URL token, in this order:
 
 1. Host in the storage set → `https://<host>/`. Path, query, fragment, and userinfo are dropped. **Storage wins over trust.**
 2. Trusted → kept unchanged.
-3. Otherwise → userinfo, query, and fragment are dropped completely, keeping `scheme://host[:port]/path`.
+3. Has userinfo, a query, or a fragment → those are dropped completely, keeping the rest of the bytes as written (`scheme://host[:port]/path`).
+4. Otherwise → unchanged, byte for byte.
 
-- **No marker in the text.** The output is a plain URL, so a second pass changes nothing: `display(display(x)) = display(x)` for a fixed storage set and trusted list (F034). `show` and `pickup` print one footnote under Plane text that had a URL shortened: `Some links are shortened; open the ticket in Plane for the full text.`
-- **Where (one boundary).** Every Plane-derived string ttt stores or prints passes the display policy:
-  - Issues, comments, and attachments: the adapter applies it to every string field it returns, by walking the objects, not by listing fields.
-  - `cycle.toon`, `config.toon`, stdout, stderr, `--json`, saved fixtures.
-  - Init: project, state, label, member, and cycle names in prompts, choices, and `--json`.
-  - Errors: `PlaneHttpError` applies it to Plane's `detail` and to every URL in its message, after key redaction.
-- **Hosts learned later in a run.** Hosts are learned only by the download hook, which runs after an issue is mapped (`sync/adapter.ts:299-317`). The hook adds each new host to the learned list at once. Before the merge writes anything (`:340-344`), the adapter sync calls a new hook, `finalizeReads(reads)`, and Plane re-applies the display policy to every collected read with the run's final storage set. Because the policy is idempotent, the second pass is safe. Other commands do not download, so they learn nothing, and their mapping-time pass is final.
-- **Names ttt matches on.** State, label, and project names are matched by name in config and writes, so ttt must not rewrite them. If the display policy would change one, init refuses with exit 3: `Plane <kind> <id> has a name containing a link that ttt would shorten; rename it in Plane.` The message does not print the name. Sync treats such a name on a work item the same way: the item's state or label is shown as `<unnamed: id>`.
+- **No marker in the text.** The output is a plain URL, so a second pass changes nothing: `display(display(x)) = display(x)` for a fixed storage set and trusted list (F034). Human-readable Plane views (`show` and `pickup` text) always print one footnote under Plane text: `Links in Plane text may be shortened; open the ticket in Plane for the full text.` It is unconditional, because a stored root URL cannot tell an original root from a shortened one. It is never part of a compared body, `--json`, or `--toon` output.
+- **Where.** Every Plane-derived string ttt stores in `cycle.toon` or prints passes the display policy:
+  - **Adapter.** Every string field of every issue, comment, and attachment it returns, by walking the objects, not by listing fields.
+  - **Errors.** `PlaneHttpError` applies it to Plane's `detail` and to every URL in its message, after key redaction.
+  - **Whole cache on every sync write (F030).** Inside the merge's `writeTickets("sync", …)` change function, under the cache lock, Plane re-applies the display policy, with the run's final storage set and the current trusted list, to the source-owned text fields (title, description, comments, attachments) of **every** Plane ticket in the result: the tickets this sync read and the retained ones (`sync/merge.ts:264-283`). Local fields are not touched, so no other command's edit is overwritten. This replaces round 7's `finalizeReads`, which saw only this sync's reads.
+  - **Cache reads for output (F030).** In a Plane workspace, `loadCycleData()` returns tasks with the same projection applied in memory, so `show` (`show.ts:593-629`), `pickup`, and every other command that prints cached text use the current policy even when no sync has run since a host was learned or a trusted host was removed. Writers read the file inside the lock and are unaffected.
+- **Hosts learned later in a run.** Hosts are learned only by the download hook, which runs after an issue is mapped (`sync/adapter.ts:299-317`). The hook adds each new host to `.ttt/plane-hosts.toon` at once, so the whole-cache pass at the merge and every later read projection include it.
 - **Dedupe.** `canonicalBody` is `display(htmlToText(textToHtml(x)))` with the current storage set and trusted list. The stored side is re-read from Plane and passed through the same policy, so both sides agree, and a `done -m` rerun with a shortened link finds its comment.
+
+#### Strict policy and names
+
+- **Strict form.** Each URL token becomes its **canonical bare origin**, `https://<normalized host>/`, unless it already is that exact string. Path, query, fragment, userinfo, port, and `http` are all dropped. It uses no storage set and no trusted list, so it is the same on every machine, and it is idempotent.
+- **A canonical bare origin is unchanged by every form:** display rule 1 yields the same string, rule 2 keeps it, rules 3–4 find nothing to drop, and strict leaves it.
+- **Names (F030).** Names are written to `config.toon` before any download in a run, and some are matched on, so they use the strict policy, never the display policy:
+  - **Project, state, and label names** are matched by name in config and writes, so ttt must not rewrite them. If a name contains any URL token that is not a canonical bare origin, init refuses with exit 3: `Plane <kind> <id> has a name containing a link; rename it in Plane.` The message does not print the name. A work item whose state or label name does so is shown with `<unnamed: id>` for that name.
+  - **Cycle names and member display names** are not matched on. ttt stores and prints their strict form. This covers the cycle name `recordCurrentCycle` writes and prints at the start of a sync (`sync/linear.ts:85-124`), before any storage host can be learned.
+- **Shared files (F035).** `--share-project` refuses with exit 3 before writing `project.toon` if any portable free-text field (team names, status names, label names, QA/PM team names, or any other string `projectConfig` copies, `project-settings.ts:83-111`) contains a URL token that is not a canonical bare origin. The message names the field and key, never the value. With the name rule above, init already keeps such names out of config; this check is the last gate before a file meant for commit, and it does not depend on the user's trusted list. Local init without `--share-project` is unaffected.
 
 #### Evidence policy (protocol fences)
 
-Handoffs and declarations must read the same on every machine, whatever its trusted list or learned storage hosts. The evidence policy depends on neither.
+Handoffs and declarations must read the same on every machine, whatever its trusted list or learned storage hosts. The evidence policy depends on neither, and it checks the **bytes as written**, not parsed URL parts.
 
-- **Admissible URL.** No userinfo, no query, no fragment, and either:
-  - the path is empty or `/` (a bare origin, which every display policy leaves unchanged), or
-  - the normalized host is on the built-in **evidence host list**: `github.com`, `gitlab.com`, `app.plane.so`.
-- **Write.** On Plane, `handoff` and `declare` refuse with exit 3 when any URL in the fence is not admissible, **before** the preview, the digest, or a POST, `--dry-run` included: `the handoff contains a link ttt cannot carry as evidence (in --next/--blocker/--review/--tests): use a github.com, gitlab.com or app.plane.so link without a query, or a bare host.` The message names the flag, never the URL.
-- **Read.** A fence of a Plane comment is evidence only when every URL in it is admissible. Otherwise the comment is marked `authorUnproven` (meaning: not usable as protocol evidence). This is the same rule as on write, so a block ttt accepted on one machine is evidence on every machine.
-- **Display of fences.** Admissible URLs are unchanged by every display policy, so an admissible fence is stored byte-exact. The only exception is an evidence host learned as storage. Plane Cloud's storage never redirects to those hosts; if it did, the display pass would change the fence, and the comment would be marked `authorUnproven` (fail closed).
+- **Admissible URL token**, exactly one of:
+  - a **canonical bare origin**: `https://`, then a host that is already lower-case ASCII with no trailing dot, then exactly `/`. No port, no userinfo, nothing after the `/`;
+  - a **path link on an evidence host**: `https://`, then exactly `github.com`, `gitlab.com`, or `app.plane.so`, then `/` and a path, with no port, userinfo, `?`, or `#`.
+- **Why this holds on every machine.** Both forms are byte-identical under every display policy (rule 4 applies) and under strict, whatever the storage set or trusted list. So `http://uploads.plane.so/`, `https://Uploads.plane.so/`, `https://uploads.plane.so`, and `https://uploads.plane.so:443/` are all refused, because display would rewrite them.
+- **Write.** On Plane, `handoff` and `declare` check the original fence bytes and refuse with exit 3 when any URL token is not admissible, **before** the preview, the digest, or a POST, `--dry-run` included: `the handoff contains a link ttt cannot carry as evidence (in --next/--blocker/--review/--tests): use an https://github.com, https://gitlab.com or https://app.plane.so link without a query, or a bare https://host/.` The message names the flag, never the URL.
+- **Read.** A fence of a Plane comment is evidence only when every URL token in its raw decoded bytes is admissible. Otherwise the comment is marked `authorUnproven`. This is the same check as on write.
+- **One remaining case.** An evidence host learned as storage would make display rule 1 rewrite a path link. Plane Cloud's storage never redirects to those hosts; if it did, the comment would be untrusted on that machine (fail closed, decision.md Known gaps).
 
 #### Promise, exactly
 
 - No Plane-derived output contains a storage-origin path, query, fragment, or userinfo, including hosts first learned later in the same run.
 - No Plane-derived output contains a query, fragment, or userinfo of an untrusted URL.
-- A trusted URL is kept as written, and may carry a credential.
+- This holds for cached rows written earlier and for output printed from the cache alone: the current policy applies to the whole cache on every sync write and to every cache read for output.
+- A trusted URL is kept as written in this user's personal output and cache, and may carry a credential. It never reaches `project.toon` or any other file meant for sharing, which holds only strict-form URLs.
 - **Not promised:** a secret in the path of a non-storage URL, or a secret outside any URL. Both are user-authored text kept as written (decision.md Known gaps).
 
 #### Tests
@@ -194,7 +216,13 @@ Handoffs and declarations must read the same on every machine, whatever its trus
 - Inert sentinels in a description `<p>See <a href="x">https://files.example.test/f?temp_url_sig=SENTINEL-SW1&temp_url_expires=1</a></p>`, a plain-text comment URL `https://example.test/p?q=SENTINEL-Q2#SENTINEL-F3`, a storage path `https://uploads.plane.so/ws/SENTINEL-P4.png`, and an attachment title with `?k=SENTINEL-T5`. No sentinel appears in `cycle.toon`, stdout, stderr, or `--json`.
 - **Learned later:** a description with `https://storage.test/SENTINEL-L6` is mapped first; the same sync then resolves an attachment that redirects to `storage.test`. `cycle.toon` holds `https://storage.test/`, and `.ttt/plane-hosts.toon` lists `storage.test`.
 - **Trusted:** with `plane_trusted_hosts: [docs.example.test]`, `https://docs.example.test/f?tab=files` is kept. These stay shortened: `http://docs.example.test/f?a=1`, `https://docs.example.test:8443/f?a=1`, `https://u@docs.example.test/f?a=1`, `https://sub.docs.example.test/f?a=1`, `https://docs.example.test.evil/f?a=1`, `https://evil-docs.example.test/f?a=1`.
-- **Storage wins:** a trusted host later learned as storage is stored as `https://<host>/` after the final pass.
+- **Storage wins:** a trusted host later learned as storage is stored as `https://<host>/` after the whole-cache pass.
+- **Retained rows (F030):** sync ENG-1 (description `https://storage.test/SENTINEL-R9`), then single-sync ENG-2, whose attachment redirects to `storage.test`. `cycle.toon` holds `https://storage.test/` in ENG-1's description, and ENG-1's local status is unchanged.
+- **Trust removed, cache only (F030):** sync with `plane_trusted_hosts: [docs.example.test]` stores `https://docs.example.test/f?tab=SENTINEL-T10`; remove the entry; `show ENG-1`, `show ENG-1 --json`, and `pickup ENG-1` print no sentinel without any request to Plane.
+- **Cycle name (F030):** an active cycle named `Sprint https://storage.test/SENTINEL-C11` followed by an attachment that teaches `storage.test`: neither the sync's output nor `config.toon` contains the sentinel (strict form `https://storage.test/`).
+- **Shared file (F035):** with `docs.example.test` trusted, a project named `Docs https://docs.example.test/?k=SENTINEL-S12` is refused by init (name rule) and, for a hand-edited config, `--share-project` exits 3 before writing `project.toon` and prints no sentinel.
+- **Evidence bytes (F033):** handoffs with `http://uploads.plane.so/`, `https://Uploads.plane.so/`, `https://uploads.plane.so`, `https://uploads.plane.so:443/`, and `http://github.com/acme/app/pull/1` are refused with zero POSTs; `https://uploads.plane.so/` and `https://github.com/acme/app/pull/1` post once, are trusted by `pickup` on both installations, and a rerun posts nothing.
+- **Images (F036):** the same inert `<img src="https://img.example.test/a.png?v=SENTINEL-V13">` with the host trusted, untrusted, and learned as storage: display ref `https://img.example.test/a.png?v=SENTINEL-V13`, `https://img.example.test/a.png`, and `https://img.example.test/`; zero requests to `img.example.test` in all three.
 - **Idempotence:** `display(display(x)) === display(x)` over every fixture, for ordinary and storage URLs and URLs followed by punctuation.
 - **Dedupe across real invocations:** `done -m "see https://docs.example.test/file?tab=files"` (untrusted) and `done -m "see https://uploads.plane.so/a/b.png"`, each run twice as separate CLI processes: one POST each.
 - **Init:** a state named `Review https://x.test/?q=SENTINEL-I7` → interactive and `-y` init exit 3 and print no sentinel.
@@ -305,9 +333,9 @@ A third-party image URL is listed in `attachments` without `localPath`, and ttt 
 - **Extraction (F013, F030).** The adapter takes the `src` of every `<img>` and `<image-component>` from the raw `description_html` and the `comment_html` of non-hidden comments while it reads them, and classifies it at once:
   - `asset`: a bare asset UUID, or an `/api/v1|v2/workspaces/<this slug>/assets/<uuid>/` path on `https://api.plane.so`. Display ref: `plane-asset:<uuid>`.
   - `attachment`: an `/api/v1|v2/workspaces/<this slug>/projects/<uuid>/work-items/<uuid>/attachments/<uuid>/` path on that origin. Display ref: the API URL, which carries no signature.
-  - `external`: anything else, including storage URLs that carry a signature. Display ref: the URL with its query string, fragment, and userinfo removed. ttt never fetches it.
+  - `external`: anything else, including storage URLs that carry a signature. Display ref: `display(src)` under the current policy (F036): kept as written on a trusted host, shortened to `https://<host>/` on a storage host, else without query, fragment, and userinfo. **ttt never fetches it**, trusted or not: trust is a display rule and grants no download.
   - The **raw `src` is discarded at extraction**. Only the typed ref and its display ref leave the adapter. The display ref is what `htmlToText`, `Attachment.url`, warnings, and errors use.
-  - The refs go on `SourceIssue.imageRefs` (new, optional), deduplicated by display ref. `getIssue` and `searchIssue` fill them from the description **and** the comments. The Plane `downloadFiles` hook reads `fullIssue.imageRefs` (the detail read that also has the comments, `scripts/lib/sync/adapter.ts:300-310`), not the list row. It does not go through `extractImageUrls`, which accepts only absolute image URLs (`scripts/lib/files.ts:49-67`).
+  - The refs go on `SourceIssue.imageRefs` (new, optional), deduplicated by the post-policy display ref, so two untrusted variants that differ only by query become one entry, and two trusted variants stay two. `getIssue` and `searchIssue` fill them from the description **and** the comments. The Plane `downloadFiles` hook reads `fullIssue.imageRefs` (the detail read that also has the comments, `scripts/lib/sync/adapter.ts:300-310`), not the list row. It does not go through `extractImageUrls`, which accepts only absolute image URLs (`scripts/lib/files.ts:49-67`).
   - Test: a full sync where the only image is in a comment downloads it.
 - **Two stages.**
   - **Authenticated API resolution** goes through `PlaneTransport`, with its 429 retry and auth semantics. A 401 or 403 fails the sync with exit 5, as any API request does. Each step sends the key and does not follow redirects:
@@ -515,7 +543,8 @@ The lowest-`sequence` `canceled`-type state **of the item's project** (from `sou
 - **402:** exit 3, with `detail`.
 - **Parent outside configured projects:** unresolved, left alone.
 - **Token user is not a workspace owner or admin:** parents never move automatically; the child still completes (O6).
-- **URL with a query in source HTML:** as an image, listed as `external` with its query removed and never fetched; as visible text, shortened by the display policy before storage unless its host is trusted (§URL policy). A storage-origin URL keeps only its host, trusted or not.
+- **URL with a query in source HTML:** as an image or as visible text, shown through the display policy: query kept only on a trusted host, removed otherwise (§URL policy). An external image is never fetched, trusted or not. A storage-origin URL keeps only its host, trusted or not.
+- **URL in a name:** a project, state, or label name with a non-bare-origin URL is refused at init; cycle names and member display names use the strict form (§Strict policy and names).
 - **Handoff or declaration with a URL that is not admissible evidence:** refused before preview or post (F033).
 - **Pending foreign item whose project maps the target name to another group:** refused before any write (F014).
 - **Roster says admin, effective relation does not:** completeness is not established; the parent stays (F007).
@@ -554,7 +583,7 @@ It logs every request as `{origin, method, path, query, headers: {xApiKey: bool}
 | `GET`/`PATCH …/projects/{p}/work-items/{i}/` | PATCH answers 400 for a state or label of another project |
 | `POST …/projects/{p}/work-items/` | Next `sequence_id` |
 | `GET …/work-items/{i}/comments/?expand=actor` | Paged; includes one edited by another user (`edited_at`, `updated_by_id`), one with no actor, one hidden, an edited one that carries a completion marker, and one whose only content is an image |
-| Description HTML fixtures | The §URL policy sentinels, including the learned-later `storage.test` path (a Swift `temp_url_sig` link, a plain query and fragment, a storage path, an attachment title), a handoff fence by another user containing a URL with a query, a QA state `Done` in the `started` group and `In Progress` in the `cancelled` group, an `<image-component>` with an asset UUID, an `<img>` with the v1 attachment path, an `<img>` with an unsupported `/api/v2/…/projects/` path, and an `<img src="https://uploads.plane.test/x.png?X-Amz-Signature=sekrit">` |
+| Description HTML fixtures | The §URL policy sentinels, including the learned-later `storage.test` path, a cycle named with a `storage.test` path, an image on `img.example.test` with a query sentinel, (a Swift `temp_url_sig` link, a plain query and fragment, a storage path, an attachment title), a handoff fence by another user containing a URL with a query, a QA state `Done` in the `started` group and `In Progress` in the `cancelled` group, an `<image-component>` with an asset UUID, an `<img>` with the v1 attachment path, an `<img>` with an unsupported `/api/v2/…/projects/` path, and an `<img src="https://uploads.plane.test/x.png?X-Amz-Signature=sekrit">` |
 | `POST …/work-items/{i}/comments/` | Stores `comment_html` after the sanitizer rewrite (`\n` in `<pre>` → `<br>`, `'` → `&#39;`) |
 | `POST …/cycles/{c}/work-items/` | `{added}` |
 | `GET …/work-items/{i}/attachments/` | Attachments |
