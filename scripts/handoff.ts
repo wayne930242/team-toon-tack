@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { createAdapter } from "./lib/adapters/index.js";
-import { sourceCapabilities } from "./lib/adapters/registry.js";
+import { sourceCapabilities, sourceOf } from "./lib/adapters/registry.js";
 import type { SourceIssue } from "./lib/adapters/types.js";
 /**
  * ttt handoff: leave a ticket's verified state for the next session as one
@@ -20,6 +20,7 @@ import {
 	sameMarker,
 	trustedHandoffs,
 } from "./lib/handoff/block.js";
+import { requireAdmissible, requirePrincipal } from "./lib/handoff/evidence.js";
 import {
 	checkDigest,
 	checkPreviewArgs,
@@ -280,10 +281,14 @@ async function handoff(): Promise<void> {
 	const localConfig = await loadLocalConfig();
 	const ticket = resolveTicketInput(config, args.ticket as string);
 	const [me] = getUserIdentities(config, localConfig);
+	const evidence = sourceOf(config).checksEvidence
+		? createAdapter(config)
+		: undefined;
+	if (!me && evidence && !args.dryRun) await requirePrincipal(evidence, "");
 	if (!me) {
 		throw new HandoffRefusal(
 			"no current user to sign the handoff: set current_user in local.toon.",
-			"not_found",
+			evidence ? "refused" : "not_found",
 		);
 	}
 	if (args.release) {
@@ -300,8 +305,24 @@ async function handoff(): Promise<void> {
 		}
 	}
 
+	for (const [flag, values] of [
+		["--next", [args.next]],
+		["--blocker", args.blockers],
+		["--review", [args.review]],
+		["--tests", args.tests],
+		["--risk", [args.risk]],
+	] as const) {
+		for (const value of values)
+			if (value) requireAdmissible(evidence, value, "handoff", flag);
+	}
 	const block = await buildHandoff(args, ticket, me, config);
 	const body = handoffBody(block);
+	requireAdmissible(
+		evidence,
+		body,
+		"handoff",
+		"--next/--blocker/--review/--tests/--risk",
+	);
 	const digest = digestOf(body);
 
 	if (args.dryRun) {
@@ -319,7 +340,10 @@ async function handoff(): Promise<void> {
 	}
 	checkDigest(args.digest, digest);
 
-	const adapter = createAdapter(config);
+	const adapter = evidence ?? createAdapter(config);
+	if (args.release && evidence && !adapter.claimTargetOf)
+		throw new HandoffRefusal("this source has no claim to release.");
+	await requirePrincipal(adapter, me);
 	const issue = await adapter.searchIssue(ticket);
 	if (!issue) {
 		throw new HandoffRefusal(`${ticket} not found at the source.`, "not_found");

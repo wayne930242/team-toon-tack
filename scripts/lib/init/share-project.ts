@@ -2,6 +2,10 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { LocalConfig } from "../../utils.js";
+import {
+	isPlaneWorkspace,
+	planeWorkspaceOf,
+} from "../adapters/plane/config.js";
 import { writeFileAtomic } from "../atomic-file.js";
 import { confirm, input, select } from "../machine/prompt.js";
 import {
@@ -169,6 +173,13 @@ export async function personalOptions(
 	const host = f?.host;
 	const repo = p.source.github?.repo,
 		project = p.source.gitlab?.project;
+	const plane = isPlaneWorkspace(p)
+		? {
+				workspace: planeWorkspaceOf(p),
+				projectId: p.teams[p.team].id,
+				identifier: p.team.toUpperCase(),
+			}
+		: undefined;
 	const changed =
 		prior?.project_target && prior.project_target !== targetPin(p);
 	if (
@@ -179,12 +190,16 @@ export async function personalOptions(
 				? o.repo
 				: project
 					? o.project
-					: p.source.type === "trello"
-						? o.teamId
-						: o.team))
+					: plane
+						? o.workspace && o.team
+						: p.source.type === "trello"
+							? o.teamId
+							: o.team))
 	)
 		throw new Error(
-			"Project target changed. Reconfirm with ttt init --force and a matching --repo, --project, --team-id (Trello), or --team.",
+			plane
+				? "Project target changed. Reconfirm with ttt init --force and matching --workspace and --team."
+				: "Project target changed. Reconfirm with ttt init --force and a matching --repo, --project, --team-id (Trello), or --team.",
 		);
 	console.error(`Personal credentials will be used for: ${target}`);
 	if (
@@ -215,6 +230,7 @@ export async function personalOptions(
 		...o,
 		source: p.source.type,
 		portable: p,
+		plane,
 		host,
 		repo,
 		project,

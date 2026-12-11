@@ -2,7 +2,11 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { decode } from "@toon-format/toon";
-import { SOURCES } from "./lib/adapters/registry.js";
+import {
+	isPlaneWorkspace,
+	planeWorkspaceOf,
+} from "./lib/adapters/plane/config.js";
+import { SOURCES, sourceOf } from "./lib/adapters/registry.js";
 import { isResolveInit } from "./lib/command-entry.js";
 import { parseEnv, writeDotEnv } from "./lib/env.js";
 import {
@@ -172,7 +176,7 @@ async function init() {
 		await projectIgnore(paths.baseDir, share);
 		await fs.mkdir(paths.baseDir, { recursive: true });
 		ensurePersonalDir(personal);
-		if (migration) await mergeLegacyEnv();
+		if (migration || sourceOf(config).deferInitWrites) await mergeLegacyEnv();
 		await writeSettings(out, config, local, project);
 		result({
 			initialized: true,
@@ -214,9 +218,12 @@ async function init() {
 						? options.repo === p.source.github.repo
 						: p.source.gitlab
 							? options.project === p.source.gitlab.project
-							: p.source.type === "trello"
-								? options.teamId === p.teams[p.team].id
-								: options.team === p.teams[p.team].id) &&
+							: isPlaneWorkspace(p)
+								? options.workspace === planeWorkspaceOf(p) &&
+									options.team?.toUpperCase() === p.team.toUpperCase()
+								: p.source.type === "trello"
+									? options.teamId === p.teams[p.team].id
+									: options.team === p.teams[p.team].id) &&
 					(!f ||
 						options.host === f.host ||
 						(!options.host &&
@@ -241,7 +248,7 @@ async function init() {
 	}
 	const source = await selectTaskSource(options);
 	if (
-		((options.json && !isJsonMode()) ||
+		((options.json && !isJsonMode() && !SOURCES[source].deferInitWrites) ||
 			options.createLabels ||
 			options.labelColor !== undefined ||
 			options.labelDescription !== undefined) &&
@@ -252,11 +259,14 @@ async function init() {
 			"usage",
 			"--json and label creation options require --source github or --source gitlab.",
 		);
-	ensurePersonalDir(personal);
-	await mergeLegacyEnv();
+	if (!SOURCES[source].deferInitWrites) {
+		ensurePersonalDir(personal);
+		await mergeLegacyEnv();
+	}
 	const initPaths: InitPaths = {
 		...out,
 		persist,
+		planeTrustedHosts: prior?.plane_trusted_hosts,
 		legacyConfigPath: legacy ? paths.configPath : undefined,
 	};
 	const flow = await SOURCES[source].loadInit();

@@ -2,7 +2,8 @@
  * Done module type definitions
  */
 
-import type { Config, LocalConfig, Task } from "../../utils.js";
+import type { Config, LocalConfig, QaPmTeamConfig, Task } from "../../utils.js";
+import type { SourceWrite } from "../adapters/types.js";
 import type { CommitInfo } from "../git.js";
 import type { ErrorCode } from "../machine/index.js";
 
@@ -40,6 +41,23 @@ export type CompletionResult =
 			message: string;
 			errorCode: ErrorCode;
 	  };
+
+export interface CompletionPort {
+	name: string;
+	moveTo(task: Task, statusName: string): Promise<SourceWrite>;
+	noParent?(childId: string): void;
+	updateParentStatus(
+		parentId: string,
+		childId: string,
+		status: string,
+	): Promise<ParentUpdateResult>;
+	updateParentToTesting(
+		parentId: string,
+		childId: string,
+		teams: QaPmTeamConfig[],
+		devTestingStatus?: string,
+	): Promise<ParentUpdateResult>;
+}
 
 export interface ParentUpdateResult {
 	success: boolean;

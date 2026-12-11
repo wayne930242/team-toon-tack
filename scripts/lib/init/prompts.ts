@@ -108,6 +108,7 @@ export async function selectLabelFilter(
 
 export async function selectStatusSource(
 	options: InitOptions,
+	source = "Linear",
 ): Promise<"remote" | "local"> {
 	if (!options.interactive) {
 		return "remote"; // default
@@ -120,13 +121,12 @@ export async function selectStatusSource(
 			{
 				name: "Remote (recommended)",
 				value: "remote" as const,
-				description:
-					"Update Linear immediately when you claim or complete tasks",
+				description: `Update ${source} immediately when you claim or complete tasks`,
 			},
 			{
 				name: "Local",
 				value: "local" as const,
-				description: "Work offline, then sync to Linear with 'sync --update'",
+				description: `Work offline, then sync to ${source} with 'sync --update'`,
 			},
 		],
 		default: "remote",

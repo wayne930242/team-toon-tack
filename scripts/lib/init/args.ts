@@ -138,6 +138,9 @@ export function parseArgs(args: string[]): InitOptions {
 				case "--trello-token":
 					options.trelloToken = value;
 					break;
+				case "--workspace":
+					options.workspace = trelloId(value, key);
+					break;
 				case "--team-id":
 					options.teamId = trelloId(value, key);
 					break;
@@ -172,13 +175,16 @@ export function parseArgs(args: string[]): InitOptions {
 			}
 			case "--api-key":
 			case "-k":
-				options.apiKey = args[++i];
+				options.apiKey = args[++i] ?? "";
 				break;
 			case "--trello-key":
-				options.trelloApiKey = args[++i];
+				options.trelloApiKey = args[++i] ?? "";
 				break;
 			case "--trello-token":
-				options.trelloToken = args[++i];
+				options.trelloToken = args[++i] ?? "";
+				break;
+			case "--workspace":
+				options.workspace = trelloId(args[++i], arg);
 				break;
 			case "--team-id":
 				options.teamId = trelloId(args[++i], arg);
@@ -258,6 +264,7 @@ export function parseArgs(args: string[]): InitOptions {
 		}
 	}
 
+	if (options.source === "plane") validatePlaneInitFlags(options);
 	if (options.teamId !== undefined && options.team !== undefined)
 		throw new TttError("usage", "--team and --team-id are mutually exclusive.");
 	if (options.userId !== undefined && options.user !== undefined)
@@ -277,6 +284,18 @@ export function parseArgs(args: string[]): InitOptions {
 	// The global --json (bin/cli.ts takes it off the line) is init's --json
 	if (isJsonMode()) options.json = true;
 	return options;
+}
+
+export function validatePlaneInitFlags(options: InitOptions): void {
+	if (
+		[options.apiKey, options.trelloApiKey, options.trelloToken].some(
+			(v) => v !== undefined,
+		)
+	)
+		throw new TttError(
+			"usage",
+			"Plane takes PLANE_API_KEY from the environment or .ttt/.env, not a key flag.",
+		);
 }
 
 export function printHelp(): void {
@@ -307,6 +326,11 @@ TRELLO SOURCE:
   --user-id=<id>        Exact, case-sensitive member ID instead of --user.
   --resolve --json      Read only: print the matched board and member, without
                         creating a workspace. Requires --source trello.
+
+PLANE CLOUD SOURCE (uses PLANE_API_KEY; no key flag):
+  --workspace <slug>   Plane workspace (required without a terminal)
+  -t, --team <name>    Project identifier or name (default: first project)
+  -u, --user <email>   Member email (default: the token's user)
 
 LOCAL SOURCE (a work board in .ttt/local, no Linear/Trello login):
   -u, --user <name>     Your name (default: your OS user name)

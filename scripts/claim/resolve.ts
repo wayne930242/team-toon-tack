@@ -7,8 +7,9 @@ import {
 	sourceCapabilities,
 	sourceOf,
 } from "../lib/adapters/index.js";
+import type { SourceIssue, SourceStatus } from "../lib/adapters/types.js";
 import { applyLocalStatus } from "../lib/local-status.js";
-import { fail } from "../lib/machine/index.js";
+import { classify, fail } from "../lib/machine/index.js";
 import { sourceIssueToTask } from "../lib/remote-task.js";
 import {
 	getStatusTransitions,
@@ -104,6 +105,27 @@ export function localStatusOfType(
 	return named;
 }
 
+export function observedLocalStatus(
+	issue: SourceIssue,
+	statuses: SourceStatus[],
+	config: Config,
+	localConfig: LocalConfig,
+): Task["localStatus"] {
+	if (issue.statusType === "completed" || issue.statusType === "canceled")
+		return "completed";
+	const type =
+		issue.statusType ??
+		statuses.find((state) => state.name === issue.status)?.type;
+	return localStatusOfType(
+		type,
+		mapRemoteToLocalStatus(
+			issue.status,
+			getStatusTransitions(config),
+			localConfig,
+		),
+	);
+}
+
 /**
  * Fetch a ticket that local data does not hold. Returns null when the source
  * is unreachable or has no such ticket; the caller aborts the batch.
@@ -113,8 +135,8 @@ export async function fetchRemoteTask(
 	config: Config,
 	localConfig: LocalConfig,
 ): Promise<Task | null> {
+	const adapter = createAdapter(config);
 	try {
-		const adapter = createAdapter(config);
 		const issue = await adapter.searchIssue(issueId);
 		if (!issue) return null;
 		const task = sourceIssueToTask(
@@ -122,24 +144,25 @@ export async function fetchRemoteTask(
 			getSourceType(config),
 			getUserIdentities(config, localConfig),
 		);
-		applyLocalStatus(
-			task,
-			"pull",
-			mapRemoteToLocalStatus(
-				task.status,
-				getStatusTransitions(config),
-				localConfig,
-			),
-		);
 		const teamId = config.teams[localConfig.team]?.id;
-		if (task.localStatus === "pending" && teamId) {
-			const statuses = await adapter.getStatuses(teamId);
-			const type = statuses.find((s) => s.name === task.status)?.type;
-			applyLocalStatus(task, "pull", localStatusOfType(type, "pending"));
+		let localStatus = observedLocalStatus(issue, [], config, localConfig);
+		if (localStatus === "pending" && issue.statusType === undefined && teamId) {
+			localStatus = observedLocalStatus(
+				issue,
+				await adapter.getStatuses(teamId),
+				config,
+				localConfig,
+			);
 		}
+		applyLocalStatus(task, "pull", localStatus);
 		return task;
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
+		if (sourceOf(config).validateConfig)
+			fail(
+				classify(error).code,
+				`Could not look up ${issueId} remotely: ${message}`,
+			);
 		console.error(`Could not look up ${issueId} remotely: ${message}`);
 		return null;
 	}

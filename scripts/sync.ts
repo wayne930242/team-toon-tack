@@ -86,7 +86,7 @@ Examples:
 	const source = sourceOf(config);
 
 	// The positional is a ticket id of this source, or a usage error
-	const singleArg = positionals[0];
+	const singleArg = positionals[0]?.trim();
 	if (singleArg !== undefined && !source.singleIssueId.test(singleArg)) {
 		fail(
 			"usage",

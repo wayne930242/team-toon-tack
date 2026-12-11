@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { createAdapter } from "./lib/adapters/index.js";
+import { loadCycleView } from "./lib/cycle-cache.js";
 import {
 	classify,
 	describeError,
@@ -16,7 +17,6 @@ import {
 	findTaskByIssueId,
 	getTaskSourceId,
 	loadConfig,
-	loadCycleData,
 	removeTaskFromCycleData,
 } from "./utils.js";
 
@@ -55,7 +55,7 @@ Examples:
 	const config = await loadConfig();
 	refuseWithout(config, "cancels", "ttt cancel");
 	const issueId = resolveTicketInput(config, issueArg);
-	const cycleData = await loadCycleData();
+	const cycleData = await loadCycleView();
 
 	const task = cycleData
 		? findTaskByIssueId(cycleData.tasks, issueId)

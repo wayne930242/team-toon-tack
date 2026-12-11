@@ -33,6 +33,7 @@ import {
 	effectiveLocal,
 	saveConfigParts,
 	saveLocalParts,
+	storedLocal,
 } from "./lib/project-store.js";
 import { sourceIssueToTask as remoteIssueToTask } from "./lib/remote-task.js";
 
@@ -113,6 +114,7 @@ export interface SourceConfig {
 	github?: GitHubSourceConfig;
 	// GitLab: the one project this workspace takes plain issues from
 	gitlab?: GitLabSourceConfig;
+	plane?: { workspace: string };
 }
 
 /** `source.github` in config.toon. */
@@ -197,6 +199,7 @@ export interface Attachment {
 
 export interface Comment {
 	authorId?: string;
+	authorUnproven?: boolean;
 	viaApp?: boolean;
 	id: string;
 	body: string;
@@ -274,6 +277,7 @@ export interface LocalConfig {
 	qa_pm_teams?: QaPmTeamConfig[]; // multiple QA/PM teams with their testing statuses
 	completion_mode?: CompletionMode; // how done-job handles task completion
 	exclude_labels?: string[];
+	plane_trusted_hosts?: string[];
 	labels?: string[]; // include only these labels (optional filter, OR logic)
 	status_source?: "remote" | "local"; // 'remote' = update Linear immediately, 'local' = only update local until sync --update
 	linear_api_key_env?: string; // env var name holding the Linear API key for this workspace (default: LINEAR_API_KEY)
@@ -333,6 +337,16 @@ export async function loadConfig(): Promise<Config> {
 			path: configPath,
 		});
 	}
+	const validate = sourceOf(config).validateConfig;
+	if (validate) {
+		try {
+			const stored = storedLocal(paths.localPath);
+			validate(config, stored && effectiveLocal(stored, paths));
+		} catch (error) {
+			const { code, message } = classify(error);
+			fail(code, message);
+		}
+	}
 	return config;
 }
 
@@ -342,10 +356,33 @@ export async function loadLocalConfig(): Promise<LocalConfig> {
 	const { localPath, search } = paths;
 	try {
 		const fileContent = await fs.readFile(localPath, "utf-8");
-		return effectiveLocal(
+		const local = effectiveLocal(
 			decode(fileContent, { strict: false }) as unknown as LocalConfig,
 			paths,
 		);
+		const storedConfig = await fs.readFile(paths.configPath, "utf8").then(
+			(text) => {
+				try {
+					return decode(text, { strict: false }) as unknown as Config;
+				} catch {
+					return undefined;
+				}
+			},
+			() => undefined,
+		);
+		if (storedConfig) {
+			const config = effectiveConfig(storedConfig, paths);
+			const type = config.source?.type;
+			if (isSourceType(type)) {
+				try {
+					sourceOf(config).validateConfig?.(config, local);
+				} catch (error) {
+					const { code, message } = classify(error);
+					fail(code, message);
+				}
+			}
+		}
+		return local;
 	} catch (error) {
 		console.error(`Error: ${localPath} not found.`);
 		reportSearchRange(search);

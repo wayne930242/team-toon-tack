@@ -116,6 +116,32 @@ test("mergeTicket: each field follows its owner", () => {
 	assert.equal(merged?.localStatus, "in-progress");
 });
 
+test("mergeTicket: projecting Plane's stored text is not a concurrent edit", () => {
+	const base = task({
+		sourceType: "plane",
+		description: "https://example.test/old?k=inert",
+	});
+	const projected = {
+		...base,
+		description: "https://example.test/old",
+		estimate: { hours: 3, updatedAt: "2026-12-10" },
+	};
+	const remote = {
+		closed: false,
+		task: { ...base, description: "https://example.test/new" },
+	};
+	const merged = mergeTicket(
+		base,
+		projected,
+		remote,
+		ctx("remote"),
+		undefined,
+		{ trusted: new Set() },
+	);
+	assert.equal(merged?.description, "https://example.test/new");
+	assert.deepEqual(merged?.estimate, projected.estimate);
+});
+
 test("mergeTicket: a status unit changed during the sync comes from the cache", () => {
 	const base = task({ status: "Todo", localStatus: "pending" });
 	const local = task({ status: "In Progress", localStatus: "in-progress" });

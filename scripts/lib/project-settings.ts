@@ -8,6 +8,11 @@ import type {
 	SourceConfig,
 	StatusTransitions,
 } from "../utils.js";
+import {
+	assertPortablePlaneText,
+	isPlaneWorkspace,
+	planeWorkspaceOf,
+} from "./adapters/plane/config.js";
 import { bearerValue, credentialNames } from "./credential-names.js";
 import { parseEnv } from "./env.js";
 import { TttError } from "./machine/index.js";
@@ -48,6 +53,8 @@ function text(v: unknown): string {
 }
 function sourceFields(s: SourceConfig): SourceConfig {
 	const type = s.type;
+	if (isPlaneWorkspace({ source: s }))
+		return { type, plane: { workspace: planeWorkspaceOf({ source: s }) } };
 	if (type === "linear" || type === "trello" || type === "local")
 		return { type };
 	if (type !== "github" && type !== "gitlab") throw invalid();
@@ -86,6 +93,24 @@ export function projectSettings(
 	local: LocalConfig,
 ): ProjectSettings {
 	const source = sourceFields(config.source ?? { type: "linear" });
+	if (isPlaneWorkspace({ source })) {
+		const keys = [local.team, ...(local.qa_pm_teams ?? []).map((q) => q.team)];
+		assertPortablePlaneText({
+			team: local.team,
+			teams: Object.fromEntries(
+				keys.filter(Boolean).map((key) => [
+					key,
+					config.teams[key] && {
+						id: config.teams[key].id,
+						name: config.teams[key].name,
+					},
+				]),
+			),
+			status_transitions: config.status_transitions,
+			dev_testing_status: local.dev_testing_status,
+			qa_pm_teams: local.qa_pm_teams,
+		});
+	}
 	const team = text(
 		local.team ?? local.teams?.[0] ?? Object.keys(config.teams)[0],
 	);
@@ -157,6 +182,11 @@ export function readProject(file: string): ProjectSettings | undefined {
 	}
 	if (!stat.isFile() || stat.size > 128 * 1024) throw invalid();
 	const raw = decode(readFileSync(file, "utf8")) as unknown as ProjectSettings;
+	if (raw && isPlaneWorkspace(raw) && Object.hasOwn(raw, "plane_trusted_hosts"))
+		throw new TttError(
+			"usage",
+			"project.toon cannot contain plane_trusted_hosts",
+		);
 	try {
 		const safe = projectSettings(
 			{
@@ -178,7 +208,9 @@ export function targetDescription(p: ProjectSettings) {
 	const forge = p.source.github || p.source.gitlab;
 	if (forge)
 		return `${p.source.type} ${forge.host}/${"repo" in forge ? forge.repo : forge.project}`;
-	return `${p.source.type} ${[p.team, ...(p.qa_pm_teams ?? []).map((q) => q.team)].map((k) => `${k} (${p.teams[k].id})`).join(", ")}`;
+	const plane = isPlaneWorkspace(p);
+	const workspace = plane ? ` ${planeWorkspaceOf(p)}:` : "";
+	return `${p.source.type}${workspace} ${[p.team, ...(p.qa_pm_teams ?? []).map((q) => q.team)].map((k) => `${plane ? k.toUpperCase() : k} (${p.teams[k].id})`).join(", ")}`;
 }
 export const targetPin = (p: ProjectSettings) =>
 	createHash("sha256")
@@ -192,6 +224,7 @@ export const targetPin = (p: ProjectSettings) =>
 						]
 					: [
 							p.source.type,
+							...(isPlaneWorkspace(p) ? [planeWorkspaceOf(p)] : []),
 							p.teams[p.team].id,
 							(p.qa_pm_teams ?? []).map((q) => p.teams[q.team].id).sort(),
 						],
@@ -280,6 +313,14 @@ export function verifyPublishable(
 	config: Config,
 	local: LocalConfig,
 ) {
+	if (isPlaneWorkspace(p)) {
+		if (Object.hasOwn(p, "plane_trusted_hosts"))
+			throw new TttError(
+				"usage",
+				"project.toon cannot contain plane_trusted_hosts",
+			);
+		assertPortablePlaneText(p);
+	}
 	const strings = (v: unknown): string[] =>
 		typeof v === "string"
 			? [v]

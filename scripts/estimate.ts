@@ -1,15 +1,10 @@
 #!/usr/bin/env bun
-import { writeTickets } from "./lib/cycle-cache.js";
+import { loadCycleView, writeTickets } from "./lib/cycle-cache.js";
 import { canPrompt, fail, reportError, result } from "./lib/machine/index.js";
 import { input, select } from "./lib/machine/prompt.js";
 import { parseCommandArgs } from "./lib/strict-args.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
-import {
-	findTaskByIssueId,
-	loadConfig,
-	loadCycleData,
-	type Task,
-} from "./utils.js";
+import { findTaskByIssueId, loadConfig, type Task } from "./utils.js";
 
 /**
  * The estimate is the one field ttt estimate writes: the rest stays as
@@ -169,7 +164,7 @@ Examples:
 		parsed.issueId === undefined
 			? undefined
 			: resolveTicketInput(await loadConfig(), parsed.issueId);
-	const data = await loadCycleData();
+	const data = await loadCycleView();
 
 	if (!data) fail("not_found", "No cycle data found. Run ttt sync first.");
 

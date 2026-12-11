@@ -275,6 +275,7 @@ test("personal project key: registered linked checkout reuses the main key; unre
 		"-c",
 		"user.email=t@example.org",
 		"commit",
+		"--no-gpg-sign",
 		"--allow-empty",
 		"-m",
 		"initial",

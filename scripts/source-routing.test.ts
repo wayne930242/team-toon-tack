@@ -53,13 +53,16 @@ test("no command compares the source type outside the adapters and the registry"
 
 /** Modules that belong to one provider: only the registry wires them in. */
 const PROVIDER_MODULE =
-	/from "[^"]*(?:-adapter|-init|sync\/linear|sync\/trello|sync\/github)\.js"/;
+	/from "[^"]*(?:-adapter|-init|sync\/(?:linear|trello|github|gitlab|plane))\.js"/;
 
 test("the registry entry is each source's one wiring: adapter, init flow, sync, owner identity", () => {
 	for (const entry of Object.values(SOURCES)) {
 		expect(typeof entry.createAdapter).toBe("function");
 		expect(typeof entry.loadInit).toBe("function");
 		expect(typeof entry.ownerIdentity).toBe("function");
+		const caps = entry.capabilitiesOf({ teams: {}, users: {} });
+		expect(!!entry.loadCompletionPort).toBe(caps.completionModes);
+		expect(!!entry.loadReadBack).toBe(caps.fullReadBack);
 		// Only a source that is its own board has nothing to sync
 		expect(entry.loadSync === null).toBe(
 			entry.capabilitiesOf({ teams: {}, users: {} }).localBoard,

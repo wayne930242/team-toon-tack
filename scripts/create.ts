@@ -260,7 +260,7 @@ Options:
   -l, --label <names>      Label names (comma-separated)
   -s, --status <name>      Initial status name
   --parent <id>            Parent issue identifier (e.g., MP-100)
-  --estimate <points>      Estimate points (Linear, local board)
+  --estimate <points>      Estimate points (Linear, local board, Plane)
   --no-interactive         Skip interactive prompts
 
 Examples:
@@ -413,6 +413,14 @@ async function submitCreate(
 	if (!created.success || !created.issue) {
 		const code = writeErrorCode(created);
 		const message = created.error ?? "The source returned no issue.";
+		if (created.created && created.issue) {
+			const { id, sourceId } = created.issue;
+			fail(
+				code,
+				`Created ${id}, but ${message}. Do not recreate it; ${created.recover ?? "finish the follow-up at the source"}.`,
+				{ created: true, id, sourceId },
+			);
+		}
 		const refused =
 			!created.success &&
 			!created.created &&

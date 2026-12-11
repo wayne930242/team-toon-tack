@@ -11,6 +11,12 @@ import {
 	type StatusTransitions,
 	type Task,
 } from "../../utils.js";
+import { readUrlPolicy } from "../adapters/plane/policy.js";
+import {
+	isPlaneTask,
+	projectPlaneTask,
+	type UrlPolicy,
+} from "../adapters/plane/urls.js";
 import { fieldsOf, WRITERS, writeTickets } from "../cycle-cache.js";
 import {
 	applyLocalStatus,
@@ -122,11 +128,10 @@ export function pullLocalStatus(
 	ctx: MergeContext,
 ): LocalStatus {
 	const remoteStatus = read.task.status;
-	const sourceSays = mapRemoteToLocalStatus(
-		remoteStatus,
-		ctx.transitions,
-		ctx.localConfig,
-	);
+	const sourceSays =
+		read.closed && isPlaneTask(read.task)
+			? "completed"
+			: mapRemoteToLocalStatus(remoteStatus, ctx.transitions, ctx.localConfig);
 	if (ctx.mode === "remote" || read.closed) return sourceSays;
 	if (hasLocalIntent(local, ctx.transitions, ctx.localConfig)) {
 		const applied =
@@ -157,12 +162,21 @@ export function mergeTicket(
 	read: SourceRead,
 	ctx: MergeContext,
 	reviewPushedAt?: string,
+	policy?: UrlPolicy,
 ): Task | undefined {
 	if (!local) return base ? undefined : read.task;
-	const b = base as Fields | undefined;
 	const l = local as unknown as Fields;
 	const r = read.task as unknown as Fields;
-	const changed = (key: string) => !b || !sameStored(l[key], b[key]);
+	const projected =
+		base && isPlaneTask(local) ? (policy ?? readUrlPolicy()) : undefined;
+	const compareLocal = (projected
+		? projectPlaneTask(local, projected)
+		: local) as unknown as Fields;
+	const compareBase = (
+		projected && base ? projectPlaneTask(base, projected) : base
+	) as Fields | undefined;
+	const changed = (key: string) =>
+		!compareBase || !sameStored(compareLocal[key], compareBase[key]);
 	const unit: readonly string[] = STATUS_UNIT;
 	const localOnly: readonly string[] = LOCAL_ONLY;
 
@@ -244,6 +258,9 @@ export function mergeSync(input: MergeSyncInput): Task[] {
 	const synced: Task[] = [];
 	const kept: Task[] = [];
 	const read = new Set<string>();
+	const policy = input.local?.tasks.some(isPlaneTask)
+		? readUrlPolicy()
+		: undefined;
 	for (const r of input.reads) {
 		const id = r.task.id;
 		// A display filter never drops a ticket whose local change still
@@ -258,6 +275,7 @@ export function mergeSync(input: MergeSyncInput): Task[] {
 			r,
 			input.ctx,
 			reviewed.has(id) ? input.pushed?.at : undefined,
+			policy,
 		);
 		if (merged) synced.push(merged);
 	}
@@ -267,7 +285,12 @@ export function mergeSync(input: MergeSyncInput): Task[] {
 		const keep = input.singleIssueId
 			? copy.id !== input.singleIssueId
 			: // Added or changed after the sync's filter ran, in any field
-				input.keepAsIs?.has(copy.id) || !started || !sameStored(copy, started);
+				input.keepAsIs?.has(copy.id) ||
+				!started ||
+				!sameStored(
+					policy ? projectPlaneTask(copy, policy) : copy,
+					policy ? projectPlaneTask(started, policy) : started,
+				);
 		if (!keep) continue;
 		// A review this sync pushed is on record though the sync could not
 		// read the ticket again, unless its local status changed meanwhile

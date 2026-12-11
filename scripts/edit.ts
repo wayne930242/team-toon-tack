@@ -5,7 +5,7 @@ import type {
 	TaskSourceAdapter,
 	UpdateIssueFields,
 } from "./lib/adapters/types.js";
-import { recordSourceRead } from "./lib/cycle-cache.js";
+import { loadCycleView, recordSourceRead } from "./lib/cycle-cache.js";
 import { ticketData } from "./lib/machine/data.js";
 import {
 	fail,
@@ -23,7 +23,6 @@ import {
 	getSourceType,
 	getTaskSourceId,
 	loadConfig,
-	loadCycleData,
 	sourceIssueToTask,
 	type Task,
 } from "./utils.js";
@@ -170,7 +169,7 @@ Options:
   -d, --description <text>  New description
   -p, --priority <0-4>      New priority
   -l, --label <names>       Set labels (comma-separated, replaces existing)
-  --estimate <points>       Set the source's estimate points (Linear, local)
+  --estimate <points>       Set the source's estimate points (Linear, local, Plane)
   --blocks <ids>            Add "blocks" relations to these issues (comma-separated)
   --blocked-by <ids>        Add "blocked by" relations
   --related <ids>           Add "related" relations
@@ -196,7 +195,7 @@ Examples:
 	for (const relation of parsed.relations) {
 		relation.issueId = resolveTicketInput(config, relation.issueId);
 	}
-	const cycleData = await loadCycleData();
+	const cycleData = await loadCycleView();
 
 	let task: Task | undefined;
 	if (!parsed.issueId) {

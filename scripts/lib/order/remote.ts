@@ -157,7 +157,9 @@ export async function moveToStatus(
 				});
 				continue;
 			}
-			const type = remote.statuses.find((s) => s.name === issue.status)?.type;
+			const type =
+				issue.statusType ??
+				remote.statuses.find((s) => s.name === issue.status)?.type;
 			if (type === "canceled" && options.leaveCanceled) {
 				results.push({
 					id,
@@ -171,7 +173,9 @@ export async function moveToStatus(
 			if (
 				type === "completed" ||
 				type === "canceled" ||
-				(doneStatus !== undefined && issue.status === doneStatus)
+				(issue.statusType === undefined &&
+					doneStatus !== undefined &&
+					issue.status === doneStatus)
 			) {
 				// Never reopen a closed ticket by sending it to review
 				results.push({

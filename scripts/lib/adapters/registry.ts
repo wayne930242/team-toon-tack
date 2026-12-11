@@ -6,9 +6,11 @@
  * so a new source is one entry here and one adapter.
  */
 import type { Config, LocalConfig, UserConfig } from "../../utils.js";
+import type { CompletionContext, CompletionPort } from "../done/types.js";
 import type { InitOptions, InitPaths } from "../init/types.js";
 import { exitAs } from "../machine/index.js";
 import { registerSecret } from "../machine/redact.js";
+import type { ReadBack } from "../sync/adapter-single.js";
 import type { SyncOptions } from "../sync/linear.js";
 import { workspaceTransport } from "./forge/auth.js";
 import { forgeCapabilities, forgeMissingCapability } from "./forge/entry.js";
@@ -23,6 +25,11 @@ import { GitLabAdapter } from "./gitlab-adapter.js";
 import { LinearAdapter } from "./linear-adapter.js";
 import { searchLinearText } from "./linear-text-search.js";
 import { LocalAdapter } from "./local-adapter.js";
+import { planeWorkspaceOf, validatePlaneNames } from "./plane/config.js";
+import { planeTicketInput, WORK_ITEM_IDENTIFIER } from "./plane/ids.js";
+import { readUrlPolicy } from "./plane/policy.js";
+import { searchPlaneText } from "./plane/search.js";
+import { PlaneAdapter } from "./plane-adapter.js";
 import { TrelloAdapter } from "./trello-adapter.js";
 import type {
 	IssueTextSearch,
@@ -102,7 +109,26 @@ export interface SourceEntry {
 	/** The adapter every command reaches the source through */
 	createAdapter: (config: Config) => TaskSourceAdapter;
 	/** Search titles and descriptions across configured teams, when supported. */
-	searchText?: (options: IssueTextSearch) => Promise<SourceIssue[]>;
+	searchText?: (
+		options: IssueTextSearch,
+		config: Config,
+	) => Promise<SourceIssue[]>;
+	queryWithoutRemote?: boolean;
+	liveSyncScope?: boolean;
+	loadCompletionPort?: () => Promise<
+		(context: CompletionContext) => CompletionPort
+	>;
+	loadReadBack?: () => Promise<ReadBack>;
+	workspaceReport?: (
+		config: Config,
+		localTeam?: string,
+	) => { project?: string; key?: string };
+	validateConfig?: (config: Config, local?: LocalConfig) => void;
+	viewNotice?: string;
+	/** The adapter checks admissible evidence even in an offline preview. */
+	checksEvidence?: boolean;
+	/** Init must validate the source before creating settings or copying an env file. */
+	deferInitWrites?: boolean;
 	/** The init flow, loaded when `ttt init` runs */
 	loadInit: () => Promise<InitFlow>;
 	/** The sync, loaded when `ttt sync` runs; null when there is nothing to pull */
@@ -187,6 +213,15 @@ export function gitlabProjectOf(config: Config): ForgeRepo {
 	};
 }
 
+function planeAdapter(config: Config): PlaneAdapter {
+	return new PlaneAdapter(
+		planeWorkspaceOf(config),
+		config,
+		undefined,
+		readUrlPolicy(),
+	);
+}
+
 const TEAM_KEY_ID = /^[A-Z]+-\d+$/i;
 
 /** A team key in any case is the upper-case key; anything else as typed. */
@@ -246,6 +281,10 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 			pullDescriptions: false,
 		}),
 		createAdapter: () => new LinearAdapter(),
+		loadCompletionPort: async () =>
+			(await import("../done/linear-handler.js")).linearCompletionPort,
+		loadReadBack: async () =>
+			(await import("../sync/single.js")).linearReadBack,
 		loadInit: async () => (await import("../init/linear-init.js")).initLinear,
 		loadSync: async () => (await import("../sync/linear.js")).syncLinear,
 		ownerIdentity: byEmail,
@@ -381,6 +420,56 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 		loadInit: async () => (await import("../init/gitlab-init.js")).initGitLab,
 		loadSync: async () => (await import("../sync/gitlab.js")).syncGitLab,
 		ownerIdentity: byLogin,
+	},
+	plane: {
+		type: "plane",
+		name: "Plane",
+		menu: {
+			label: "Plane Cloud",
+			description: "Work items, states and cycles of a Plane Cloud workspace",
+		},
+		singleIssueId: WORK_ITEM_IDENTIFIER,
+		parseTicketInput: planeTicketInput,
+		capabilitiesOf: () => ({
+			cycles: true,
+			parents: true,
+			creatorFilter: true,
+			completionModes: true,
+			fullReadBack: true,
+			createNeedsCycleData: false,
+			appActor: false,
+			localBoard: false,
+			handsOutUnassigned: false,
+			claims: true,
+			reviews: true,
+			cancels: true,
+			priorities: true,
+			multiAssignee: true,
+			linearConfig: false,
+			pullDescriptions: false,
+		}),
+		createAdapter: planeAdapter,
+		searchText: (options, config) =>
+			searchPlaneText(options, planeAdapter(config)),
+		queryWithoutRemote: true,
+		liveSyncScope: true,
+		loadInit: async () => (await import("../init/plane-init.js")).initPlane,
+		loadSync: async () => (await import("../sync/plane.js")).syncPlane,
+		loadCompletionPort: async () =>
+			(await import("../done/adapter-port.js")).adapterCompletionPort,
+		loadReadBack: async () =>
+			(await import("../sync/adapter-single.js")).planeReadBack,
+		workspaceReport: (config, localTeam) => {
+			const project =
+				localTeam && config.teams[localTeam] && localTeam.toUpperCase();
+			return project ? { project, key: project } : {};
+		},
+		validateConfig: validatePlaneNames,
+		deferInitWrites: true,
+		checksEvidence: true,
+		viewNotice:
+			"Links in Plane text may be shortened; open the ticket in Plane for the full text.",
+		ownerIdentity: byEmail,
 	},
 };
 

@@ -97,13 +97,17 @@ export async function closeTicket(
 			),
 		);
 		const doneStatus = getStatusTransitions(config).done;
-		const type = remote.statuses.find((s) => s.name === issue.status)?.type;
+		const type =
+			issue.statusType ??
+			remote.statuses.find((s) => s.name === issue.status)?.type;
 		if (type === "canceled") {
 			return fail(
 				`is ${issue.status} at the source; leave it out with 'ttt order return ${order.id} ${id} --reason canceled'`,
 			);
 		}
-		const alreadyDone = issue.status === doneStatus || type === "completed";
+		const alreadyDone =
+			type === "completed" ||
+			(issue.statusType === undefined && issue.status === doneStatus);
 		const transitions = getStatusTransitions(config);
 		// A ticket sent back to work after the seal (Todo, In Progress, Backlog,
 		// Triage) is not closed. Any other open status is a review status, so a

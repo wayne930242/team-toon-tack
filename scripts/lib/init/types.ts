@@ -15,6 +15,8 @@ export interface InitOptions {
 	userId?: string;
 	user?: string;
 	team?: string;
+	workspace?: string;
+	plane?: { workspace: string; projectId: string; identifier: string };
 	labels?: string[];
 	/** Local source: team display name */
 	teamName?: string;
@@ -58,6 +60,7 @@ export interface InitOptions {
 export interface InitPaths {
 	/** Verified legacy source for reads during re-init. Writes always go to the new layout. */
 	legacyConfigPath?: string;
+	planeTrustedHosts?: LocalConfig["plane_trusted_hosts"];
 	persist: (config: Config, local: LocalConfig) => Promise<void>;
 	baseDir: string;
 	configPath: string;

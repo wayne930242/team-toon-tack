@@ -6,14 +6,12 @@ import type { LinearClient } from "@linear/sdk";
 import {
 	type Config,
 	type CycleData,
-	type CycleInfo,
 	getLinearClient,
 	getTeamId,
 	getUserIdentities,
 	type LocalConfig,
 	loadCycleData,
 	type StatusTransitions,
-	saveConfig,
 	type Task,
 	withRetry,
 } from "../../utils.js";
@@ -22,6 +20,7 @@ import { clearAllOutput, ensureOutputDir } from "../files.js";
 import { fetchIssuesPaged, MAX_FETCHED_ISSUES } from "../linear.js";
 import { fail, failedWrite } from "../machine/index.js";
 import { getSyncStatuses, mapRemoteToLocalStatus } from "../status-helpers.js";
+import { recordCurrentCycle } from "./cycle.js";
 import { readIssueBatches, readIssueContent } from "./linear-details.js";
 import {
 	isLocalWork,
@@ -78,49 +77,19 @@ async function resolveCycle(
 	config: Config,
 	existingData: CycleData | null,
 ): Promise<{ cycleId?: string; cycleName: string }> {
-	if (!activeCycle) {
-		console.log("No active cycle on this team — syncing without cycle filter.");
-		return { cycleName: "No Cycle" };
-	}
-
-	const cycleId = activeCycle.id;
-	const cycleName = activeCycle.name ?? `Cycle #${activeCycle.number}`;
-	const newCycleInfo: CycleInfo = {
-		id: cycleId,
-		name: cycleName,
-		start_date: activeCycle.startsAt?.toISOString().split("T")[0] ?? "",
-		end_date: activeCycle.endsAt?.toISOString().split("T")[0] ?? "",
-	};
-
-	const oldCycleId = config.current_cycle?.id ?? existingData?.cycleId;
-
-	if (oldCycleId && oldCycleId !== cycleId) {
-		const oldCycleName =
-			config.current_cycle?.name ?? existingData?.cycleName ?? "Unknown";
-		console.log(`Cycle changed: ${oldCycleName} → ${cycleName}`);
-
-		if (config.current_cycle) {
-			config.cycle_history = config.cycle_history ?? [];
-			config.cycle_history = config.cycle_history.filter(
-				(c) => c.id !== config.current_cycle?.id,
-			);
-			config.cycle_history.unshift(config.current_cycle);
-			if (config.cycle_history.length > 10) {
-				config.cycle_history = config.cycle_history.slice(0, 10);
-			}
-		}
-
-		config.current_cycle = newCycleInfo;
-		await saveConfig(config);
-		console.log("Config updated with new cycle (old cycle saved to history).");
-	} else {
-		if (!config.current_cycle || config.current_cycle.id !== cycleId) {
-			config.current_cycle = newCycleInfo;
-			await saveConfig(config);
-		}
-		console.log(`Current cycle: ${cycleName}`);
-	}
-	return { cycleId, cycleName };
+	return recordCurrentCycle(
+		config,
+		activeCycle
+			? {
+					id: activeCycle.id,
+					name: activeCycle.name ?? `Cycle #${activeCycle.number}`,
+					startDate: activeCycle.startsAt?.toISOString().split("T")[0],
+					endDate: activeCycle.endsAt?.toISOString().split("T")[0],
+				}
+			: null,
+		existingData,
+		{ clearWhenNone: false },
+	);
 }
 
 /**

@@ -5,8 +5,17 @@
  * Entry point that delegates to source-specific completion handlers
  */
 
-import { createAdapter, sourceCapabilities } from "./lib/adapters/index.js";
-import { fieldsOf, type TicketWrite, writeTickets } from "./lib/cycle-cache.js";
+import {
+	createAdapter,
+	sourceCapabilities,
+	sourceOf,
+} from "./lib/adapters/index.js";
+import {
+	fieldsOf,
+	loadCycleView,
+	type TicketWrite,
+	writeTickets,
+} from "./lib/cycle-cache.js";
 import { commentMissing, postCompletionComment } from "./lib/done/comment.js";
 import {
 	type CompletionResult,
@@ -14,10 +23,7 @@ import {
 	parseArgs,
 	printHelp,
 } from "./lib/done/index.js";
-import {
-	describeNotInProgress,
-	syncUntilStatus,
-} from "./lib/done/status-check.js";
+import { describeNotInProgress } from "./lib/done/status-check.js";
 import { type CommitInfo, getLatestCommit } from "./lib/git.js";
 import { applyLocalStatus } from "./lib/local-status.js";
 import {
@@ -34,7 +40,7 @@ import { input, select } from "./lib/machine/prompt.js";
 import { describeHeld, holdingOrder } from "./lib/order/holding.js";
 import { sourceIssueToTask } from "./lib/remote-task.js";
 import { getStatusTransitions } from "./lib/status-helpers.js";
-import { fetchIssueDetail, syncSingleIssue } from "./lib/sync/single.js";
+import type { TaskObservation } from "./lib/sync/adapter-single.js";
 import { resolveTicketInputs } from "./lib/ticket-input.js";
 import {
 	type Config,
@@ -44,7 +50,6 @@ import {
 	getSourceType,
 	type LocalConfig,
 	loadConfig,
-	loadCycleData,
 	loadLocalConfig,
 	type Task,
 } from "./utils.js";
@@ -186,10 +191,16 @@ function completionTarget(
 async function fetchFromSource(
 	issueId: string,
 	config: Config,
-): Promise<Task | null> {
-	if (sourceCapabilities(config).fullReadBack) return fetchIssueDetail(issueId);
+): Promise<TaskObservation | null> {
+	const readBack = sourceOf(config).loadReadBack;
+	if (readBack) return (await readBack()).fetch(issueId, config);
 	const issue = await createAdapter(config).searchIssue(issueId);
-	return issue ? sourceIssueToTask(issue, getSourceType(config)) : null;
+	return (
+		issue && {
+			task: sourceIssueToTask(issue, getSourceType(config)),
+			statusType: issue.statusType,
+		}
+	);
 }
 
 /**
@@ -207,9 +218,9 @@ async function resolveTask(
 	if (run.fromRemote) {
 		const sourceName = getSourceName(run.config);
 		console.log(`Fetching ${issueId} from ${sourceName}...`);
-		const remoteTask = await fetchFromSource(issueId, run.config);
+		const observed = await fetchFromSource(issueId, run.config);
 
-		if (!remoteTask) {
+		if (!observed) {
 			return {
 				outcome: failed(
 					issueId,
@@ -218,7 +229,12 @@ async function resolveTask(
 				),
 			};
 		}
-		if (remoteTask.status === doneStatus || remoteTask.status === target) {
+		const { task: remoteTask, statusType } = observed;
+		const closed =
+			statusType === undefined
+				? remoteTask.status === doneStatus
+				: statusType === "completed" || statusType === "canceled";
+		if (closed || remoteTask.status === target) {
 			return {
 				outcome: {
 					id: remoteTask.id,
@@ -300,18 +316,15 @@ async function completeTask(task: Task, run: DoneRun): Promise<DoneOutcome> {
 
 	// Sync full issue data from remote (including new comment). In local
 	// mode the source was not written: its status would undo the completion
-	if (completionResult && sourceCapabilities(config).fullReadBack) {
-		// Let remote status determine local status; wait out read-after-write lag
-		// so a stale read is not recorded as the local state
-		const syncedTask = await syncUntilStatus(
-			() =>
-				syncSingleIssue(task.id, {
-					config,
-					localConfig,
-					preserveLocalStatus: false,
-				}),
-			completionResult?.status,
-		);
+	const readBack = sourceOf(config).loadReadBack;
+	let outcomeTask = task;
+	if (completionResult && readBack) {
+		const port = await readBack();
+		const syncedTask = await port.verify(task.id, {
+			config,
+			localConfig,
+			expected: completionResult.status,
+		});
 		if (syncedTask) {
 			console.log(
 				`Synced: ${syncedTask.id} → ${syncedTask.status} (local: ${syncedTask.localStatus})`,
@@ -322,10 +335,11 @@ async function completeTask(task: Task, run: DoneRun): Promise<DoneOutcome> {
 			) {
 				return failed(
 					task.id,
-					`Remote status verification failed for ${task.id}: expected ${completionResult.status}, got ${syncedTask.status}. Another actor (e.g. a Git integration or automation) may have changed it; check the issue in Linear.`,
+					`Remote status verification failed for ${task.id}: expected ${completionResult.status}, got ${syncedTask.status}. Another actor (e.g. a Git integration or automation) may have changed it; check the issue in ${getSourceName(config)}.`,
 					"conflict",
 				);
 			}
+			if (port.publishObserved) outcomeTask = syncedTask;
 		}
 	} else {
 		// Local mode, or a source without the full read-back: record the
@@ -352,7 +366,12 @@ async function completeTask(task: Task, run: DoneRun): Promise<DoneOutcome> {
 		}
 	}
 
-	return { id: task.id, kind: "done", task, status: completionResult?.status };
+	return {
+		id: task.id,
+		kind: "done",
+		task: outcomeTask,
+		status: completionResult?.status,
+	};
 }
 
 /**
@@ -438,7 +457,7 @@ async function doneJob() {
 
 	const config = await loadConfig();
 	const localConfig = await loadLocalConfig();
-	const data = await loadCycleData();
+	const data = await loadCycleView();
 
 	let issueIds = resolveTicketInputs(config, argIssueIds);
 	if (fromRemote) {

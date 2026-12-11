@@ -11,7 +11,8 @@ export type TaskSourceType =
 	| "trello"
 	| "local"
 	| "github"
-	| "gitlab";
+	| "gitlab"
+	| "plane";
 
 // ============================================
 // Source-agnostic data types
@@ -94,6 +95,8 @@ export interface SourceComment {
 	 * board). Forges leave it out: their `user` is the login itself
 	 */
 	authorId?: string;
+	/** The source cannot prove the current body is the original author's. */
+	authorUnproven?: boolean;
 	/** Posted through the GitHub App whose installation token ttt runs as */
 	viaApp?: boolean;
 }
@@ -123,6 +126,11 @@ export interface TicketRef {
 /**
  * Unified issue/card concept
  */
+export type SourceImageRef =
+	| { kind: "asset"; id: string; display: string }
+	| { kind: "attachment"; path: string; display: string }
+	| { kind: "external"; display: string };
+
 export interface SourceIssue {
 	id: string; // External display ID (e.g., MP-123, card shortLink)
 	sourceId: string; // Internal UUID
@@ -130,6 +138,9 @@ export interface SourceIssue {
 	description?: string;
 	status: string; // Status name
 	statusId: string; // Status ID (for updates)
+	statusType?: string;
+	closed?: boolean;
+	imageRefs?: SourceImageRef[];
 	assigneeId?: string;
 	assigneeEmail?: string;
 	/**
@@ -182,6 +193,8 @@ export type SourceWrite = {
 export type CreateIssueResult = SourceWrite & {
 	issue?: SourceIssue;
 	created?: true;
+	/** What the user can finish without creating the issue again. */
+	recover?: string;
 };
 
 export type ClaimOutcome =
@@ -297,6 +310,15 @@ export interface TaskSourceAdapter {
 	 * error that refused them (its status says why: 401, 403, 5xx, ...).
 	 */
 	validateConnection(): Promise<void>;
+	principalIdentity?(): Promise<string>;
+	canonicalBody?(body: string): string;
+	evidenceAdmissible?(body: string): boolean;
+	childrenComplete?(
+		parentSourceId: string,
+	): Promise<
+		| { complete: true; children: SourceIssue[] }
+		| { complete: false; reason: string }
+	>;
 
 	/**
 	 * Get all teams/boards accessible to the user

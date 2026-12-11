@@ -7,13 +7,20 @@ import {
 	sourceCapabilities,
 	sourceOf,
 } from "./lib/adapters/index.js";
+import { loadCycleView } from "./lib/cycle-cache.js";
 import { displayTaskFull } from "./lib/display.js";
 import { commentAuthor } from "./lib/handoff/author.js";
 import { latestRisk } from "./lib/handoff/declaration.js";
 import { encodeRiskDocument as encode } from "./lib/handoff/risk-toon.js";
 import { carryLocalStatus } from "./lib/local-status.js";
 import { fullTicketData, ticketData } from "./lib/machine/data.js";
-import { exitAs, fail, reportError, result } from "./lib/machine/index.js";
+import {
+	exitAs,
+	fail,
+	isJsonMode,
+	reportError,
+	result,
+} from "./lib/machine/index.js";
 import { assigneeFields, sourceIssueToTask } from "./lib/remote-task.js";
 import { getStatusTransitions, getSyncStatuses } from "./lib/status-helpers.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
@@ -200,15 +207,20 @@ async function remoteMatches(
 				"refused",
 				`--query is not supported for ${getSourceName(config)}; use a Linear workspace.`,
 			);
-		return search({
-			term: filters.query,
-			teamIds: [...new Set(Object.values(config.teams).map((team) => team.id))],
-			assignee: scope,
-			creator,
-			status: filters.status,
-			label: filters.label,
-			priority: filters.priority,
-		});
+		return search(
+			{
+				term: filters.query,
+				teamIds: [
+					...new Set(Object.values(config.teams).map((team) => team.id)),
+				],
+				assignee: scope,
+				creator,
+				status: filters.status,
+				label: filters.label,
+				priority: filters.priority,
+			},
+			config,
+		);
 	}
 	const adapter = createAdapter(config);
 	const teamId = config.teams[localConfig.team]?.id;
@@ -252,11 +264,18 @@ async function remoteMatches(
 		labelNames = expanded;
 	}
 
+	const liveSyncScope = sourceOf(config).liveSyncScope;
+	const cycle = noCycleScope
+		? undefined
+		: liveSyncScope
+			? (await adapter.getCurrentCycle(teamId))?.id
+			: config.current_cycle?.id;
 	return adapter.getIssues({
 		teamId,
-		cycleId: noCycleScope ? undefined : config.current_cycle?.id,
+		cycleId: cycle,
 		statusNames,
-		labelNames,
+		labelNames: labelNames ?? (liveSyncScope ? localConfig.labels : undefined),
+		excludeLabels: liveSyncScope ? localConfig.exclude_labels : undefined,
 		assigneeEmails: scope.kind === "user" ? scope.emails : undefined,
 		creator,
 	});
@@ -369,7 +388,6 @@ Examples:
 		process.exit(0);
 	}
 
-	const useRemote = args.includes("--remote");
 	const asToon = args.includes("--toon");
 	const exportMarkdown = args.includes("--export");
 
@@ -411,6 +429,13 @@ Examples:
 
 	// Find issue ID: Linear-style (MP-123) or Trello shortLink (8+ alphanumeric)
 	const showConfig = await loadConfig();
+	const useRemote =
+		args.includes("--remote") ||
+		(!!filters.query && !!sourceOf(showConfig).queryWithoutRemote);
+	const viewNotice = () => {
+		const notice = sourceOf(showConfig).viewNotice;
+		if (notice && !isJsonMode()) console.log(notice);
+	};
 	const issueArg = pickup
 		? args.find((arg) => !arg.startsWith("-"))
 		: args.find(
@@ -504,7 +529,7 @@ Examples:
 			console.error(`Searching issues from ${sourceName}...`);
 			tasks = await searchIssuesFromRemote(filters, scope, creator);
 		} else {
-			const data = await loadCycleData();
+			const data = await loadCycleView();
 			if (!data) fail("not_found", "No cycle data found. Run ttt sync first.");
 			tasks = applyFilters(data.tasks, filters, scope);
 
@@ -532,6 +557,7 @@ Examples:
 		} else {
 			displayTaskList(tasks);
 		}
+		viewNotice();
 		result({
 			remote: useRemote,
 			tickets: tasks.map(ticketData),
@@ -582,6 +608,7 @@ Examples:
 			task.sourceId,
 		);
 		if (risk) console.log(`risk: ${risk}`);
+		viewNotice();
 		result({
 			remote: true,
 			local: hasLocal,
@@ -591,8 +618,8 @@ Examples:
 		return;
 	}
 
-	// Default: get from local cycle data
-	const data = await loadCycleData();
+	// Default: get the current display projection of the cache.
+	const data = await loadCycleView();
 	if (!data) fail("not_found", "No cycle data found. Run ttt sync first.");
 
 	const task = findTaskByIssueId(data.tasks, issueId);
@@ -622,6 +649,7 @@ Examples:
 		task.sourceId,
 	);
 	if (risk) console.log(`risk: ${risk}`);
+	viewNotice();
 	result({
 		remote: false,
 		local: true,
@@ -644,7 +672,10 @@ async function showToon(issueId: string): Promise<void> {
 		});
 	}
 	const teamId = config.teams[localConfig.team]?.id ?? "";
-	const statuses = teamId ? await adapter.getStatuses(teamId) : [];
+	const statuses =
+		teamId && issue.statusType === undefined
+			? await adapter.getStatuses(teamId)
+			: [];
 	const local = (await loadCycleData())?.tasks.find((t) => t.id === issue.id);
 	const doc = ticketDocument(
 		issue,

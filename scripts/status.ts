@@ -1,7 +1,11 @@
 #!/usr/bin/env bun
 
 import { createAdapter } from "./lib/adapters/index.js";
-import { type TicketWrite, writeTickets } from "./lib/cycle-cache.js";
+import {
+	loadCycleView,
+	type TicketWrite,
+	writeTickets,
+} from "./lib/cycle-cache.js";
 import { displayTaskWithStatus, getStatusIcon } from "./lib/display.js";
 import {
 	applyLocalStatus,
@@ -26,7 +30,6 @@ import {
 	getSourceName,
 	getSourceType,
 	loadConfig,
-	loadCycleData,
 	loadLocalConfig,
 	type Task,
 } from "./utils.js";
@@ -127,7 +130,7 @@ Examples:
 	};
 	refuseUnreachable(setStatus);
 	const localConfig = await loadLocalConfig();
-	const data = await loadCycleData();
+	const data = await loadCycleView();
 
 	if (!data) fail("not_found", "No cycle data found. Run ttt sync first.");
 

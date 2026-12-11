@@ -20,7 +20,9 @@ export function hasMarker(
 	comments: SourceComment[] | undefined,
 	marker: string,
 ): boolean {
-	return comments?.some((c) => c.body.includes(marker)) ?? false;
+	return (
+		comments?.some((c) => !c.authorUnproven && c.body.includes(marker)) ?? false
+	);
 }
 
 export type CommentOutcome =
@@ -45,9 +47,13 @@ export async function postCompletionComment(
 		if (!issue) {
 			return { ok: false, reason: "cannot read the ticket's comments" };
 		}
+		const canon = (text: string) => adapter.canonicalBody?.(text) ?? text;
 		const exists = commit
-			? hasMarker(issue.comments, completionCommentMarker(commit))
-			: issue.comments?.some((c) => c.body.trim() === body.trim());
+			? hasMarker(issue.comments, canon(completionCommentMarker(commit)))
+			: issue.comments?.some(
+					(c) =>
+						!c.authorUnproven && canon(c.body).trim() === canon(body).trim(),
+				);
 		if (exists) return { ok: true, posted: false };
 		const result = await adapter.addComment(sourceId, body);
 		return result.success

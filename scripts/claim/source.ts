@@ -1,6 +1,6 @@
 /** A remote-mode claim at the source: read it first, then move it, then store it. */
 
-import { NO_CLAIMER } from "../lib/adapters/types.js";
+import { NO_CLAIMER, type SourceIssue } from "../lib/adapters/types.js";
 import { type TicketWrite, writeTickets } from "../lib/cycle-cache.js";
 import { applyLocalStatus } from "../lib/local-status.js";
 import { classify, type ErrorCode, fail } from "../lib/machine/index.js";
@@ -11,10 +11,7 @@ import {
 	type SourceTarget,
 	writeSourceStatus,
 } from "../lib/source-status.js";
-import {
-	getStatusTransitions,
-	mapRemoteToLocalStatus,
-} from "../lib/status-helpers.js";
+import { getStatusTransitions } from "../lib/status-helpers.js";
 import {
 	type Config,
 	getSourceName,
@@ -22,7 +19,7 @@ import {
 	type LocalConfig,
 	type Task,
 } from "../utils.js";
-import { localStatusOfType } from "./resolve.js";
+import { observedLocalStatus } from "./resolve.js";
 
 /** Tickets another claimer took between the read and the write: exit 8. */
 export const contested = new Set<string>();
@@ -59,9 +56,9 @@ export async function pushRemoteStatus(
 	}
 	// The claim holds only when the source shows it: read it back
 	const shown = await readBackStatus(remote, task, statusName);
-	if (shown !== statusName) {
+	if (!matchesReadBack(remote, shown, statusName)) {
 		console.error(
-			`❌ ${sourceName}: ${task.id} 未更新 (${shown === undefined ? "cannot read it back after the write" : `the source shows ${shown} after the write`}; check the ticket at the source)`,
+			`❌ ${sourceName}: ${task.id} 未更新 (${shown === undefined ? "cannot read it back after the write" : `the source shows ${shown.status}${shown.statusType ? ` (${shown.statusType})` : ""} after the write`}; check the ticket at the source)`,
 		);
 		return false;
 	}
@@ -75,20 +72,32 @@ export async function pushRemoteStatus(
  * that lags the write is retried a few times. Undefined when it cannot be
  * read.
  */
+function matchesReadBack(
+	remote: SourceTarget,
+	shown: Pick<SourceIssue, "status" | "statusType"> | undefined,
+	expected: string,
+): boolean {
+	return (
+		shown?.status === expected &&
+		(shown.statusType === undefined || shown.statusType === remote.status.type)
+	);
+}
+
 async function readBackStatus(
 	remote: SourceTarget,
 	task: Task,
 	expected: string,
 	attempts = 3,
-): Promise<string | undefined> {
-	let shown: string | undefined;
+): Promise<Pick<SourceIssue, "status" | "statusType"> | undefined> {
+	let shown: SourceIssue | undefined;
 	for (let attempt = 1; attempt <= attempts; attempt++) {
 		try {
-			shown = (await remote.adapter.searchIssue(task.id))?.status;
+			shown = (await remote.adapter.searchIssue(task.id)) ?? undefined;
 		} catch {
 			shown = undefined;
 		}
-		if (shown === expected || attempt === attempts) return shown;
+		if (matchesReadBack(remote, shown, expected) || attempt === attempts)
+			return shown;
 		await new Promise((resolve) => setTimeout(resolve, 300 * attempt));
 	}
 	return shown;
@@ -147,9 +156,9 @@ export async function stillFree(
 	localConfig: LocalConfig,
 	sourceName: string,
 ): Promise<boolean> {
-	let status: string | undefined;
+	let issue: SourceIssue | null;
 	try {
-		status = (await remote.adapter.searchIssue(task.id))?.status;
+		issue = await remote.adapter.searchIssue(task.id);
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
 		console.error(
@@ -157,23 +166,17 @@ export async function stillFree(
 		);
 		return false;
 	}
-	if (status === undefined) {
+	if (!issue) {
 		console.error(
 			`❌ ${sourceName}: ${task.id} 未更新 (not found at the source)`,
 		);
 		return false;
 	}
-	const type = remote.statuses.find((s) => s.name === status)?.type;
-	const moved =
-		mapRemoteToLocalStatus(
-			status,
-			getStatusTransitions(config),
-			localConfig,
-		) !== "pending" ||
-		type === "started" ||
-		type === "completed" ||
-		type === "canceled";
-	if (moved) {
+	const { status } = issue;
+	if (
+		observedLocalStatus(issue, remote.statuses, config, localConfig) !==
+		"pending"
+	) {
 		contested.add(task.id);
 		console.error(
 			`❌ ${sourceName}: ${task.id} is already ${status} at the source; not claimed. 'ttt sync ${task.id}' refreshes this machine's copy. (claim checks the source first: that narrows, but cannot close, the window in which two machines both claim a ticket.)`,
@@ -249,18 +252,10 @@ export async function readAtSource(
 		assignee: assigned.assignee,
 		assignees: assigned.assignees,
 	};
-	const type = remote.statuses.find((s) => s.name === issue.status)?.type;
 	applyLocalStatus(
 		view,
 		"pull",
-		localStatusOfType(
-			type,
-			mapRemoteToLocalStatus(
-				issue.status,
-				getStatusTransitions(config),
-				localConfig,
-			),
-		),
+		observedLocalStatus(issue, remote.statuses, config, localConfig),
 	);
 	return view;
 }

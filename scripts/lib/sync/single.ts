@@ -8,11 +8,13 @@ import {
 	type Task,
 } from "../../utils.js";
 import { fieldsOf, type TicketWrite, writeTickets } from "../cycle-cache.js";
+import { syncUntilStatus } from "../done/status-check.js";
 import { applyLocalStatus } from "../local-status.js";
 import {
 	getStatusTransitions,
 	mapRemoteToLocalStatus,
 } from "../status-helpers.js";
+import type { ReadBack } from "./adapter-single.js";
 import { sortByPriority } from "./merge.js";
 
 export interface FetchIssueOptions {
@@ -160,3 +162,20 @@ export async function syncSingleIssue(
 
 	return written?.tasks.find((t) => t.id === issueId) ?? read;
 }
+
+export const linearReadBack: ReadBack = {
+	async fetch(id) {
+		const task = await fetchIssueDetail(id);
+		return task && { task };
+	},
+	verify: (id, { config, localConfig, expected }) =>
+		syncUntilStatus(
+			() =>
+				syncSingleIssue(id, {
+					config,
+					localConfig,
+					preserveLocalStatus: false,
+				}),
+			expected,
+		),
+};

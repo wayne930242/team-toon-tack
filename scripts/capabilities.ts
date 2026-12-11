@@ -8,14 +8,18 @@ import {
 	SOURCES,
 	sourceOf,
 } from "./lib/adapters/registry.js";
-import { fail, result } from "./lib/machine/index.js";
+import { classify, fail, result } from "./lib/machine/index.js";
 import { getPaths } from "./lib/paths.js";
 /**
  * ttt capabilities - what this ttt and the workspace's source can do.
  * Offline: it reads the install and config.toon, never a source, and takes
  * no lease. `--toon` is the machine interface pi-team-work checks first.
  */
-import { effectiveConfig } from "./lib/project-store.js";
+import {
+	effectiveConfig,
+	effectiveLocal,
+	storedLocal,
+} from "./lib/project-store.js";
 import { packageVersion } from "./lib/skills.js";
 import type { Config } from "./utils.js";
 
@@ -40,7 +44,7 @@ const HELP = `ttt capabilities - what this ttt and the workspace's source can do
 USAGE:
   ttt capabilities [--toon]
 
-Reads the installed version and .ttt/config.toon only: no source is reached
+Reads the installed version and workspace settings: no source is reached
 and nothing is written. --toon prints one TOON document: ttt (the version),
 features, sources, and workspace (null outside a workspace).`;
 
@@ -61,6 +65,25 @@ function readConfig(): Config | null {
 function workspaceOf(config: Config | null) {
 	if (!config) return null;
 	const entry = sourceOf(config);
+	let localTeam: string | undefined;
+	if (entry.validateConfig || entry.workspaceReport) {
+		try {
+			const paths = getPaths();
+			const local = storedLocal(paths.localPath);
+			const effective = local && effectiveLocal(local, paths);
+			entry.validateConfig?.(config, effective);
+			localTeam = effective?.team;
+		} catch (error) {
+			const { message, details } = classify(error);
+			const field = details?.field;
+			return {
+				source: entry.type,
+				error: message.startsWith("invalid config:")
+					? message
+					: `invalid config: ${typeof field === "string" ? field : "workspace"}`,
+			};
+		}
+	}
 	const forge =
 		entry.type === "github"
 			? githubRepoOf(config)
@@ -77,6 +100,7 @@ function workspaceOf(config: Config | null) {
 					auth: readForgeAuth(getPaths().localPath).mode,
 				}
 			: {}),
+		...entry.workspaceReport?.(config, localTeam),
 		capabilities: entry.capabilitiesOf(config),
 	};
 }
@@ -110,7 +134,13 @@ function main(): void {
 		console.log("Workspace: none (run ttt init)");
 		return;
 	}
-	const where = "project" in ws ? ` (${ws.project}, auth ${ws.auth})` : "";
+	if ("error" in ws) {
+		console.log(`Source: ${ws.source} (${ws.error})`);
+		return;
+	}
+	const where = ws.project
+		? ` (${ws.project}${"auth" in ws ? `, auth ${ws.auth}` : ""})`
+		: "";
 	console.log(`Source: ${ws.name}${where}`);
 	for (const [name, on] of Object.entries(ws.capabilities)) {
 		console.log(`  ${name}: ${on ? "yes" : "no"}`);

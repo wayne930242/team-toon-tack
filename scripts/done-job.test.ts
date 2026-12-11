@@ -71,10 +71,10 @@ function makeRepo(): { dir: string; firstHash: string; headHash: string } {
 	run('git config user.name "Test"');
 	writeFileSync(path.join(dir, "f.txt"), "1\n");
 	run("git add f.txt");
-	run('git commit -q -m "older ticket commit"');
+	run('git commit -q --no-gpg-sign -m "older ticket commit"');
 	writeFileSync(path.join(dir, "f.txt"), "2\n");
 	run("git add f.txt");
-	run('git commit -q -m "newer unrelated commit"');
+	run('git commit -q --no-gpg-sign -m "newer unrelated commit"');
 
 	return {
 		dir,

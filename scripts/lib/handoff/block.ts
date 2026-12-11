@@ -125,6 +125,7 @@ export function signedBy(
 	author: string | undefined,
 ): boolean {
 	return (
+		!c.authorUnproven &&
 		typeof by === "string" &&
 		by.length > 0 &&
 		(c.viaApp === true || author?.toLowerCase() === by.toLowerCase())
@@ -145,6 +146,7 @@ export function trustedHandoffs(
 ): Handoff[] {
 	return comments
 		.flatMap((c) => {
+			if (c.authorUnproven) return [];
 			const author = authorOf(c);
 			return parseHandoffs(c.body).filter((h) => signedBy(c, h.by, author));
 		})

@@ -17,8 +17,9 @@ import { encodeRiskDocument as encode } from "../lib/handoff/risk-toon.js";
 export function stateOf(
 	status: string,
 	statuses: SourceStatus[],
+	observedType?: string,
 ): "open" | "closed" | "unknown" {
-	const type = statuses.find((s) => s.name === status)?.type;
+	const type = observedType ?? statuses.find((s) => s.name === status)?.type;
 	if (!type) return "unknown";
 	return type === "completed" || type === "canceled" ? "closed" : "open";
 }
@@ -48,7 +49,7 @@ export function ticketDocument(
 		id: issue.id,
 		title: issue.title,
 		status: issue.status,
-		state: stateOf(issue.status, statuses),
+		state: stateOf(issue.status, statuses, issue.statusType),
 		labels: issue.labels,
 		assignees: issue.assignees,
 		url: issue.url ?? "",

@@ -15,12 +15,13 @@ import {
 	type TaskSourceType,
 } from "../../utils.js";
 import { createAdapter, type SourceIssue } from "../adapters/index.js";
-import { NO_CLAIMER } from "../adapters/types.js";
+import { NO_CLAIMER, type SourceCycle } from "../adapters/types.js";
 import { clearAllOutput, clearIssueImages, ensureOutputDir } from "../files.js";
 import { MAX_FETCHED_ISSUES } from "../linear-paging.js";
-import { classify, exitAs, fail } from "../machine/index.js";
+import { classify, exitAs, fail, TttError } from "../machine/index.js";
 import { assigneeFields } from "../remote-task.js";
 import { getSyncStatuses, mapRemoteToLocalStatus } from "../status-helpers.js";
+import { recordCurrentCycle } from "./cycle.js";
 import {
 	isLocalWork,
 	recordPushedReviews,
@@ -66,6 +67,9 @@ export interface AdapterSyncHooks {
 		cycleId: string;
 		cycleName: string;
 	};
+	currentCycle?: (teamId: string) => Promise<SourceCycle | null>;
+	/** Identifier reads already include the detail; use the fresh read after a push. */
+	singleReadIsFull?: boolean;
 	/**
 	 * Download one ticket's files next to its attachments (setting their
 	 * localPath); absent when the source keeps none
@@ -130,6 +134,17 @@ export async function syncThroughAdapter(
 
 	// Load existing data
 	const existingData = await loadCycleData();
+	const cycleScope =
+		hooks.currentCycle && !singleIssueId
+			? await recordCurrentCycle(
+					config,
+					await hooks.currentCycle(teamId),
+					existingData,
+					{ clearWhenNone: true },
+				)
+			: undefined;
+	const isClosed = (issue: SourceIssue) =>
+		issue.closed ?? issue.status === statusTransitions.done;
 
 	// A single-ticket sync looks the ticket up before anything is pushed:
 	// one the source lacks, or a failed lookup, exits 1 and changes nothing
@@ -173,7 +188,7 @@ export async function syncThroughAdapter(
 				return (
 					read && {
 						status: read.status,
-						closed: read.status === statusTransitions.done,
+						closed: isClosed(read),
 					}
 				);
 			},
@@ -231,14 +246,21 @@ export async function syncThroughAdapter(
 		if (singleIssue) {
 			// A ticket the push just moved is read again for its new status
 			const moved = pushed && pushed.pushed > 0;
-			issues = [
-				(moved ? await adapter.getIssue(singleIssue.sourceId) : null) ??
-					singleIssue,
-			];
+			const observed = moved
+				? await adapter.getIssue(singleIssue.sourceId)
+				: null;
+			if (hooks.singleReadIsFull && moved && !observed) {
+				throw new TttError(
+					"not_found",
+					`${singleIssue.id} was updated at ${sourceName}, but is not found after the write; cycle.toon keeps its previous copy. Run 'ttt sync ${singleIssue.id}' to check it.`,
+				);
+			}
+			issues = [observed ?? singleIssue];
 		} else {
 			issues = capFetched(
 				await adapter.getIssues({
 					teamId,
+					cycleId: cycleScope?.cycleId,
 					statusNames: syncAll ? undefined : syncStatuses,
 					labelNames: filterLabels,
 					assigneeEmails: userEmails.length > 0 ? userEmails : undefined,
@@ -256,7 +278,7 @@ export async function syncThroughAdapter(
 				if (have.has(task.id) || !keep) continue;
 				try {
 					const read = await adapter.getIssue(task.sourceId ?? task.linearId);
-					if (read && read.status !== statusTransitions.done) issues.push(read);
+					if (read && !isClosed(read)) issues.push(read);
 				} catch (error) {
 					const message =
 						error instanceof Error ? error.message : String(error);
@@ -297,7 +319,10 @@ export async function syncThroughAdapter(
 			if (hidden && !mayAwaitPush(issue.id)) continue;
 
 			// Fetch full issue details (comments, attachments) per ticket
-			const fullIssue = await adapter.getIssue(issue.sourceId);
+			const fullIssue =
+				hooks.singleReadIsFull && (singleIssue || issue.comments !== undefined)
+					? issue
+					: await adapter.getIssue(issue.sourceId);
 			const comments: Comment[] =
 				fullIssue?.comments?.map((c) => ({ ...c })) ?? [];
 			const attachments: Attachment[] =
@@ -319,7 +344,7 @@ export async function syncThroughAdapter(
 
 			// What the source says; the merge decides the local fields
 			reads.push({
-				closed: issue.status === statusTransitions.done,
+				closed: isClosed(issue),
 				hidden,
 				task: {
 					id: issue.id,
@@ -328,17 +353,20 @@ export async function syncThroughAdapter(
 					sourceType: hooks.sourceType,
 					title: issue.title,
 					status: issue.status,
-					localStatus: mapRemoteToLocalStatus(
-						issue.status,
-						statusTransitions,
-						localConfig,
-					),
+					localStatus: issue.closed
+						? "completed"
+						: mapRemoteToLocalStatus(
+								issue.status,
+								statusTransitions,
+								localConfig,
+							),
 					...assigneeFields(issue, userEmails),
 					...(issue.ref ? { ref: { ...issue.ref } } : {}),
 					priority: issue.priority,
 					labels: issue.labels,
 					description: issue.description,
-					parentIssueId: issue.parentIssueId,
+					parentIssueId: fullIssue?.parentIssueId ?? issue.parentIssueId,
+					...(issue.estimate !== undefined ? { points: issue.estimate } : {}),
 					url: issue.url,
 					attachments: attachments.length > 0 ? attachments : undefined,
 					comments: comments.length > 0 ? comments : undefined,
@@ -346,7 +374,17 @@ export async function syncThroughAdapter(
 			});
 		}
 
-		const cycle = hooks.cycleOf(teamId, config.teams[localConfig.team]?.name);
+		const current = cycleScope?.cycleId
+			? cycleScope
+			: !cycleScope && hooks.currentCycle && config.current_cycle
+				? {
+						cycleId: config.current_cycle.id,
+						cycleName: config.current_cycle.name,
+					}
+				: undefined;
+		const cycle = current?.cycleId
+			? { cycleId: current.cycleId, cycleName: current.cycleName }
+			: hooks.cycleOf(teamId, config.teams[localConfig.team]?.name);
 		await saveSynced(cycle, {
 			base: existingData,
 			reads,

@@ -19,6 +19,7 @@ export function latestRisk(
 ): string | undefined {
 	let latest: { time: number; risk: string } | undefined;
 	for (const c of comments) {
+		if (c.authorUnproven) continue;
 		const time = Date.parse(c.createdAt) || 0;
 		if (latest && time < latest.time) continue;
 		const d = parseDeclaration(c.body);

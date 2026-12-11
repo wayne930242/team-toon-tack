@@ -14,6 +14,8 @@ import fs from "node:fs/promises";
 // that strict mode rejects (RangeError: Expected 0 inline array items).
 import { decode, encode } from "@toon-format/toon";
 import type { CycleData, Task } from "../utils.js";
+import { readUrlPolicy } from "./adapters/plane/policy.js";
+import { isPlaneTask, projectPlaneTask } from "./adapters/plane/urls.js";
 import { writeFileAtomic } from "./atomic-file.js";
 import { withFileLock } from "./file-lock.js";
 import type { ErrorCode } from "./machine/index.js";
@@ -36,6 +38,20 @@ export async function loadCycleData(): Promise<CycleData | null> {
 		);
 		return null;
 	}
+}
+
+function projectCycle(data: CycleData): CycleData {
+	if (!data.tasks.some(isPlaneTask)) return data;
+	const policy = readUrlPolicy();
+	return {
+		...data,
+		tasks: data.tasks.map((task) => projectPlaneTask(task, policy)),
+	};
+}
+
+export async function loadCycleView(): Promise<CycleData | null> {
+	const data = await loadCycleData();
+	return data && projectCycle(data);
 }
 
 export async function saveCycleData(data: CycleData): Promise<void> {
@@ -63,8 +79,9 @@ export async function updateCycleData(
 			// A migration's unfinished switch: the ids may not agree (A-F018)
 			await refuseDuringMigration();
 			const current = await loadCycleData();
-			const next = change(current);
-			if (!next) return current;
+			const changed = change(current);
+			if (!changed) return current;
+			const next = projectCycle(changed);
 			await saveCycleData(next);
 			return next;
 		},

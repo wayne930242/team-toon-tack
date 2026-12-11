@@ -41,7 +41,7 @@ function git(cwd: string, ...args: string[]): string {
 function commit(cwd: string, name: string): string {
 	writeFileSync(path.join(cwd, `${name}.txt`), name);
 	git(cwd, "add", `${name}.txt`);
-	git(cwd, "commit", "--quiet", "-m", name);
+	git(cwd, "commit", "--quiet", "--no-gpg-sign", "-m", name);
 	return git(cwd, "rev-parse", "HEAD");
 }
 
