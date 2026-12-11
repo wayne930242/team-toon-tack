@@ -8,17 +8,27 @@
  * its prefix; each board id becomes a former alias of a newly minted one.
  * Then `.ttt/local` is renamed `.ttt/local.migrated`.
  *
- * Runs under the old board's lock. Each record names the board id it came
- * from (`ext.ttt.from`), so a rerun after a failure creates only the rest.
+ * Runs under the old board's lock and, for the store's part, under the
+ * store lock (`exclusive`, the sync store). Each record names the board id
+ * it came from (`ext.ttt.from`), so a rerun after a failure creates only
+ * the rest, and a store whose every record came from this board, under its
+ * key, is still this board's new store: its remaining ids are kept too.
  */
 import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { NewRecord, WorkRecord } from "@weihung1017/work-store";
+import {
+	type NewRecord,
+	openStore,
+	type Store,
+	type StoreInfo,
+	type WorkRecord,
+} from "@weihung1017/work-store";
 import { withFileLock } from "../file-lock.js";
 import { legacyBoardDir, readLegacyBoard } from "./legacy.js";
 import { type BoardStore, boardStore } from "./store.js";
 import {
+	type LocalBoard,
 	LocalBoardError,
 	type LocalIssue,
 	type LocalStatusType,
@@ -124,7 +134,6 @@ export function recordOf(
 		status: issue.state,
 		labels: [...issue.labels],
 		priority: issue.priority,
-		updated_at: issue.updated_at,
 		...((state === "done" || state === "dropped") && issue.assignee
 			? { assignee: issue.assignee }
 			: {}),
@@ -137,6 +146,7 @@ export function recordOf(
 		uid: uids.get(issue.identifier),
 		aliases,
 		created: issue.created_at,
+		updated: issue.updated_at,
 		...(issue.creator ? { by: { user: issue.creator } } : {}),
 		local,
 		ext: { ttt },
@@ -168,6 +178,9 @@ export async function migrateToStore(
 	);
 }
 
+/** How long the migration waits for the store lock (the sync store does not wait by default). */
+const STORE_WAIT_MS = 10_000;
+
 async function migrateLocked(
 	request: MigrateToStoreRequest,
 	bs: BoardStore,
@@ -185,30 +198,62 @@ async function migrateLocked(
 	};
 	issues.forEach(typeOf);
 
-	const before = await bs.info();
-	const existing = before
-		? (await bs.store.list({ archived: true })).records
-		: [];
-	// A new store takes the board's key; one sb's pool made first keeps its
-	// own prefix (spec §8)
-	const newStore = before === undefined;
+	const store = openStore(bs.dir, { waitMs: STORE_WAIT_MS });
+	const run = store.exclusive(() =>
+		migrateRecords(store, bs.root(), board, issues, typeOf, request, log),
+	);
+	const movedTo = `${legacyBoardDir(request.baseDir)}.migrated`;
+	await fs.rename(legacyBoardDir(request.baseDir), movedTo);
+	// The lock this run holds moved with the folder; it guards nothing now
+	await fs.rm(path.join(movedTo, ".lock"), { force: true });
+	const after = await bs.info();
+	return {
+		...run,
+		prefix: after?.prefix ?? run.prefix,
+		next: after?.next ?? run.next,
+		store: bs.dir,
+		movedTo,
+	};
+}
+
+/** The counter minted another number than the board id: create no record. */
+class CounterMoved extends Error {}
+
+/** The store's part, under the store lock: records, counter, board definition. */
+function migrateRecords(
+	store: Store,
+	root: string,
+	board: LocalBoard,
+	issues: LocalIssue[],
+	typeOf: (issue: LocalIssue) => LocalStatusType,
+	request: MigrateToStoreRequest,
+	log: (line: string) => void,
+): Omit<MigrateToStoreSummary, "store" | "movedTo"> {
+	const before = store.info();
+	const existing = before ? store.list({ archived: true }).records : [];
 	const key = board.team.key;
 	const keyIsRemote = (request.remoteKeys ?? []).some(
 		(k) => k.toUpperCase() === key.toUpperCase(),
 	);
 	const prefix = keyIsRemote ? "L" : key;
-	let info = await bs.store.init({
-		root: bs.root(),
-		...(newStore ? { prefix, next: 1 } : {}),
+	// A new store takes the board's key; one sb's pool made first keeps its
+	// own prefix (spec §8). A store an earlier run of this migration began
+	// (every record from this board, the prefix its key) is still new
+	const ids = new Set(issues.map((i) => i.identifier));
+	const earlierRun =
+		before !== undefined &&
+		before.prefix === prefix &&
+		existing.every((r) => {
+			const from = fromOf(r);
+			return typeof from === "string" && ids.has(from);
+		});
+	const newStore = before === undefined || earlierRun;
+	let info: StoreInfo = store.init({
+		root,
+		...(before === undefined ? { prefix, next: 1 } : {}),
 		...(request.remoteKeys ? { remoteKeys: request.remoteKeys } : {}),
 	});
-	// Each record minted at its own number: possible while the counter has
-	// not passed the board's lowest number
-	const lowest = issues[0]?.number ?? board.next_number;
-	const keepIds = newStore && !keyIsRemote && info.next <= lowest;
-	if (!keepIds) {
-		info = await bs.store.init({ root: bs.root(), next: board.next_number });
-	}
+	const keepIds = newStore && !keyIsRemote;
 
 	const done = new Map<string, WorkRecord>();
 	for (const r of existing) {
@@ -230,56 +275,62 @@ async function migrateLocked(
 			aliases[issue.identifier] = prior.alias;
 			continue;
 		}
-		// Mint at the issue's own number: the counter only grows, so a gap
-		// (a removed issue) is skipped over, never reused
-		if (keepIds && info.next < issue.number) {
-			info = await bs.store.init({ root: bs.root(), next: issue.number });
+		const input = (former: string[]) =>
+			recordOf(issue, typeOf(issue), uids, request.user, former);
+		let record: WorkRecord | undefined;
+		// Mint at the issue's own number while the counter has not passed
+		// it: the counter only grows, so a gap (a removed issue) is skipped
+		// over, never reused. The store lock does not stop another process's
+		// create, so the record is linked only if the counter minted this
+		// number; else it is minted anew and keeps the id as a former alias
+		if (keepIds && info.next <= issue.number) {
+			if (info.next < issue.number) {
+				info = store.init({ root, next: issue.number });
+			}
+			try {
+				record = store.create("ttt", input([]), {
+					before: () => {
+						if (store.info()?.next !== issue.number + 1)
+							throw new CounterMoved();
+					},
+				});
+			} catch (error) {
+				if (!(error instanceof CounterMoved)) throw error;
+				log(
+					`  ${issue.identifier}: the store's counter moved meanwhile; it gets a new id and keeps ${issue.identifier} as a former one`,
+				);
+			}
 		}
-		const record = await bs.store.create(
-			"ttt",
-			recordOf(
-				issue,
-				typeOf(issue),
-				uids,
-				request.user,
-				keepIds ? [] : [issue.identifier],
-			),
-		);
-		if (keepIds && record.alias !== issue.identifier) {
-			throw new LocalBoardError(
-				`${issue.identifier} was stored as ${record.alias}: the store's counter moved meanwhile. Its record keeps ${issue.identifier} in ext.ttt.from; rerun to migrate the rest.`,
-			);
-		}
+		record ??= store.create("ttt", input([issue.identifier]));
 		info = { ...info, next: Number(record.alias.split("-")[1]) + 1 };
 		migrated.push(issue.identifier);
 		aliases[issue.identifier] = record.alias;
 		log(`  ${issue.identifier} → ${record.alias} (${record.uid})`);
 	}
-	info = await bs.store.init({ root: bs.root(), next: board.next_number });
+	info = store.init({ root, next: board.next_number });
 
 	// The board's definition, unless a board is there already
-	const ttt = (info.ext.ttt as Record<string, unknown> | undefined) ?? {};
-	if (!ttt.board) {
-		await bs.setBoardDef({
-			name: board.team.name,
-			statuses: board.statuses,
-			labels: board.labels,
-			...(board.current_cycle ? { current_cycle: board.current_cycle } : {}),
-		});
-	}
-	const movedTo = `${legacyBoardDir(request.baseDir)}.migrated`;
-	await fs.rename(legacyBoardDir(request.baseDir), movedTo);
-	// The lock this run holds moved with the folder; it guards nothing now
-	await fs.rm(path.join(movedTo, ".lock"), { force: true });
-	const after = await bs.info();
+	info = store.updateExt("ttt", (old) =>
+		old?.board
+			? old
+			: {
+					...(old ?? {}),
+					board: {
+						name: board.team.name,
+						statuses: board.statuses,
+						labels: board.labels,
+						...(board.current_cycle
+							? { current_cycle: board.current_cycle }
+							: {}),
+					},
+				},
+	);
 	return {
 		migrated,
 		skipped,
 		aliases,
-		prefix: after?.prefix ?? info.prefix,
-		next: after?.next ?? info.next,
+		prefix: info.prefix,
+		next: info.next,
 		newStore,
-		store: bs.dir,
-		movedTo,
 	};
 }

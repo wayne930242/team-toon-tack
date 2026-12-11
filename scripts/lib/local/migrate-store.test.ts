@@ -6,7 +6,7 @@ import path from "node:path";
 import { encode } from "@toon-format/toon";
 import { openStore } from "@weihung1017/work-store";
 import { storeDir } from "../personal-paths.js";
-import { migrateToStore } from "./migrate-store.js";
+import { migrateToStore, recordOf } from "./migrate-store.js";
 import { boardStore } from "./store.js";
 
 const GAM_STATUSES = [
@@ -120,6 +120,9 @@ describe("ttt migrate --to-store", () => {
 			local: { state: "done", ended: GAM_1.completed_at, priority: "normal" },
 			ext: { ttt: { status: "Done", assignee: "weihung", priority: 0 } },
 		});
+		// The issue's last change time, not the migration's
+		expect(gam1?.updated).toBe(GAM_1.updated_at);
+		expect(gam1?.ext?.ttt).not.toHaveProperty("updated_at");
 		expect(gam1?.local.holder).toBeUndefined();
 		expect(gam1?.local.notes).toEqual([
 			{
@@ -179,6 +182,31 @@ describe("ttt migrate --to-store", () => {
 		);
 		// An old id still names its record
 		expect((await boardStore(dir).issue("GAM-2"))?.identifier).toBe("L-51");
+	});
+
+	test("a rerun after a partial run keeps the remaining ids and skips the migrated ones", async () => {
+		const dir = legacyBoard([GAM_1, GAM_2]);
+		// An earlier run stored GAM-1 and stopped before GAM-2
+		const store = openStore(storeDir(dir));
+		store.init({ root: path.dirname(dir), prefix: "GAM", next: 1 });
+		const first = store.create(
+			"ttt",
+			recordOf(GAM_1, "completed", new Map(), "weihung", []),
+		);
+		expect(first.alias).toBe("GAM-1");
+
+		const summary = await migrateToStore({ baseDir: dir, user: "weihung" });
+
+		expect(summary).toMatchObject({
+			migrated: ["GAM-2"],
+			skipped: ["GAM-1"],
+			aliases: { "GAM-1": "GAM-1", "GAM-2": "GAM-2" },
+			prefix: "GAM",
+			next: 3,
+			newStore: true,
+		});
+		expect(store.get("GAM-2")?.aliases).toEqual([]);
+		expect(store.get("GAM-1")?.uid).toBe(first.uid);
 	});
 
 	test("started, canceled, and blocked issues: holder, ended, waits", async () => {
