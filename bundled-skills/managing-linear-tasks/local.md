@@ -30,11 +30,11 @@ What differs:
 - `ttt show --remote` reads the whole board, not only `cycle.toon`.
 - `ttt claim next` hands out only records the store calls claimable: never a Backlog one, one waiting on another record or blocked until a later time, one assigned to someone else, or one an sb session, a device, or another person holds. Your own come first; with none assigned to you, it takes unassigned ones. The claim records you as the holder.
 - The status shown follows the record's state: after sb claims a "Todo" record it shows the board's started status, and after sb returns it, the todo status.
-- A move the store has no single step for (Todo → Done, Backlog → In Progress, Done → Canceled) runs as several steps. One that stops part-way says where the record was left; a claim the move made is returned.
+- A move the store has no single step for (Backlog → In Progress, Done → In Progress or Canceled, In Progress → Backlog) runs as one write of several steps: a refused step writes nothing, and the error names it. Todo or Backlog → Done is one step.
 - A record an sb session or another device holds can only be canceled through ttt (`ttt cancel`); sb tells its holder. Editing, assigning, or finishing it is refused.
 - `ttt claim` takes a ticket for you, so one assigned to someone else is refused; `ttt status --set in-progress` starts a ticket for its assignee.
 - A done or canceled record's title, description, priority and estimate take no edits until it is reopened (`ttt status <id> --set todo`); labels still change.
-- Reassigning a started ticket to someone else is refused for now: move it back to todo, assign it, then claim it.
+- Reassigning a started ticket (`ttt assign <id> -a bob`) hands the claim to the new assignee; unassigning it is refused.
 - Story points are the board's `estimate`: `ttt create --estimate 3`, `ttt edit MP-1 --estimate 5`. `ttt estimate MP-1 6` is still your own hours, kept in `cycle.toon`.
 - Relations: `ttt edit MP-2 --blocks MP-3`, `--blocked-by`, `--related`. A parent is set with `ttt create --parent MP-1`.
 - Completion is `simple`: `ttt done` moves the ticket to the done status; there is no strict review or upstream mode.
@@ -52,7 +52,7 @@ Each write holds the record's lock and passes the store's ownership check; a rec
 ## Local records beside a remote source
 
 Every workspace has a work store, and sb's pool posts records there. In a Linear, GitHub, GitLab or Trello workspace, `local:<alias>`, a record's uid, or an alias the store hands out (`L-3`, never a ticket key) names a local record, and `show`, `comment`, `assign`, `edit` and `cancel` act on it. Claim, done and handoff of a local record under a remote source are not available yet.
-`ttt init` and `ttt sync` write the store's binding (the team and QA teams, repo, project or board) and remote keys; a local prefix equal to a remote key moves to `L`, and the old ids stay reachable as `local:<id>`.
+`ttt init` and `ttt sync` write the store's binding (the team and QA teams, repo, project or board) and remote keys; a local prefix equal to a remote key moves to `L`, the records are renumbered, and the old ids stay reachable as `local:<id>`.
 
 ## Moving the board into Linear
 
