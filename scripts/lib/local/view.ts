@@ -155,6 +155,9 @@ function commentOf(note: Note, i: number): LocalComment {
 	};
 }
 
+/** What a wait on a record ttt does not see shows as. */
+export const OTHER_WORK = "other work";
+
 /** Every record as a board issue; `records` gives the aliases of links. */
 export function issueViews(
 	board: LocalBoard,
@@ -192,9 +195,14 @@ function issueView(
 	const named = (uid: string) => alias.get(uid) ?? uid;
 	const relations: LocalRelation[] = [
 		...blocking.map((uid) => ({ type: "blocks" as const, issue: named(uid) })),
+		// A wait on a record ttt does not see (work sb offered to sessions, or
+		// one swept away) is shown without its uid
 		...(l.waits ?? [])
 			.filter((w) => w.startsWith("item:"))
-			.map((w) => ({ type: "blocked_by" as const, issue: named(w.slice(5)) })),
+			.map((w) => ({
+				type: "blocked_by" as const,
+				issue: alias.get(w.slice(5)) ?? OTHER_WORK,
+			})),
 		...strs(t.related).map((uid) => ({
 			type: "related" as const,
 			issue: named(uid),

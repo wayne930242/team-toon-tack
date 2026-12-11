@@ -326,6 +326,24 @@ describe("claim next on the store", () => {
 		expect(started.local.state).toBe("claimed");
 	});
 
+	test("a wait on offered work shows as other work, never its uid", async () => {
+		const offered = await bs.store.create("pool", {
+			local: { state: "open", title: "Offered", reach: "offered" },
+		});
+		const waiting = await createIssue(bs, fields("Waits"), alice);
+		await bs.store.transact(waiting.uid, "ttt", (r) => {
+			r.local.waits = [`item:${offered.uid}`];
+			return r;
+		});
+
+		const issue = await bs.issue(waiting.alias);
+
+		expect(issue?.relations).toEqual([
+			{ type: "blocked_by", issue: "other work" },
+		]);
+		expect(JSON.stringify(issue)).not.toContain(offered.uid);
+	});
+
 	test("the user's own records come first", async () => {
 		const actor = process.env.TTT_ACTOR;
 		process.env.TTT_ACTOR = "alice";
