@@ -605,6 +605,7 @@ test("Plane done checks complete children with its own project state and preserv
 	});
 	for (const [switches, movesParent] of [
 		[{}, true],
+		[{ MOCK_PLANE_RELATION: "owner" }, true],
 		[{ MOCK_PLANE_RELATION: "member" }, false],
 		[{ MOCK_PLANE_COND_VIEW: QA }, false],
 		[{ MOCK_PLANE_CHILDREN_FAIL_PAGE2: "true" }, false],

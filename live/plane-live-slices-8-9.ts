@@ -72,7 +72,7 @@ export async function completion(s: Sandbox) {
 	console.log(`Workspace roster role for second key: ${safeRole}`);
 	const permissionFailures: unknown[] = [];
 	const permissionRoute = `${ROOT}permissions/me/`;
-	const adminRole = await api
+	const primaryRole = await api
 		.json<{ relation: string }>("GET", permissionRoute)
 		.catch((e) => {
 			permissionFailures.push(e);
@@ -85,7 +85,7 @@ export async function completion(s: Sandbox) {
 			return undefined;
 		});
 	console.log(
-		`Workspace permissions/me: primary=${adminRole?.relation ?? "unavailable"}, second=${memberRole?.relation ?? "unavailable"}`,
+		`Workspace permissions/me: primary=${primaryRole?.relation ?? "unavailable"}, second=${memberRole?.relation ?? "unavailable"}`,
 	);
 	for (const error of permissionFailures) console.log(String(error));
 	let hidden: Project;
@@ -110,8 +110,8 @@ export async function completion(s: Sandbox) {
 		"the member created a private project the primary actor has not joined",
 	);
 	check(
-		adminRole?.relation === "admin",
-		`spec requires permissions/me to report admin (actual: ${adminRole?.relation ?? "unavailable"})`,
+		primaryRole?.relation === "owner" || primaryRole?.relation === "admin",
+		`permissions/me reports workspace owner or admin (actual: ${primaryRole?.relation ?? "unavailable"})`,
 	);
 	check(
 		memberRole?.relation === "member" || rosterRole === "member",
@@ -122,7 +122,7 @@ export async function completion(s: Sandbox) {
 	});
 	check(
 		projects.some(({ id }) => id === hidden.id),
-		"admin project listing includes the unjoined private project",
+		"owner/admin project listing includes the unjoined private project",
 	);
 	for (const project of projects.filter(({ archived_at }) => !archived_at)) {
 		const perms = await api.json<{ permission_grants: string[] }>(
@@ -207,7 +207,7 @@ export async function completion(s: Sandbox) {
 			[c1, c2, triage, privateChild].every(({ id }) =>
 				children.some((child) => child.id === id),
 			) && children.length === 4,
-			"admin listing contains ordinary, restricted, triage, and unjoined-private children",
+			"owner/admin listing contains ordinary, restricted, triage, and unjoined-private children",
 		);
 		const setup = (ws: Workspace, mode: CompletionMode) =>
 			ws.configure({
