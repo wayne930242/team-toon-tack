@@ -114,6 +114,8 @@ test("TrelloAdapter.createIssue creates exactly one card and returns its real id
 				description: "Use the approved workflow",
 				status: "Todo",
 				statusId: "list-todo",
+				// The card's board, for its work-store record's target
+				boardId: "board-1",
 				assigneeId: "member-1",
 				assigneeEmail: undefined,
 				assignees: [],
