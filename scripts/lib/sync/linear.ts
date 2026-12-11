@@ -451,6 +451,7 @@ export async function syncLinear(
 				closed,
 				type: state?.type,
 				created: issue.createdAt,
+				readAt: issue.readAt,
 				hidden,
 				task: {
 					id: issue.identifier,

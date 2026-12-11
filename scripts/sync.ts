@@ -67,8 +67,9 @@ What it does:
   - Records the tickets in the work store (shared with sb's pool): each
     ticket read refreshes its record, a closed one ends it, a reopened one
     reopens it, and a Todo ticket of yours or nobody's gets one. A full
-    sync also reads at the source each ticket the store still holds open
-    that the sync did not read, so one closed outside the filter ends too
+    sync also reads at the source up to 20 tickets the store still holds
+    open that the sync did not read (last read over 6 hours ago), so one
+    closed outside the filter ends too
 
 Examples:
   ttt sync              # Sync Todo/In Progress issues

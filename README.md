@@ -149,11 +149,11 @@ Every workspace, whatever its source, has a work store. In a Linear, GitHub, Git
 
 In those workspaces the store also keeps a record of each remote ticket ttt hands over, bound to the ticket (`remote`, with the source's status, its kind, priority, assignee and creation time as last read), so sb sees the ticket without asking the tracker:
 
-- `ttt sync` refreshes the record of every ticket it reads, ends it when the ticket closed and reopens it when the ticket is open again, gives a Todo ticket that is yours or unassigned a record, and binds the records sb's pool tied to a ticket. A full sync also reads at the source each ticket the store still holds open that the sync did not read.
+- `ttt sync` refreshes the record of every ticket it reads, ends it when the ticket closed and reopens it when the ticket is open again, gives a Todo ticket that is yours or unassigned a record, and binds the records sb's pool tied to a ticket. A full sync also reads at the source the tickets the store still holds open that the sync did not read: up to 20 per sync, those last read over 6 hours ago, the longest unread first.
 - `ttt claim` records you as the record's holder. A record an sb session or another device holds keeps its holder; sb moves it.
-- `ttt done`, `ttt order close` and `ttt cancel` end the record (`ttt cancel` drops one an sb session or device holds, and sb tells the holder). `ttt done` and `ttt handoff` refuse a ticket whose record is bound to another source, before anything changes.
+- `ttt done`, `ttt order close` and `ttt cancel` end the record (`ttt cancel` drops one an sb session or device holds, and sb tells the holder). `ttt done`, `ttt order close`, `ttt cancel` and `ttt handoff` refuse a ticket whose record is bound to another source, before anything changes.
 - `ttt handoff --release` returns your claim on the record to open.
-- `ttt create` gives the new ticket a record; `--item` binds an existing record instead (a promotion keeps its uid and waiters).
+- `ttt create` gives the new ticket a record when it is yours or unassigned; `--item` binds an existing record instead (a promotion keeps its uid and waiters).
 
 Work sb offers to named sessions is never bound. A store write that fails after the source moved is reported on stderr; the command's result stands.
 

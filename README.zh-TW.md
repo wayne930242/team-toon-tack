@@ -149,11 +149,11 @@ ttt init --source local --team MP --statuses 'Todo,In Progress,Review:started,Sh
 
 在這些工作區裡，存放區也為 ttt 經手的每張遠端票保留一筆紀錄，綁定到那張票（`remote`，存著上次讀到的來源狀態、狀態類型、優先度、負責人與建立時間），讓 sb 不必問追蹤系統就看得到票：
 
-- `ttt sync` 更新它讀到的每張票的紀錄：票關閉了就結束紀錄，票重新打開就重新打開紀錄；你的或沒人負責的 Todo 票若沒有紀錄就建一筆；sb 的池子綁到某張票的紀錄也一併綁定。完整同步還會到來源讀取存放區裡仍開著、但這次同步沒讀到的票。
+- `ttt sync` 更新它讀到的每張票的紀錄：票關閉了就結束紀錄，票重新打開就重新打開紀錄；你的或沒人負責的 Todo 票若沒有紀錄就建一筆；sb 的池子綁到某張票的紀錄也一併綁定。完整同步還會到來源讀取存放區裡仍開著、但這次同步沒讀到的票：每次最多 20 張，只讀上次讀取已超過 6 小時的，最久沒讀的優先。
 - `ttt claim` 把你記成紀錄的持有人。sb 工作階段或另一台裝置持有的紀錄保留原持有人，由 sb 移交。
-- `ttt done`、`ttt order close` 與 `ttt cancel` 結束紀錄（`ttt cancel` 會取消 sb 工作階段或裝置持有的紀錄，sb 會通知持有人）。紀錄綁到別的來源時，`ttt done` 與 `ttt handoff` 在任何變更之前就拒絕。
+- `ttt done`、`ttt order close` 與 `ttt cancel` 結束紀錄（`ttt cancel` 會取消 sb 工作階段或裝置持有的紀錄，sb 會通知持有人）。紀錄綁到別的來源時，`ttt done`、`ttt order close`、`ttt cancel` 與 `ttt handoff` 在任何變更之前就拒絕。
 - `ttt handoff --release` 把你對紀錄的認領放回開放狀態。
-- `ttt create` 為新票建一筆紀錄；`--item` 改為綁定既有紀錄（升級時保留它的 uid 與等待者）。
+- `ttt create` 在新票是你的或沒人負責時為它建一筆紀錄；`--item` 改為綁定既有紀錄（升級時保留它的 uid 與等待者）。
 
 sb 只提供給指定工作階段的工作永遠不會被綁定。來源已變更後存放區寫入失敗時，會在 stderr 回報，指令的結果照舊。
 

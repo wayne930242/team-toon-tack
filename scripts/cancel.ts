@@ -1,7 +1,11 @@
 #!/usr/bin/env bun
 import { createAdapter } from "./lib/adapters/index.js";
 import { localTicketOf } from "./lib/adapters/local-routing.js";
-import { recordCloses, taskFacts } from "./lib/bound/commands.js";
+import {
+	crossSourceOf,
+	recordCloses,
+	taskFacts,
+} from "./lib/bound/commands.js";
 import {
 	classify,
 	describeError,
@@ -64,6 +68,20 @@ Examples:
 		? findTaskByIssueId(cycleData.tasks, issueId)
 		: undefined;
 
+	// A ticket whose work-store record is bound to another source is not
+	// this workspace's to cancel (work-store spec §7): refused before anything
+	const remoteTicket = localTicketOf(issueId) === undefined;
+	if (remoteTicket) {
+		const localConfig = await loadLocalConfig();
+		const crossed = await crossSourceOf(config, localConfig, issueId, "close");
+		if (crossed) {
+			fail("refused", `${issueId}: ${crossed}. Nothing was changed.`, {
+				id: issueId,
+				crossSource: crossed,
+			});
+		}
+	}
+
 	const displayId = task?.id ?? issueId;
 	const displayTitle = task ? ` (${task.title})` : "";
 
@@ -108,7 +126,7 @@ Examples:
 
 	// The ticket's work-store record is dropped with it; sb tells a session
 	// or device holding it (B2). A local record's cancel wrote the store
-	if (localTicketOf(issueId) === undefined) {
+	if (remoteTicket) {
 		const localConfig = await loadLocalConfig();
 		// The status the source moved it to, where it says (else a name for the kind)
 		const status = canceled.status ?? "Canceled";

@@ -6,6 +6,10 @@
 import type { Config, LocalConfig, Task } from "../../utils.js";
 import { createAdapter, sourceCapabilities } from "../adapters/index.js";
 import type { SourceIssue } from "../adapters/types.js";
+import {
+	getStatusTransitions,
+	normalizeTodoStatuses,
+} from "../status-helpers.js";
 import type { SourceRead } from "../sync/merge.js";
 import { factsOfIssue, factsOfTask, type TicketFacts } from "./facts.js";
 import {
@@ -38,18 +42,25 @@ async function openBound(
 	}
 }
 
-/** The facts of a source read, for one ticket. */
+/** The facts of a source read, for one ticket; `readAt` is when it was read. */
 export function issueFacts(
 	issue: SourceIssue,
 	config: Config,
 	localConfig: LocalConfig,
+	readAt?: number,
 ): TicketFacts {
 	return factsOfIssue(
 		issue,
 		config,
 		localConfig,
 		boundContext(config, localConfig).identities,
+		readAt,
 	);
+}
+
+/** The status a ticket goes back to when its claim is released: the first todo status. */
+export function todoStatusOf(config: Config): string {
+	return normalizeTodoStatuses(getStatusTransitions(config).todo)[0] ?? "Todo";
 }
 
 /** The facts of a cached ticket, with what a command just learned. */
@@ -141,6 +152,8 @@ export async function recordSync(
 				facts: factsOfTask(r.task, config, localConfig, {
 					...(r.type ? { type: r.type } : {}),
 					...(r.created ? { created: r.created } : {}),
+					...(r.board ? { board: r.board } : {}),
+					...(r.readAt !== undefined ? { readAt: r.readAt } : {}),
 				}),
 				hidden: r.hidden,
 			})),

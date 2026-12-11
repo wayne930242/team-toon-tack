@@ -9,7 +9,8 @@
  * Reading, commenting, assigning, editing, and canceling such a record go
  * to the store-backed local adapter; everything else, and every ticket,
  * goes to the source. Claim, done, and handoff of a local record under a
- * remote source come later (work-store spec phase 4).
+ * remote source are not part of work-store spec phase 4 (which covers
+ * remote tickets only); they are a later step.
  */
 import { openStore, resolveBare } from "@weihung1017/work-store";
 import type { Config } from "../../utils.js";

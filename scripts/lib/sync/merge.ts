@@ -63,6 +63,10 @@ export interface SourceRead {
 	type?: string;
 	/** When the source created the ticket, for the work store's record */
 	created?: string;
+	/** A Trello card's board, for the work store's record */
+	board?: string;
+	/** When the source was read, in ms */
+	readAt?: number;
 	/**
 	 * A display filter (exclude_labels) hides the ticket: the merge keeps it
 	 * only while it carries local intent and is open at the source

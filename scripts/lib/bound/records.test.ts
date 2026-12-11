@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { WorkRecord } from "@weihung1017/work-store";
+import { releaseOp } from "@weihung1017/work-store/rules";
 import { boardStore } from "../local/store.js";
 import type { TicketFacts } from "./facts.js";
 import {
@@ -66,6 +67,22 @@ const boundTo = (
 	...extra,
 });
 
+/** A record ended because its ticket was read closed. */
+const closedTo = (id: string, local: Partial<WorkRecord["local"]> = {}) => {
+	const r = boundTo(id, local);
+	return {
+		...r,
+		remote: {
+			...r.remote,
+			cache: {
+				status: "Done",
+				type: "completed",
+				read: "2026-12-01T00:00:00.000Z",
+			},
+		},
+	};
+};
+
 async function byTicket(ctx: BoundContext, id: string) {
 	const { records } = await ctx.bs.store.list({ reach: true });
 	return records.filter((r) => r.remote?.id === id);
@@ -124,7 +141,7 @@ describe("ttt sync writes the bound records", () => {
 		const c = await s.create("sync", boundTo("MP-3"));
 		const d = await s.create(
 			"sync",
-			boundTo("MP-4", { state: "done", ended: "2026-12-01T00:00:00.000Z" }),
+			closedTo("MP-4", { state: "done", ended: "2026-12-01T00:00:00.000Z" }),
 		);
 
 		const summary = await syncBound(
@@ -151,6 +168,69 @@ describe("ttt sync writes the bound records", () => {
 		const back = await s.get(d.uid);
 		expect(back?.local.state).toBe("open");
 		expect(back?.local.ended).toBeUndefined();
+	});
+
+	test("a record sb ended while its ticket is open stays done after a sync reads the ticket open (P4-F001)", async () => {
+		const { ctx } = await workspace();
+		const s = ctx.bs.store;
+		const r = await s.create(
+			"sync",
+			boundTo(
+				"MP-1",
+				{
+					state: "claimed",
+					holder: { kind: "session", session: "01a2b3c4-x" },
+				},
+				{},
+			),
+		);
+		await s.transactSteps(r.uid, "pool", [
+			(x) => releaseOp(x, { now: Date.now(), why: "", outcome: "done" }),
+		]);
+
+		const summary = await syncBound(
+			ctx,
+			[{ facts: facts("MP-1", "In Review", "started") }],
+			{ full: false },
+		);
+
+		expect((await s.get(r.uid))?.local.state).toBe("done");
+		expect(summary?.reopened).toBe(0);
+		expect((await s.get(r.uid))?.remote?.cache?.status).toBe("In Review");
+	});
+
+	test("a read older than the record's last read changes nothing: a stale concurrent read never wins (P4-F001)", async () => {
+		const { ctx } = await workspace();
+		const s = ctx.bs.store;
+		const read = "2026-12-11T10:00:00.000Z";
+		const r = await s.create(
+			"sync",
+			closedTo("MP-1", { state: "done", ended: read }),
+		);
+		await s.transactSteps(r.uid, "sync", [
+			(x) => ({
+				...x,
+				remote: {
+					...(x.remote as NonNullable<typeof x.remote>),
+					cache: { status: "Done", type: "completed", read },
+				},
+			}),
+		]);
+		const before = await s.get(r.uid);
+
+		await syncBound(
+			ctx,
+			[
+				{
+					facts: todo("MP-1", {
+						readAt: Date.parse("2026-12-11T09:59:00.000Z"),
+					}),
+				},
+			],
+			{ full: false },
+		);
+
+		expect(await s.get(r.uid)).toEqual(before);
 	});
 
 	test("an sb record carrying ext.sb.ticket is bound, keeping its uid and ext.sb; a closed ticket then ends it", async () => {
@@ -213,6 +293,53 @@ describe("ttt sync writes the bound records", () => {
 		read.length = 0;
 		await syncBound(ctx, [], { full: false, read: async () => null });
 		expect(read).toEqual([]);
+	});
+
+	test("a full sync re-reads only records last read over 6 h ago, oldest first, at most 20, and stamps a missing ticket's read (P4-F002)", async () => {
+		const { ctx } = await workspace();
+		const s = ctx.bs.store;
+		const hoursAgo = (h: number) =>
+			new Date(Date.now() - h * 3_600_000).toISOString();
+		for (let n = 1; n <= 22; n++) {
+			await s.create("sync", {
+				...boundTo(`MP-${n}`),
+				remote: {
+					...boundTo(`MP-${n}`).remote,
+					cache: { status: "Todo", type: "unstarted", read: hoursAgo(100 - n) },
+				},
+			});
+		}
+		await s.create("sync", {
+			...boundTo("MP-50"),
+			remote: {
+				...boundTo("MP-50").remote,
+				cache: { status: "Todo", type: "unstarted", read: hoursAgo(1) },
+			},
+		});
+		const read: string[] = [];
+
+		await syncBound(ctx, [], {
+			full: true,
+			read: async (id) => {
+				read.push(id);
+				return null;
+			},
+		});
+
+		expect(read).toHaveLength(20);
+		expect(read.slice(0, 3)).toEqual(["MP-1", "MP-2", "MP-3"]);
+		expect(read).not.toContain("MP-21");
+		expect(read).not.toContain("MP-50");
+		// Missing at the source: stamped, so the next sync reads the two left
+		read.length = 0;
+		await syncBound(ctx, [], {
+			full: true,
+			read: async (id) => {
+				read.push(id);
+				return null;
+			},
+		});
+		expect(read.sort()).toEqual(["MP-21", "MP-22"]);
 	});
 
 	test("work offered to sessions is absent: neither bound nor ended", async () => {
@@ -382,6 +509,44 @@ describe("claim, handoff, close and create write the bound record", () => {
 			state: "claimed",
 			holder: { kind: "user", user: "u1" },
 		});
+	});
+
+	test("a ticket created for someone else gets no record; one for the user or nobody does (P4-F005)", async () => {
+		const { ctx } = await workspace();
+		const br = (await BoundRecords.open(ctx)) as BoundRecords;
+
+		await br.created(todo("MP-30", { assignee: "bob@example.com" }));
+		await br.created(todo("MP-31"));
+		await br.created(todo("MP-32", { assignee: "me@example.com" }));
+
+		expect(await byTicket(ctx, "MP-30")).toHaveLength(0);
+		expect(await byTicket(ctx, "MP-31")).toHaveLength(1);
+		expect(await byTicket(ctx, "MP-32")).toHaveLength(1);
+	});
+
+	test("a store read failing during a claim is reported, not thrown (P4-F007)", async () => {
+		const { ctx, lines } = await workspace();
+		const br = (await BoundRecords.open(ctx)) as BoundRecords;
+		ctx.bs.store.linkStates = async () => {
+			throw new Error("EIO: store unreadable");
+		};
+
+		await br.claim(facts("MP-1", "In Progress", "started"));
+
+		expect(lines.join("\n")).toContain("EIO");
+	});
+
+	test("a Trello card binds to its own board in the binding; one outside it is skipped (P4-F003)", async () => {
+		const { ctx } = await workspace(false);
+		await ctx.bs.store.setBinding({ source: "trello", targets: ["b1", "b2"] });
+		const br = (await BoundRecords.open(ctx)) as BoundRecords;
+
+		await br.created(todo("qaCard01", { board: "b2" }));
+		await br.created(todo("farCard1", { board: "b9" }));
+
+		const [qa] = await byTicket(ctx, "qaCard01");
+		expect(qa.remote?.target).toBe("b2");
+		expect(await byTicket(ctx, "farCard1")).toHaveLength(0);
 	});
 
 	test("crossSourceRefusal names a record bound to another source, and passes one within the binding", async () => {

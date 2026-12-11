@@ -5,6 +5,7 @@ import { cardCreatedAt } from "../adapters/trello-adapter.js";
 import {
 	closedAs,
 	refreshedRemote,
+	releasedFacts,
 	remoteOf,
 	statusType,
 	targetOf,
@@ -76,9 +77,28 @@ describe("a ticket's facts for the work store", () => {
 				},
 			}),
 		).toBe("git.example.com/g/app");
-		expect(targetOf(info("trello", ["b1", "b2"]), { id: "aB3dE5fG" })).toBe(
-			"b1",
-		);
+		expect(
+			targetOf(info("trello", ["b1", "b2"]), { id: "aB3dE5fG", board: "b2" }),
+		).toBe("b2");
+		// Outside the binding, or a board unknown among several: no target (P4-F003)
+		expect(
+			targetOf(info("trello", ["b1", "b2"]), { id: "aB3dE5fG", board: "b9" }),
+		).toBeUndefined();
+		expect(
+			targetOf(info("trello", ["b1", "b2"]), { id: "aB3dE5fG" }),
+		).toBeUndefined();
+		expect(targetOf(info("trello", ["b1"]), { id: "aB3dE5fG" })).toBe("b1");
+		expect(
+			targetOf(info("github", ["o/app"]), {
+				id: "APP-1",
+				ref: {
+					provider: "github",
+					host: "github.com",
+					project: "o/other",
+					number: 1,
+				},
+			}),
+		).toBeUndefined();
 		expect(
 			remoteOf(
 				{ ...info("linear", []), binding: undefined },
@@ -126,5 +146,26 @@ describe("a ticket's facts for the work store", () => {
 			new Date(0x5f0c8e2a * 1000).toISOString(),
 		);
 		expect(cardCreatedAt("REAL1234")).toBeUndefined();
+	});
+
+	test("after a release that took the label off, the ticket is in the todo status (P4-F004)", () => {
+		const base = {
+			id: "APP-1",
+			title: "t",
+			status: "status: in progress",
+			type: "started",
+			assignee: "me",
+		};
+		expect(
+			releasedFacts(base, { assignees: [], labelKept: false }, "Open"),
+		).toEqual({
+			...base,
+			status: "Open",
+			type: "unstarted",
+			assignee: undefined,
+		});
+		expect(
+			releasedFacts(base, { assignees: ["bob"], labelKept: true }, "Open"),
+		).toEqual({ ...base, assignee: "bob" });
 	});
 });

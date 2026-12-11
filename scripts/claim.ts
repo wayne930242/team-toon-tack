@@ -8,6 +8,7 @@ import {
 } from "./claim/resolve.js";
 import {
 	applyClaims,
+	boardOf,
 	connectSource,
 	contested,
 	createdAt,
@@ -217,6 +218,7 @@ async function claim() {
 			[...toStore, ...claimed].map((t) =>
 				taskFacts(t, config, localConfig, {
 					...(createdAt.has(t.id) ? { created: createdAt.get(t.id) } : {}),
+					...(boardOf.has(t.id) ? { board: boardOf.get(t.id) } : {}),
 				}),
 			),
 		);

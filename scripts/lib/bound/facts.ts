@@ -32,6 +32,13 @@ export interface TicketFacts {
 	/** When the source created the ticket (D6 ranking) */
 	created?: string;
 	ref?: TicketRef;
+	/** A Trello card's board */
+	board?: string;
+	/**
+	 * When the source was read, in ms: a read older than the record's last
+	 * one is not applied. Defaults to the time of the store write
+	 */
+	readAt?: number;
 }
 
 /**
@@ -76,8 +83,11 @@ export function factsOfIssue(
 	config: Config,
 	localConfig: LocalConfig,
 	me: string[],
+	readAt?: number,
 ): TicketFacts {
 	return {
+		...(issue.boardId ? { board: issue.boardId } : {}),
+		...(readAt !== undefined ? { readAt } : {}),
 		id: issue.id,
 		title: issue.title,
 		status: issue.status,
@@ -114,29 +124,32 @@ export function factsOfTask(
 /**
  * The binding target a ticket sits in: a Linear ticket's team key (one of
  * the targets, QA teams included), a forge ticket's repo or host/project,
- * Trello's board. Undefined when the store has no binding, or the ticket
- * is a Linear ticket of a team outside it.
+ * a Trello card's board. Undefined when the store has no binding, the
+ * ticket sits outside it, or its place is unknown among several targets.
  */
 export function targetOf(
 	info: StoreInfo,
-	facts: Pick<TicketFacts, "id" | "ref">,
+	facts: Pick<TicketFacts, "id" | "ref" | "board">,
 ): string | undefined {
 	const b = info.binding;
 	if (!b) return undefined;
+	const only = b.targets.length === 1 ? b.targets[0] : undefined;
+	let target: string | undefined;
 	switch (b.source) {
 		case "linear": {
 			const key = facts.id.replace(/-\d+$/, "").toUpperCase();
 			return b.targets.find((t) => t.toUpperCase() === key);
 		}
 		case "github":
-			return facts.ref ? facts.ref.project : b.targets[0];
+			target = facts.ref ? facts.ref.project : only;
+			break;
 		case "gitlab":
-			return facts.ref
-				? `${facts.ref.host}/${facts.ref.project}`
-				: b.targets[0];
+			target = facts.ref ? `${facts.ref.host}/${facts.ref.project}` : only;
+			break;
 		default:
-			return b.targets[0];
+			target = facts.board ?? only;
 	}
+	return target && b.targets.includes(target) ? target : undefined;
 }
 
 /**
@@ -148,8 +161,8 @@ export function remoteOf(
 	info: StoreInfo,
 	facts: TicketFacts,
 	now: number,
+	target = targetOf(info, facts),
 ): Remote | undefined {
-	const target = targetOf(info, facts);
 	if (!target || !info.binding) return undefined;
 	return {
 		source: info.binding.source,
@@ -157,7 +170,7 @@ export function remoteOf(
 		id: facts.id,
 		...(facts.url ? { url: facts.url } : {}),
 		...(facts.created ? { created: facts.created } : {}),
-		cache: cacheOf(facts, now),
+		cache: cacheOf(facts, facts.readAt ?? now),
 	};
 }
 
@@ -196,5 +209,22 @@ export function refreshedRemote(old: Remote, fresh: Remote): Remote {
 			? { created: old.created ?? fresh.created }
 			: {}),
 		cache: { ...cache, ...fresh.cache },
+	};
+}
+
+/**
+ * The ticket after a release of the user's claim: who is still assigned,
+ * and, when the release took the in-progress label off (nobody left),
+ * the todo status.
+ */
+export function releasedFacts(
+	facts: TicketFacts,
+	outcome: { assignees: string[]; labelKept: boolean },
+	todoStatus: string,
+): TicketFacts {
+	return {
+		...facts,
+		assignee: outcome.assignees[0],
+		...(outcome.labelKept ? {} : { status: todoStatus, type: "unstarted" }),
 	};
 }

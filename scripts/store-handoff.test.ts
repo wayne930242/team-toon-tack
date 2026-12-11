@@ -246,4 +246,19 @@ describe("the other handoff points write the store", () => {
 			type: "canceled",
 		});
 	});
+
+	test("ttt cancel refuses a ticket whose record is bound to another source, before cancelling (P4-F006)", async () => {
+		const ws = makeLinearWorkspace({ "MP-1": { state: "s-progress" } });
+		const store = seedStore(ws);
+		store.create("sync", {
+			local: { state: "open", title: "Task MP-1" },
+			remote: { source: "github", target: "o/app", id: "MP-1" },
+		});
+
+		const run = await runCli(ws, "cancel.ts", ["MP-1", "--yes"]);
+		expect(run.exitCode).toBe(3);
+		expect(run.stderr).toContain("github");
+		expect(readRemote(ws)["MP-1"].status).toBe("In Progress");
+		expect(recordOf(ws, "MP-1")[0].local.state).toBe("open");
+	});
 });

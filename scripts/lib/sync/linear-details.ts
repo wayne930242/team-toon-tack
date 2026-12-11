@@ -16,6 +16,8 @@ interface IssueDetails {
 	priority: number;
 	url: string;
 	createdAt?: string;
+	/** When this batch was requested, in ms (set by readIssueBatches) */
+	readAt?: number;
 	state: { name: string; type: string } | null;
 	parent: { identifier: string } | null;
 	assignee: { email: string } | null;
@@ -63,6 +65,7 @@ export async function* readIssueBatches(
 		process.stderr.write(
 			`Fetching issue details ${start + 1}–${start + batch.length}/${nodes.length}...\n`,
 		);
+		const readAt = Date.now();
 		const { data } = await withRetry(
 			() =>
 				client.client.rawRequest<
@@ -78,7 +81,7 @@ export async function* readIssueBatches(
 			// A ticket removed between listing and hydration is not a complete read.
 			if (!issue)
 				throw new Error(`Could not read ${node.identifier} during sync.`);
-			yield issue;
+			yield { ...issue, readAt };
 		}
 	}
 }

@@ -138,6 +138,8 @@ export interface SourceIssue {
 	statusType?: string;
 	/** When the source created the ticket, ISO 8601 */
 	createdAt?: string;
+	/** A Trello card's board id */
+	boardId?: string;
 	assigneeId?: string;
 	assigneeEmail?: string;
 	/**

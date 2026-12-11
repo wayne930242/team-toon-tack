@@ -136,6 +136,27 @@ export async function crossSourceRefusal(
 	return `work-store record ${r.alias} is bound to ${r.remote?.source} ${r.remote?.target} ${r.remote?.id}: ${refusal?.reason}`;
 }
 
+/**
+ * When a read of an open ticket reopens an ended record: `remote-closed`
+ * only when the record ended because its ticket was read closed (sync: a
+ * record sb finished stays done), `always` (a claim at the source), `never`.
+ */
+export type Reopen = "remote-closed" | "always" | "never";
+
+/** A full sync re-reads a live record's ticket last read this long ago or more. */
+export const REREAD_AFTER_MS = 6 * 3_600_000;
+/** At most this many re-reads per sync, the longest unread first; the rest wait for the next. */
+export const REREAD_MAX = 20;
+
+/** When a record's ticket was last read: its cache's read time, or for an unbound sb record ext.ttt's. */
+function lastRead(r: WorkRecord): number {
+	const at = r.remote
+		? r.remote.cache?.read
+		: (r.ext?.ttt as Record<string, unknown> | undefined)?.ticketRead;
+	const ms = typeof at === "string" ? Date.parse(at) : Number.NaN;
+	return Number.isNaN(ms) ? 0 : ms;
+}
+
 /** What one sync did to the store, by kind of change. */
 export interface BoundSummary {
 	created: number;
@@ -217,19 +238,28 @@ export class BoundRecords {
 
 	/**
 	 * Record a read of the ticket: refresh the record bound to it (ending it
-	 * when the ticket closed, reopening it with `reopen` when it is open
+	 * when the ticket closed, reopening it as `reopen` says when it is open
 	 * again), else bind the live record sb's migration tied to it, else,
 	 * with `create`, make one: done or dropped for a closed ticket, backlog
 	 * for a backlog one, else open. Returns the record after.
 	 */
 	async apply(
 		facts: TicketFacts,
-		o: { create: boolean; reopen: boolean },
+		o: { create: boolean; reopen: Reopen },
 	): Promise<WorkRecord | undefined> {
 		const now = Date.now();
-		const remote = remoteOf(this.info, facts, now);
-		if (!remote) return undefined;
 		const closed = closedAs(facts.type);
+		const remote = remoteOf(this.info, facts, now);
+		if (!remote) {
+			// Its place unknown (a cached Trello card among several boards):
+			// only a record already bound to the id within the binding is refreshed
+			const known = this.findInBinding(facts.id);
+			const again =
+				known?.remote && remoteOf(this.info, facts, now, known.remote.target);
+			return known && again
+				? this.update(known, again, facts, now, o.reopen)
+				: undefined;
+		}
 		const hit = findBound(this.records, remote);
 		if (hit) return this.update(hit, remote, facts, now, o.reopen);
 
@@ -285,15 +315,35 @@ export class BoundRecords {
 			});
 	}
 
-	/** Refresh a bound record; the end goes last, so a holder's claim ends in the chain's last step. */
+	/** A record bound to this id under the binding's source and one of its targets. */
+	private findInBinding(id: string): WorkRecord | undefined {
+		const b = this.info.binding;
+		return this.records.find(
+			(r) =>
+				!!r.remote &&
+				r.remote.source === b?.source &&
+				b.targets.includes(r.remote.target) &&
+				sameId(r.remote.id, id),
+		);
+	}
+
+	/**
+	 * Refresh a bound record; the end goes last, so a holder's claim ends in
+	 * the chain's last step. A read older than the record's last read
+	 * changes nothing, so a stale concurrent read never undoes a newer one.
+	 */
 	private async update(
 		r: WorkRecord,
 		remote: Remote,
 		facts: TicketFacts,
 		now: number,
-		reopen: boolean,
+		reopen: Reopen,
 	): Promise<WorkRecord | undefined> {
+		if (lastRead(r) > (facts.readAt ?? now)) return r;
 		const closed = closedAs(facts.type);
+		const reopens =
+			reopen === "always" ||
+			(reopen === "remote-closed" && closedAs(r.remote?.cache?.type) !== null);
 		const refresh: Step = (x) => ({
 			...x,
 			remote: refreshedRemote(x.remote ?? remote, remote),
@@ -303,7 +353,7 @@ export class BoundRecords {
 		if (closed && !ended(r)) {
 			steps.push(refresh, this.endStep(facts, closed, now));
 			change = "ended";
-		} else if (!closed && ended(r) && reopen) {
+		} else if (!closed && ended(r) && reopens) {
 			steps.push((x) => reopenOp(x, now), refresh);
 			change = "reopened";
 		} else {
@@ -371,7 +421,16 @@ export class BoundRecords {
 			);
 			return r;
 		}
-		const link = await this.ctx.bs.store.linkStates();
+		let link: Awaited<ReturnType<BoardStore["store"]["linkStates"]>>;
+		try {
+			link = await this.ctx.bs.store.linkStates();
+		} catch (error) {
+			this.summary.failed++;
+			this.ctx.log(
+				`⚠ work store: ${facts.id} (${r.alias}) not claimed: ${messageOf(error)}`,
+			);
+			return r;
+		}
 		const claim: Step = (x) =>
 			claimOp(x, { kind: "user", user }, { now, who: { user }, link });
 		if (l.state === "open") return this.write(r, "ttt", [claim], facts.id);
@@ -388,7 +447,7 @@ export class BoundRecords {
 
 	/** A claim at the source: the record is bound (made, or reopened), then claimed for the user. */
 	async claim(facts: TicketFacts): Promise<WorkRecord | undefined> {
-		const r = await this.apply(facts, { create: true, reopen: true });
+		const r = await this.apply(facts, { create: true, reopen: "always" });
 		return r && !ended(r) ? this.claimFor(r, facts) : r;
 	}
 
@@ -396,7 +455,7 @@ export class BoundRecords {
 	async close(facts: TicketFacts): Promise<WorkRecord | undefined> {
 		return this.apply(facts, {
 			create: closedAs(facts.type) !== null,
-			reopen: false,
+			reopen: "never",
 		});
 	}
 
@@ -405,7 +464,7 @@ export class BoundRecords {
 		facts: TicketFacts,
 		released: boolean,
 	): Promise<WorkRecord | undefined> {
-		const r = await this.apply(facts, { create: true, reopen: false });
+		const r = await this.apply(facts, { create: true, reopen: "never" });
 		const h = r?.local.holder;
 		if (!r || !released || h?.kind !== "user" || h.user !== this.ctx.user) {
 			return r;
@@ -453,7 +512,11 @@ export class BoundRecords {
 			);
 			if (r) this.summary.bound++;
 		} else {
-			r = await this.apply(facts, { create: true, reopen: false });
+			// Like sync's: a record for a ticket of the user's or nobody's (or closed)
+			r = await this.apply(facts, {
+				create: this.mineOrFree(facts) || closedAs(facts.type) !== null,
+				reopen: "never",
+			});
 		}
 		if (
 			r &&
@@ -467,14 +530,17 @@ export class BoundRecords {
 	}
 
 	/**
-	 * Tickets bound here, or tied by sb's migration, that are still live
-	 * and absent from `seen`: a sync reads them at the source to learn
-	 * whether they closed.
+	 * Tickets bound here, or tied by sb's migration, that are still live,
+	 * absent from `seen`, and last read `REREAD_AFTER_MS` ago or more: a
+	 * sync reads them at the source to learn whether they closed. The
+	 * longest unread come first, at most `REREAD_MAX`.
 	 */
-	absent(seen: ReadonlySet<string>): string[] {
+	absent(seen: ReadonlySet<string>, now = Date.now()): string[] {
 		const b = this.info.binding;
+		const due: { id: string; at: number }[] = [];
 		const ids = new Set<string>();
 		for (const r of this.records) {
+			if (now - lastRead(r) < REREAD_AFTER_MS) continue;
 			if (ended(r)) continue;
 			let id: string | undefined;
 			if (r.remote) {
@@ -485,9 +551,57 @@ export class BoundRecords {
 				const t = sbTicketOf(r);
 				if (t && resolveBare(t, this.info, new Map()).kind === "ticket") id = t;
 			}
-			if (id && !seen.has(id.toUpperCase())) ids.add(id);
+			if (id && !seen.has(id.toUpperCase()) && !ids.has(id)) {
+				ids.add(id);
+				due.push({ id, at: lastRead(r) });
+			}
 		}
-		return [...ids];
+		return due
+			.sort((x, y) => x.at - y.at)
+			.slice(0, REREAD_MAX)
+			.map((x) => x.id);
+	}
+
+	/**
+	 * A re-read found no ticket: its record's read time is stamped (the
+	 * cache's, or ext.ttt's on an unbound sb record), so the next syncs do
+	 * not read it again within the window.
+	 */
+	async stamp(id: string, readAt: number): Promise<void> {
+		const at = new Date(readAt).toISOString();
+		const r =
+			this.findInBinding(id) ??
+			this.records.find((x) => {
+				const t = sbTicketOf(x);
+				return !x.remote && !ended(x) && t !== undefined && sameId(t, id);
+			});
+		if (!r || lastRead(r) >= readAt) return;
+		await this.write(
+			r,
+			"sync",
+			[
+				(x) =>
+					x.remote
+						? {
+								...x,
+								remote: {
+									...x.remote,
+									cache: { ...(x.remote.cache ?? {}), read: at },
+								},
+							}
+						: {
+								...x,
+								ext: {
+									...(x.ext ?? {}),
+									ttt: {
+										...((x.ext?.ttt as Record<string, unknown>) ?? {}),
+										ticketRead: at,
+									},
+								},
+							},
+			],
+			id,
+		);
 	}
 }
 
@@ -501,11 +615,12 @@ function describeHolder(h: Holder): string {
 /**
  * `ttt sync`'s part (the `sync` writer): every ticket read refreshes its
  * record, ending it when the ticket closed and reopening it when it is
- * open again; sb's migrated records naming a ticket get bound; a Todo
+ * open again after a read closed it (a record sb finished stays done); sb's migrated records naming a ticket get bound; a Todo
  * ticket that is the user's or unassigned gets a record when it has none.
- * A full sync then reads, through `read`, each ticket still live in the
- * store that the sync did not read, so a ticket closed outside the sync's
- * filter ends its record too. Returns what changed, or undefined when the
+ * A full sync then reads, through `read`, the tickets still live in the
+ * store that the sync did not read (last read `REREAD_AFTER_MS` ago or
+ * more, the longest unread first, at most `REREAD_MAX`), so a ticket
+ * closed outside the sync's filter ends its record too. Returns what changed, or undefined when the
  * store has no binding.
  */
 export async function syncBound(
@@ -520,7 +635,7 @@ export async function syncBound(
 	if (!br) return undefined;
 	for (const { facts, hidden } of tickets) {
 		const todo = facts.type === "unstarted" && br.mineOrFree(facts);
-		await br.apply(facts, { create: !hidden && todo, reopen: true });
+		await br.apply(facts, { create: !hidden && todo, reopen: "remote-closed" });
 	}
 	if (o.full && o.read) {
 		const seen = new Set(tickets.map((t) => t.facts.id.toUpperCase()));
@@ -532,6 +647,7 @@ export async function syncBound(
 		}
 		for (const id of ids) {
 			let facts: TicketFacts | null;
+			const readAt = Date.now();
 			try {
 				facts = await o.read(id);
 			} catch (error) {
@@ -544,9 +660,13 @@ export async function syncBound(
 				ctx.log(
 					`⚠ work store: ${id} is not at the source; its record is left as it is.`,
 				);
+				await br.stamp(id, readAt);
 				continue;
 			}
-			await br.apply(facts, { create: false, reopen: true });
+			await br.apply(
+				{ ...facts, readAt: facts.readAt ?? readAt },
+				{ create: false, reopen: "remote-closed" },
+			);
 		}
 	}
 	return br.summary;

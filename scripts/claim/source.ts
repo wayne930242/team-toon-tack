@@ -33,6 +33,9 @@ export const failedCodes = new Map<string, ErrorCode>();
 /** When the source created each ticket read there, for its work-store record. */
 export const createdAt = new Map<string, string>();
 
+/** Each Trello card's board, read there, for its work-store record. */
+export const boardOf = new Map<string, string>();
+
 /**
  * Push one ticket to the in-progress status at the source. One refused
  * ticket does not stop the batch; it stays as it was. A source with its own
@@ -243,6 +246,7 @@ export async function readAtSource(
 		);
 	}
 	if (issue.createdAt) createdAt.set(task.id, issue.createdAt);
+	if (issue.boardId) boardOf.set(task.id, issue.boardId);
 	const assigned = assigneeFields(
 		issue,
 		getUserIdentities(config, localConfig),

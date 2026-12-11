@@ -6,7 +6,9 @@ import {
 	crossSourceOf,
 	issueFacts,
 	recordHandoff,
+	todoStatusOf,
 } from "./lib/bound/commands.js";
+import { releasedFacts } from "./lib/bound/facts.js";
 /**
  * ttt handoff: leave a ticket's verified state for the next session as one
  * comment (lib/handoff/block.ts). Preview first (`--dry-run`), then post
@@ -248,12 +250,12 @@ export function handoffsOf(issue: SourceIssue, config: Config): Handoff[] {
 	return trustedHandoffs(issue.comments, commentAuthor(config));
 }
 
-/** Release `me`'s claim; returns who is still assigned. */
+/** Release `me`'s claim; returns who is still assigned and whether the label stayed. */
 async function release(
 	config: Config,
 	issue: SourceIssue,
 	me: string,
-): Promise<string[]> {
+): Promise<{ assignees: string[]; labelKept: boolean }> {
 	const adapter = createAdapter(config);
 	if (!adapter.claimTargetOf) {
 		throw new HandoffRefusal("this source has no claim to release.");
@@ -274,7 +276,7 @@ async function release(
 			? `still assigned to ${outcome.assignees.join(", ")}, label kept`
 			: "nobody assigned, label removed";
 	console.error(`Released ${issue.id}: ${left}.`);
-	return outcome.assignees;
+	return { assignees: outcome.assignees, labelKept: outcome.labelKept };
 }
 
 /**
@@ -286,13 +288,13 @@ async function recordInStore(
 	config: Config,
 	localConfig: LocalConfig,
 	issue: SourceIssue,
-	left: string[] | undefined,
+	left: { assignees: string[]; labelKept: boolean } | undefined,
 ): Promise<void> {
 	const facts = issueFacts(issue, config, localConfig);
 	await recordHandoff(
 		config,
 		localConfig,
-		left ? { ...facts, assignee: left[0] } : facts,
+		left ? releasedFacts(facts, left, todoStatusOf(config)) : facts,
 		left !== undefined,
 	);
 }

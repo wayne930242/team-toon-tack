@@ -134,6 +134,7 @@ export async function syncThroughAdapter(
 	// A single-ticket sync looks the ticket up before anything is pushed:
 	// one the source lacks, or a failed lookup, exits 1 and changes nothing
 	let singleIssue: SourceIssue | null = null;
+	const singleReadAt = Date.now();
 	if (singleIssueId) {
 		console.log(`Fetching ${noun.one} ${singleIssueId}...`);
 		// A lookup that fails throws: the sync exits 1 and changes nothing
@@ -228,15 +229,21 @@ export async function syncThroughAdapter(
 		);
 
 		let issues: SourceIssue[];
+		// When each issue's status was read, for the work store
+		const readAt = new Map<SourceIssue, number>();
+		const listedAt = Date.now();
 		// Local work the lookup could not read: kept as it was
 		const keptAsIs: Task[] = [];
 		if (singleIssue) {
 			// A ticket the push just moved is read again for its new status
 			const moved = pushed && pushed.pushed > 0;
-			issues = [
-				(moved ? await adapter.getIssue(singleIssue.sourceId) : null) ??
-					singleIssue,
-			];
+			const rereadAt = Date.now();
+			const reread = moved
+				? await adapter.getIssue(singleIssue.sourceId)
+				: null;
+			if (reread) readAt.set(reread, rereadAt);
+			else readAt.set(singleIssue, singleReadAt);
+			issues = [reread ?? singleIssue];
 		} else {
 			issues = capFetched(
 				await adapter.getIssues({
@@ -257,7 +264,9 @@ export async function syncThroughAdapter(
 					awaitsPush(task, statusTransitions, localConfig, pushed?.failed);
 				if (have.has(task.id) || !keep) continue;
 				try {
+					const at = Date.now();
 					const read = await adapter.getIssue(task.sourceId ?? task.linearId);
+					if (read) readAt.set(read, at);
 					if (read && read.status !== statusTransitions.done) issues.push(read);
 				} catch (error) {
 					const message =
@@ -323,6 +332,8 @@ export async function syncThroughAdapter(
 				closed: issue.status === statusTransitions.done,
 				type: issue.statusType,
 				created: issue.createdAt,
+				board: issue.boardId,
+				readAt: readAt.get(issue) ?? listedAt,
 				hidden,
 				task: {
 					id: issue.id,
