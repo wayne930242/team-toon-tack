@@ -223,6 +223,11 @@ function localHead(
 			cwd,
 			encoding: "utf8",
 			stdio: ["ignore", "pipe", "pipe"],
+			env: {
+				PATH: process.env.PATH,
+				GIT_CONFIG_NOSYSTEM: "1",
+				GIT_CONFIG_GLOBAL: "/dev/null",
+			},
 		}).trim();
 	const origin = path.join(scratch, "origin.git");
 	const branch = "feat/plane-live";
