@@ -2,16 +2,21 @@
  * Every change ttt makes to a local-board record, through the work store's
  * ops and its ownership check (writer `ttt`): create, edit, assign, notes,
  * relations, and status moves. A status move the store has no single
- * transition for (Todo → Done, Backlog → In Progress, Done → Canceled) runs
- * as a chain of single-op writes; one that fails part-way says where the
- * record was left, and a claim the chain made is returned, never left
- * claimed by the user unsaid.
+ * transition for (Backlog → In Progress, Done → Canceled, In Progress →
+ * Backlog) runs as one `transactSteps` chain under the record's lock: every
+ * step is checked, only the last record is written, and a refused step
+ * writes nothing, so no other writer sees a half-moved record.
  */
 import { randomUUID } from "node:crypto";
-import { OwnershipError, StoreRefused } from "@weihung1017/work-store";
+import {
+	OwnershipError,
+	StepRefused,
+	StoreRefused,
+} from "@weihung1017/work-store";
 import {
 	claimOp,
 	type Holder,
+	handOp,
 	isRefusal,
 	type LocalState,
 	linkStateFrom,
@@ -221,8 +226,8 @@ export async function editIssue(
 
 /**
  * Assign or unassign. An open or backlog record takes `for {user}`; one a
- * person holds is returned and claimed again by the new assignee (a chain);
- * an ended one keeps it in `ext.ttt.assignee`.
+ * person holds is handed to the new assignee (handOp, one write); an ended
+ * one keeps it in `ext.ttt.assignee`.
  */
 export async function setAssignee(
 	bs: BoardStore,
@@ -251,40 +256,8 @@ export async function setAssignee(
 			`${r.alias} is in progress with ${l.holder.user}; a started issue keeps its holder. Move it back to a todo status first.`,
 		);
 	}
-	// Return, assign, and claim again for the new assignee
-	const returned = await write(bs, r, (rec) => {
-		const out = releaseOp(rec, {
-			now: Date.now(),
-			why: `reassigned to ${user}`,
-			outcome: "returned",
-		});
-		if (isRefusal(out)) return out;
-		out.local.for = { user };
-		return out;
-	});
-	try {
-		return await claimFor(bs, returned, user);
-	} catch (error) {
-		const reason = error instanceof Error ? error.message : String(error);
-		throw new LocalBoardError(
-			`${r.alias} was returned to todo and assigned to ${user}, but not claimed again for them: ${reason}`,
-		);
-	}
-}
-
-async function claimFor(
-	bs: BoardStore,
-	r: WorkRecord,
-	user: string,
-): Promise<WorkRecord> {
-	const ctx = await ruleCtx(bs, user);
-	const holder: Holder = { kind: "user", user };
-	return write(bs, r, (rec) => {
-		const out = claimOp(rec, holder, ctx);
-		if (isRefusal(out)) return out;
-		if (!ttt(out).started_at) withTtt(out, { started_at: iso() });
-		return out;
-	});
+	// A user hands the claim to another user in one write; `for` follows
+	return write(bs, r, (rec) => handOp(rec, { kind: "user", user }, Date.now()));
 }
 
 /** Append a comment to `local.notes`, keeping its id, author and time. */
@@ -346,47 +319,57 @@ export async function relate(
 }
 
 type Step = (rec: WorkRecord) => WorkRecord | Refusal;
+interface NamedStep {
+	name: string;
+	op: Step;
+}
 
-/** The next single op from `s` toward `target`, or undefined when there. */
-function nextStep(
+/**
+ * The ops from `r`'s state to `target`, in order: empty when it is there.
+ * An unheld record ends done or canceled in one op (row 18); a held one
+ * only by a person's own claim, or canceled (B2).
+ */
+function plan(
 	r: WorkRecord,
 	target: LocalState,
 	claimUser: string,
 	ctx: Awaited<ReturnType<typeof ruleCtx>>,
-): { name: string; op: Step } | undefined {
+): NamedStep[] {
 	const s = r.local.state;
 	const now = Date.now();
-	if (s === target) return undefined;
+	if (s === target) return [];
+	const reopen: NamedStep = { name: "reopen", op: (rec) => reopenOp(rec, now) };
 	if (s === "done" || s === "dropped") {
-		return { name: "reopen", op: (rec) => reopenOp(rec, now) };
+		return [reopen, ...plan(stub(r, "open"), target, claimUser, ctx)];
 	}
-	if (target === "dropped") {
-		return {
-			name: "cancel",
-			op: (rec) =>
-				releaseOp(rec, {
-					now,
-					why: "canceled through ttt",
-					outcome: "dropped",
-				}),
-		};
-	}
-	if (s === "backlog") {
-		return { name: "unshelve", op: (rec) => shelveOp(rec, "open", now) };
-	}
-	if (s === "open") {
-		if (target === "backlog") {
-			return { name: "shelve", op: (rec) => shelveOp(rec, "backlog", now) };
-		}
-		return {
-			name: "claim",
-			op: (rec) =>
-				claimOp(
-					rec,
-					{ kind: "user", user: claimUser },
-					{ ...ctx, who: { user: claimUser } },
-				),
-		};
+	const end = (outcome: "done" | "dropped"): NamedStep => ({
+		name: outcome === "done" ? "finish" : "cancel",
+		op: (rec) =>
+			releaseOp(rec, {
+				now,
+				why: `${outcome === "done" ? "done" : "canceled"} through ttt`,
+				outcome,
+			}),
+	});
+	if (target === "dropped") return [end("dropped")];
+	const shelve = (to: "backlog" | "open"): NamedStep => ({
+		name: to === "backlog" ? "shelve" : "unshelve",
+		op: (rec) => shelveOp(rec, to, now),
+	});
+	const claim: NamedStep = {
+		name: "claim",
+		op: (rec) =>
+			claimOp(
+				rec,
+				{ kind: "user", user: claimUser },
+				{ ...ctx, who: { user: claimUser } },
+			),
+	};
+	if (s === "backlog" || s === "open") {
+		if (target === "done") return [end("done")];
+		if (target === "backlog") return [shelve("backlog")];
+		if (target === "open") return [shelve("open")];
+		return s === "backlog" ? [shelve("open"), claim] : [claim];
 	}
 	// claimed
 	if (r.local.holder?.kind !== "user") {
@@ -394,14 +377,8 @@ function nextStep(
 			`${r.alias} is held by ${describeHolder(r)}; through ttt it can only be canceled.`,
 		);
 	}
-	if (target === "done") {
-		return {
-			name: "finish",
-			op: (rec) =>
-				releaseOp(rec, { now, why: "done through ttt", outcome: "done" }),
-		};
-	}
-	return {
+	if (target === "done") return [end("done")];
+	const back: NamedStep = {
 		name: "return",
 		op: (rec) =>
 			releaseOp(rec, {
@@ -410,7 +387,14 @@ function nextStep(
 				outcome: "returned",
 			}),
 	};
+	return target === "backlog" ? [back, shelve("backlog")] : [back];
 }
+
+/** `r` as planning sees it after a step lands on `state`. */
+const stub = (r: WorkRecord, state: LocalState): WorkRecord => ({
+	...r,
+	local: { ...r.local, state, holder: undefined },
+});
 
 export interface MoveHooks {
 	/**
@@ -420,14 +404,13 @@ export interface MoveHooks {
 	 * assignee, else the actor.
 	 */
 	claimFor?: string;
-	/** Test seam: runs after each step of a chain, before the next. */
-	afterStep?: (step: string, r: WorkRecord) => void | Promise<void>;
 }
 
 /**
- * Move a record to `status`: the chain of single-op writes from its state
- * to the status's, the last one also naming the status in `ext.ttt`. The
- * claim, when one is needed, is for the assignee, else the actor.
+ * Move a record to `status`: the chain of ops from its state to the
+ * status's as one `transactSteps` write, the last op also naming the
+ * status in `ext.ttt`. A refused step writes nothing: the error names it
+ * and says the record is as it was.
  */
 export async function moveTo(
 	bs: BoardStore,
@@ -437,108 +420,52 @@ export async function moveTo(
 	hooks: MoveHooks = {},
 ): Promise<WorkRecord> {
 	const target = STATE_OF_TYPE[status.type];
-	const claimUser = hooks.claimFor ?? assigneeOf(start) ?? userOf(actor);
-	let r = start;
-	const done: string[] = [];
-	try {
-		for (let i = 0; i < 6; i++) {
-			const ctx = await ruleCtx(bs, claimUser);
-			const step = nextStep(r, target, claimUser, ctx);
-			if (!step) break;
-			const before = r;
-			const last = stateAfter(step.name, target) === target;
-			r = await write(bs, r, (rec) => {
-				const out = step.op(rec);
-				if (isRefusal(out)) return out;
-				const fields: Record<string, unknown> = {};
-				if (step.name === "claim" && !ttt(out).started_at)
-					fields.started_at = iso();
-				if (step.name === "finish" || step.name === "cancel") {
-					fields.assignee = assigneeOf(before);
-				}
-				if (last) fields.status = status.name;
-				if (Object.keys(fields).length) withTtt(out, fields);
-				return out;
-			});
-			done.push(step.name);
-			await hooks.afterStep?.(step.name, r);
-		}
-		if (r.local.state !== target) {
-			throw new LocalBoardError(`${r.alias} did not reach ${status.name}.`);
-		}
-		if (ttt(r).status !== status.name) {
-			r = await write(bs, r, (rec) => {
-				withTtt(rec, { status: status.name });
-				return rec;
-			});
-		}
-		return r;
-	} catch (error) {
-		if (done.length === 0) throw explain(r, error);
-		throw await partial(bs, start, r, status, done, error);
+	await refuseDuringMigration(bs.baseDir);
+	const r = await fresh(bs, start);
+	const claimUser = hooks.claimFor ?? assigneeOf(r) ?? userOf(actor);
+	const steps = plan(r, target, claimUser, await ruleCtx(bs, claimUser));
+	if (steps.length === 0) {
+		if (ttt(r).status === status.name) return r;
+		return write(bs, r, (rec) => {
+			withTtt(rec, { status: status.name });
+			return rec;
+		});
 	}
-}
-
-/** The state a step lands on. */
-function stateAfter(step: string, target: LocalState): LocalState {
-	switch (step) {
-		case "reopen":
-		case "unshelve":
-		case "return":
-			return "open";
-		case "shelve":
-			return "backlog";
-		case "claim":
-			return "claimed";
-		case "finish":
-			return "done";
-		default:
-			return target === "dropped" ? "dropped" : target;
-	}
-}
-
-/**
- * A chain that stopped part-way: a claim it made is returned, and the
- * error says where the record was left.
- */
-async function partial(
-	bs: BoardStore,
-	start: WorkRecord,
-	written: WorkRecord,
-	status: LocalStatusDef,
-	done: string[],
-	error: unknown,
-): Promise<LocalBoardError> {
-	const reason = error instanceof Error ? error.message : String(error);
-	let now = written;
-	let stale = "";
-	try {
-		now = await fresh(bs, start);
-	} catch {
-		stale = " (as last written; the record cannot be read now)";
-	}
-	let undone = "";
-	if (
-		done.includes("claim") &&
-		now.local.state === "claimed" &&
-		now.local.holder?.kind === "user" &&
-		start.local.state !== "claimed"
-	) {
-		try {
-			now = await write(bs, now, (rec) =>
-				releaseOp(rec, {
-					now: Date.now(),
-					why: `move to ${status.name} stopped`,
-					outcome: "returned",
-				}),
-			);
-			undone = " The claim this move made was returned.";
-		} catch (e) {
-			undone = ` Its claim could not be returned (${e instanceof Error ? e.message : e}): it is still claimed by ${describeHolder(now)}.`;
-		}
-	}
-	const where = `${now.local.state}${now.local.holder ? `, held by ${describeHolder(now)}` : ""}${stale}`;
-	return new LocalBoardError(
-		`${start.alias} was not moved to ${status.name}: ${reason} After ${done.join(", ")} it is left ${where}.${undone}`,
+	const fields: Record<string, unknown> = { status: status.name };
+	const names = steps.map((s) => s.name);
+	if (names.includes("claim") && !ttt(r).started_at) fields.started_at = iso();
+	// Who did it: an unassigned record ended done keeps the one who ended it
+	if (target === "done") fields.assignee = assigneeOf(r) ?? claimUser;
+	if (target === "dropped") fields.assignee = assigneeOf(r);
+	const last = steps.length - 1;
+	const ops: Step[] = steps.map((s, i) =>
+		i < last
+			? s.op
+			: (rec) => {
+					const out = s.op(rec);
+					if (isRefusal(out)) return out;
+					withTtt(out, fields);
+					return out;
+				},
 	);
+	try {
+		const out = await bs.store.transactSteps(r.uid, "ttt", ops);
+		return out ?? (await fresh(bs, r));
+	} catch (error) {
+		if (error instanceof StepRefused) {
+			const at = names[error.step - 1] ?? `step ${error.step}`;
+			throw new LocalBoardError(
+				`${r.alias} was not moved to ${status.name}: ${at} refused (${error.refusal.reason}). Nothing was written; it is still ${where(r)}.`,
+			);
+		}
+		const e = explain(r, error);
+		if (steps.length === 1) throw e;
+		throw new LocalBoardError(
+			`${e.message} Nothing was written; it is still ${where(r)}.`,
+		);
+	}
 }
+
+/** Where a record stands, for an error. */
+const where = (r: WorkRecord) =>
+	`${r.local.state}${r.local.holder ? `, held by ${describeHolder(r)}` : ""}`;

@@ -11,6 +11,7 @@ import {
 	editIssue,
 	moveTo,
 	type NewIssue,
+	setAssignee,
 } from "./moves.js";
 import { type BoardStore, boardStore, initBoard } from "./store.js";
 import type { LocalStatusDef } from "./types.js";
@@ -165,7 +166,7 @@ describe("the local board on the work store", () => {
 		expect((await bs.store.get(r.uid))?.local.state).toBe("dropped");
 	});
 
-	test("Todo → Done runs claim then finish, keeping who did it", async () => {
+	test("Todo → Done ends the record in one write, keeping who did it", async () => {
 		const r = await createIssue(bs, fields("Quick fix"), alice);
 		const done = await moveTo(bs, r, status("Done"), alice);
 		expect(done.local.state).toBe("done");
@@ -173,36 +174,81 @@ describe("the local board on the work store", () => {
 		expect(done.ext?.ttt?.assignee).toBe("alice");
 		expect((done.local.log ?? []).map((e) => e.what)).toEqual([
 			"created",
-			"claimed",
 			"done",
 		]);
 		expect((await bs.issue("MP-1"))?.state).toBe("Done");
 	});
 
-	test("a chain that stops after its claim returns the claim and says where it left the record", async () => {
-		const r = await createIssue(bs, fields("Stops"), alice);
-		const failing = moveTo(bs, r, status("Done"), alice, {
-			afterStep: (step) => {
-				if (step === "claim") throw new Error("disk full");
-			},
-		});
-		await expect(failing).rejects.toThrow(
-			"MP-1 was not moved to Done: disk full After claim it is left open. The claim this move made was returned.",
+	test("Backlog → In Progress is one write: unshelve and claim under one lock", async () => {
+		const r = await createIssue(
+			bs,
+			fields("Later", { status: status("Backlog") }),
+			alice,
 		);
-		const after = await bs.store.get(r.uid);
-		expect(after?.local.state).toBe("open");
-		expect(after?.local.holder).toBeUndefined();
+		const moved = await moveTo(bs, r, status("In Progress"), alice);
+		expect(moved.local.state).toBe("claimed");
+		expect(moved.local.holder).toEqual({ kind: "user", user: "alice" });
+		expect((moved.local.log ?? []).map((e) => e.what)).toEqual([
+			"created",
+			"unshelved",
+			"claimed",
+		]);
+		expect(moved.ext?.ttt?.status).toBe("In Progress");
 	});
 
-	test("a chain that cannot return its claim says the record is still claimed by the user", async () => {
-		const r = await createIssue(bs, fields("Stuck"), alice);
-		const file = path.join(bs.dir, "records", `${r.uid}.json`);
-		const failing = moveTo(bs, r, status("Done"), alice, {
-			afterStep: (step) => {
-				if (step === "claim") writeFileSync(file, "{ not json");
-			},
+	test("a chain whose later step is refused writes nothing and leaves nobody holding it", async () => {
+		const blocker = await createIssue(bs, fields("First"), alice);
+		const r = await createIssue(
+			bs,
+			fields("Second", { status: status("Backlog") }),
+			alice,
+		);
+		await bs.store.transact(r.uid, "ttt", (rec) => {
+			rec.local.waits = [`item:${blocker.uid}`];
+			return rec;
 		});
-		await expect(failing).rejects.toThrow("it is still claimed by user alice");
+		const before = await bs.store.get(r.uid);
+
+		const failing = moveTo(bs, r, status("In Progress"), alice);
+
+		await expect(failing).rejects.toThrow(
+			/MP-2 was not moved to In Progress: claim refused \(.*\)\. Nothing was written; it is still backlog\./,
+		);
+		const after = await bs.store.get(r.uid);
+		expect(after?.local.state).toBe("backlog");
+		expect(after?.local.holder).toBeUndefined();
+		expect(after?.local.log).toEqual(before?.local.log);
+	});
+
+	test("Done → In Progress on a record that waits on an open one stays done", async () => {
+		const blocker = await createIssue(bs, fields("First"), alice);
+		const r = await createIssue(bs, fields("Second"), alice);
+		await bs.store.transact(r.uid, "ttt", (rec) => {
+			rec.local.waits = [`item:${blocker.uid}`];
+			return rec;
+		});
+		const done = await moveTo(bs, r, status("Done"), alice);
+
+		await expect(
+			moveTo(bs, done, status("In Progress"), alice),
+		).rejects.toThrow("Nothing was written; it is still done.");
+		expect((await bs.store.get(r.uid, { archived: true }))?.local.state).toBe(
+			"done",
+		);
+	});
+
+	test("reassigning a started record hands it to the new assignee in one write", async () => {
+		const r = await createIssue(bs, fields("Shared"), alice);
+		const started = await moveTo(bs, r, status("In Progress"), alice);
+		const handed = await setAssignee(bs, started, "bob");
+		expect(handed.local.state).toBe("claimed");
+		expect(handed.local.holder).toEqual({ kind: "user", user: "bob" });
+		expect((handed.local.log ?? []).map((e) => e.what)).toEqual([
+			"created",
+			"claimed",
+			"handed",
+		]);
+		expect((await bs.issue("MP-1"))?.assignee).toBe("bob");
 	});
 
 	test("comments go to local.notes with their author", async () => {
