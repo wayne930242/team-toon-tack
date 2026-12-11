@@ -85,6 +85,10 @@ describe("the store's binding from the workspace", () => {
 		mkdirSync(dir);
 		const bs = boardStore(dir);
 		await bs.store.init({ root: project, prefix: "MP" });
+		const old = await bs.store.create("ttt", {
+			local: { state: "open", title: "Local one" },
+		});
+		expect(old.alias).toBe("MP-1");
 		const lines: string[] = [];
 		const want = {
 			binding: { source: "linear" as const, targets: ["MP"] },
@@ -99,6 +103,12 @@ describe("the store's binding from the workspace", () => {
 			binding: want.binding,
 		});
 		expect(lines.join("\n")).toContain("local:<id>");
+		// The record takes the counter's next id under the new prefix; its old
+		// one is a former alias
+		expect(await bs.store.get(old.uid)).toMatchObject({
+			alias: "L-2",
+			aliases: ["MP-1"],
+		});
 		const stamp = (await bs.store.info())?.remoteKeys;
 		await bindStore(bs, want, (l) => lines.push(l));
 		expect((await bs.store.info())?.remoteKeys).toEqual(stamp);
