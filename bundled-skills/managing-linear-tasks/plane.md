@@ -1,3 +1,7 @@
+---
+description: Plane Cloud work items, completion modes, signed handoffs and link privacy.
+---
+
 # Plane Cloud work items
 
 Use the workspace slug and the full item id, for example `ENG-42`.

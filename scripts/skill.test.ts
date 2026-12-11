@@ -37,7 +37,10 @@ test("ttt skills lists each bundled skill with its description, pages, and the t
 
 	assert.equal(list.exitCode, 0, list.stderr);
 	assert.match(list.stdout, new RegExp(`^team-toon-tack v${version} bundled`));
-	assert.match(list.stdout, new RegExp(`\n${SKILL}  Drive Linear/Trello`));
+	assert.match(
+		list.stdout,
+		new RegExp(`\n${SKILL}  Drive Linear, Trello, Plane Cloud`),
+	);
 	assert.match(
 		list.stdout,
 		new RegExp(`${SKILL} forges  GitHub and GitLab issues`),
@@ -46,6 +49,10 @@ test("ttt skills lists each bundled skill with its description, pages, and the t
 	assert.match(list.stdout, new RegExp(`${SKILL} local  Local board`));
 	assert.match(list.stdout, new RegExp(`${SKILL} orders-coordinator  Coord`));
 	assert.match(list.stdout, new RegExp(`${SKILL} orders-integrator  Integ`));
+	assert.match(
+		list.stdout,
+		new RegExp(`${SKILL} plane  Plane Cloud work items`),
+	);
 });
 
 test("ttt skill prints a skill with its pages in the header, one page, or what exists", () => {
@@ -59,6 +66,7 @@ test("ttt skill prints a skill with its pages in the header, one page, or what e
 		local,
 		coordinator,
 		integrator,
+		plane,
 		blank,
 	] = main.stdout.split("\n");
 	assert.equal(header, `ttt skill ${SKILL} (team-toon-tack v${version})`);
@@ -68,8 +76,9 @@ test("ttt skill prints a skill with its pages in the header, one page, or what e
 	assert.match(local, /^ {2}local {15}Local board/);
 	assert.match(coordinator, /^ {2}orders-coordinator {2}Coordinator's side/);
 	assert.match(integrator, /^ {2}orders-integrator {3}Integrator's side/);
+	assert.match(plane, /^ {2}plane {15}Plane Cloud work items/);
 	assert.equal(blank, "");
-	assert.match(main.stdout, /\n# Task Manager \(Linear\/Trello\)\n/);
+	assert.match(main.stdout, /\n# Task Manager\n/);
 	assert.doesNotMatch(main.stdout, /^---$/m, "no front matter in the output");
 
 	const page = skill(SKILL, "orders-coordinator");
@@ -83,7 +92,7 @@ test("ttt skill prints a skill with its pages in the header, one page, or what e
 	assert.equal(noPage.exitCode, EXIT_CODES.not_found);
 	assert.match(
 		noPage.stderr,
-		/Pages: forges, handoff, local, orders-coordinator, orders-integrator/,
+		/Pages: forges, handoff, local, orders-coordinator, orders-integrator, plane/,
 	);
 });
 
@@ -131,6 +140,10 @@ test("a packed install prints bundled skill pages from its own directory", () =>
 	assert.ok(
 		files.some((f) => f.path === `bundled-skills/${SKILL}/index.md`),
 		"the tarball holds the bundled skill",
+	);
+	assert.ok(
+		files.some((f) => f.path === `bundled-skills/${SKILL}/plane.md`),
+		"the tarball holds the Plane page",
 	);
 	const untar = run("tar", ["-xzf", path.join(work, filename)], work);
 	assert.equal(untar.exitCode, 0, untar.stderr);

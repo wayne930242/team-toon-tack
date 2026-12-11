@@ -7,6 +7,7 @@ import {
 import { createAdapter } from "../adapters/index.js";
 import { writeTickets } from "../cycle-cache.js";
 import { syncUntilStatus } from "../done/status-check.js";
+import { applyLocalStatus } from "../local-status.js";
 import { TttError } from "../machine/index.js";
 import { sourceIssueToTask } from "../remote-task.js";
 import {
@@ -53,13 +54,14 @@ export const planeReadBack: ReadBack = {
 					`${id} is not at Plane after the completion; the completion is not verified.`,
 				);
 			const task = sourceIssueToTask(issue, adapter.type, me);
-			task.localStatus = issue.closed
+			const status = issue.closed
 				? "completed"
 				: mapRemoteToLocalStatus(
 						task.status,
 						getStatusTransitions(config),
 						localConfig,
 					);
+			applyLocalStatus(task, "pull", status);
 			return task;
 		}, expected);
 		if (!read || (expected && read.status !== expected)) return read;

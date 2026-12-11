@@ -16,12 +16,12 @@ function makeGitRepo(label: string): { dir: string; headHash: string } {
 	run('git config user.name "Test"');
 	writeFileSync(path.join(dir, "file.txt"), `${label}\n`);
 	run("git add file.txt");
-	run(`git commit -q -m "${label} first commit"`);
+	run(`git commit -q --no-gpg-sign -m "${label} first commit"`);
 	// getLatestCommit() diffs against HEAD~1, so a single-commit repo would
 	// make it throw and return null - give it a second commit.
 	writeFileSync(path.join(dir, "file.txt"), `${label} v2\n`);
 	run("git add file.txt");
-	run(`git commit -q -m "${label} commit"`);
+	run(`git commit -q --no-gpg-sign -m "${label} commit"`);
 
 	const headHash = execSync("git rev-parse HEAD", {
 		cwd: dir,

@@ -135,8 +135,8 @@ export async function fetchRemoteTask(
 	config: Config,
 	localConfig: LocalConfig,
 ): Promise<Task | null> {
-	const adapter = createAdapter(config);
 	try {
+		const adapter = createAdapter(config);
 		const issue = await adapter.searchIssue(issueId);
 		if (!issue) return null;
 		const task = sourceIssueToTask(
@@ -145,16 +145,16 @@ export async function fetchRemoteTask(
 			getUserIdentities(config, localConfig),
 		);
 		const teamId = config.teams[localConfig.team]?.id;
-		let localStatus = observedLocalStatus(issue, [], config, localConfig);
-		if (localStatus === "pending" && issue.statusType === undefined && teamId) {
-			localStatus = observedLocalStatus(
+		let status = observedLocalStatus(issue, [], config, localConfig);
+		if (status === "pending" && issue.statusType === undefined && teamId) {
+			status = observedLocalStatus(
 				issue,
 				await adapter.getStatuses(teamId),
 				config,
 				localConfig,
 			);
 		}
-		applyLocalStatus(task, "pull", localStatus);
+		applyLocalStatus(task, "pull", status);
 		return task;
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
