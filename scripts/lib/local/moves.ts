@@ -49,7 +49,8 @@ const withTtt = (r: WorkRecord, fields: Record<string, unknown>) => {
 	r.ext = { ...(r.ext ?? {}), ttt: next };
 };
 
-function describeHolder(r: WorkRecord): string {
+/** Who holds a record, as a person reads it. */
+export function describeHolder(r: WorkRecord): string {
 	const h = r.local.holder;
 	if (!h) return "nobody";
 	if (h.kind === "session") return `sb session ${h.name ?? h.session}`;

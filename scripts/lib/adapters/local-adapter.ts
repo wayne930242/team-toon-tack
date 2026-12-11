@@ -15,6 +15,7 @@ import {
 	type Actor,
 	addNote,
 	createIssue as createRecord,
+	describeHolder,
 	editIssue,
 	type IssueEdit,
 	moveTo,
@@ -390,6 +391,10 @@ export class LocalAdapter implements TaskSourceAdapter {
 			const h = record.local.holder;
 			if (h?.kind === "user" && h.user === user) {
 				return { kind: "reclaimed", assignees };
+			}
+			// Held by another person, an sb session or a device: not taken over
+			if (record.local.state === "claimed") {
+				return { kind: "contested", by: describeHolder(record) };
 			}
 			const board = await this.bs.board();
 			const name = this.config.status_transitions?.in_progress;

@@ -397,6 +397,31 @@ describe("ttt claim and status moves", () => {
 		expect(again.kind).toBe("reclaimed");
 	});
 
+	test("ttt claim on a ticket someone else already holds is contested, and nothing is written", async () => {
+		const bobs = await createIssue(bs, fields("Bob's"), alice);
+		await moveTo(bs, bobs, status("In Progress"), alice, { claimFor: "bob" });
+		const held = await createIssue(bs, fields("sb's"), alice);
+		await sbClaim(held.uid);
+		const before = await bs.store.get(bobs.uid);
+
+		const one = await as("alice", () =>
+			adapter().claimIssue(
+				{ id: bobs.alias, sourceId: bobs.alias },
+				"alice@local",
+			),
+		);
+		const two = await as("alice", () =>
+			adapter().claimIssue(
+				{ id: held.alias, sourceId: held.alias },
+				"alice@local",
+			),
+		);
+
+		expect(one).toEqual({ kind: "contested", by: "user bob" });
+		expect(two).toEqual({ kind: "contested", by: "sb session api" });
+		expect(await bs.store.get(bobs.uid)).toEqual(before);
+	});
+
 	test("a status move to In Progress still starts the ticket for its assignee", async () => {
 		const bobs = await createIssue(
 			bs,
