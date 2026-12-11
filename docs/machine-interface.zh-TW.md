@@ -132,7 +132,8 @@ stderr 上的錯誤只顯示訊息與代碼；其他物件只顯示種類。
 | 欄位 | 型別 |
 |------|------|
 | `id` | string，例如 `MP-123`、`SKALD-42` |
-| `sourceId` | string：來源自己的 id |
+| `sourceId` | string：來源自己的 id（遠端來源旁的本機紀錄為 `local:<alias>`） |
+| `link` | string：sb 與工作存放區稱呼它的代號：本機看板紀錄為 `item:<uid>`，遠端票為 `ticket:<id>`。`ref` 是 forge 票的位置，不是這個 |
 | `title` | string |
 | `status` | string：來源上的狀態名稱 |
 | `localStatus` | `pending`、`in-progress`、`in-review`、`completed` 或 `blocked` |
@@ -338,7 +339,9 @@ digest 與預覽不符時，結束碼為 8。
 
 ### `migrate`
 
-`{ "to", "team", "dryRun", "migrated", "mapping", "steps": string[] }`；`steps` 是計畫或進度的各行。
+`--to linear`：`{ "to", "team", "dryRun", "migrated", "mapping", "steps": string[] }`；`steps` 是計畫或進度的各行。
+
+`--to-store`：`{ "to": "store", "migrated": string[], "skipped": string[], "aliases": { <看板 id>: <alias> }, "prefix", "next", "newStore", "store", "movedTo" }`。`migrated` 是這次搬過去的看板 id，`skipped` 是先前一次已搬的，`aliases` 是各紀錄的別名（除非存放區保留自己的前綴，否則就是原看板 id），`store` 是工作存放區目錄，`movedTo` 是 `.ttt/local` 改名後的位置。對尚未搬遷的 `.ttt/local` 執行本機看板指令會以 3（拒絕）結束，訊息會指名 `ttt migrate --to-store`。
 
 ### `skills`、`skill`
 

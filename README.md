@@ -131,16 +131,21 @@ Use `Name:type` to choose a status type (`backlog`, `unstarted`, `started`, `com
 Init uses these types to pick claim, done, and review statuses; reinitializing keeps issues, numbering, and statuses and adds new members and labels.
 
 ```text
-.ttt/local/
-├── board.toon              # Team, next_number, statuses, labels
-├── issues/MP-1.toon        # One file per issue
-└── migration-linear.toon   # Migration journal
+<configHome>/projects/<hash>/work/   # The work store (ttt 4), shared with sb's pool
+├── store.json                       # ext.ttt.board: team name, statuses, labels
+├── counter.json                     # The team key (alias prefix) and next number
+├── records/<uid>.json               # One record per issue
+└── archive/                         # Done or canceled issues a week old
 ```
 
 Users are stored in `config.toon`; children are issues that name a parent.
-Both issues record each blocks, blocked-by, or related link.
-Issue numbers are allocated under a lock and never reused.
-The board lives outside Git in `.ttt`; back it up or [migrate it to Linear](#ttt-migrate).
+A blocked-by link is a wait of the blocked record on the other one; related links are kept on both.
+Issue numbers come from the store's counter and are never reused; every worktree of the project shares the board.
+The status shown follows the record's state, so a record sb's pool claimed shows the board's started status.
+The board lives outside Git, in your personal config folder; back it up or [migrate it to Linear](#ttt-migrate).
+A ttt 3 board in `.ttt/local` is refused until `ttt migrate --to-store` moves it into the store.
+
+Every workspace, whatever its source, has a work store. In a Linear, GitHub, GitLab, or Trello workspace, `local:<alias>`, a record's uid, or a store alias (`L-3`) names a local record, which `show`, `comment`, `assign`, `edit`, and `cancel` act on.
 
 ### GitHub
 
@@ -311,7 +316,7 @@ Every command takes `--json` (one JSON document on stdout) and exits with a fixe
 | [`edit`](#ttt-edit) | Update issue fields. |
 | [`cancel`](#ttt-cancel) | Cancel an issue. |
 | [`order`](#ttt-order) | Track a train batch. |
-| [`migrate`](#ttt-migrate) | Move a local board to Linear. |
+| [`migrate`](#ttt-migrate) | Move a ttt 3 board into the work store, or a local board to Linear. |
 | [`skills` / `skill`](#ttt-skills--ttt-skill) | List or print bundled instructions. |
 | [`config`](#ttt-config) | Inspect or change settings. |
 | [`capabilities`](#ttt-capabilities) | Report what this ttt and the source can do. |
@@ -386,7 +391,7 @@ An ID missing from the cache is fetched from the source and stored unless previe
 In local mode a cached ticket is decided from the cache, and one fetched from the source follows the remote-mode rule above.
 A later full sync removes cached tickets outside the cycle; `ttt done --from-remote` can still complete them.
 
-`next` selects your pending tickets by priority; on a local board, if none are assigned to you, it picks unassigned Todo tickets and leaves them unassigned.
+`next` selects your pending tickets by priority. On a local board it takes only records the work store calls claimable (never a Backlog one, one waiting on another or blocked until later, one assigned to someone else, or one an sb session, device, or person holds): your own first, else unassigned ones, with you as the holder.
 `--order` accepts an explicit order ID or `auto`, which uses the open order for `--project` (default: the directory holding `.ttt`) or opens the next one.
 An order that cannot take the ticket is rejected before anything is claimed.
 The ticket joins the order before the source moves, and a ticket the source refuses leaves the order again.
@@ -659,7 +664,13 @@ See [Work orders](./docs/work-orders.md) for the full rules and command argument
 
 ### `ttt migrate`
 
-Move a local board into a Linear team.
+Move a ttt 3 board into the work store (ttt 4), or a local board into a Linear team.
+
+```bash
+ttt migrate --to-store               # .ttt/local into the work store
+```
+
+`--to-store` turns each issue into a work-store record and keeps its ID (`GAM-1` stays `GAM-1`; numbering continues). In a store sb's pool made first, the store keeps its own prefix and each board ID stays a former ID that still names its record. Comments, assignees, blocked-by links, estimates, priorities, labels, and the board's statuses go over; `.ttt/local` is renamed `.ttt/local.migrated`. A rerun after a failure creates only the issues not yet in the store.
 
 ```bash
 ttt migrate --to linear --dry-run    # Plan only; no writes
@@ -674,7 +685,7 @@ The plan reports what is not transferred: estimates off the team's scale, cycles
 
 Each step is journaled with its destination ID before it is sent, so interrupted runs can resume without duplicates and send local edits as updates.
 A lock prevents concurrent migrations.
-Only after success do configuration, cached tasks, and work orders switch to Linear IDs; the local board remains as a record.
+Only after success do configuration, cached tasks, and work orders switch to Linear IDs. The journal is `migration-linear.toon` in the personal folder; the board's live records stay in the work store, bound to their Linear issues.
 A run records `.ttt/migration.toon` before it reads anything, and refuses to start while a command that writes is running (each holds a lease in `.ttt/leases/` while it runs); while that file exists, every command that writes tickets, work orders, the board, or the configuration refuses, `ttt init` included, so none acts on one ticket under two IDs. In 3.21 and later, the file identifies a plan held in your personal directory. After a crash, `ttt migrate --to linear` verifies that plan against the workspace and journal before resuming. Before a plan is recorded, nothing of the switch is written: a run stopped by Ctrl+C or SIGTERM removes the file itself, and one a killed run left can be rerun or removed safely, as the refusal says.
 
 **Interrupted before upgrading to 3.21?** Older versions kept the switch plan in the workspace. A plan from Git cannot prove who created it, so 3.21 will neither execute it nor remove it. Recover a trusted backup of the original workspace taken after the interruption, including its ignored `.ttt` directory. Check that `.ttt/local/migration-linear.toon` names the expected Linear team. Use the same ttt version that started the migration there: check `ttt --version`, run `ttt migrate --to linear`, and confirm the journal has `finished_at` and `.ttt/migration.toon` is gone. Upgrade the recovered workspace only after those checks. If you cannot establish the backup's origin, do not run the prior version against the plan.
@@ -729,14 +740,14 @@ It reads the installed version and workspace settings without contacting the sou
 ├── cycle.toon      # Cycle cache and local effort estimates
 ├── orders/         # Work orders: <project>/<code>.toon
 ├── output/         # Downloaded attachments
-└── local/          # Local board and migration journal
+└── local.migrated/ # A ttt 3 board after ttt migrate --to-store
 ```
 
-`ttt init` asks once whether to make `project.toon` available to commit. It recommends sharing, but does not stage or commit anything. Without a terminal, settings stay private unless you pass `--share-project`. Use `--no-share-project` to decline. Every other file under `.ttt/` stays ignored, including leases, orders, and the local board.
+`ttt init` asks once whether to make `project.toon` available to commit. It recommends sharing, but does not stage or commit anything. Without a terminal, settings stay private unless you pass `--share-project`. Use `--no-share-project` to decline. Every other file under `.ttt/` stays ignored, including leases and orders; the local board is in the work store, outside the checkout.
 
 The shared file names the source, forge host and repository or project, key, team or board IDs, status and label mappings, completion mode, status source, and QA teams. Sharing from a public repository can disclose Linear team or Trello board IDs. Init warns if the remote is public or its visibility cannot be verified.
 
-On Linux and macOS, personal settings live under `$XDG_CONFIG_HOME/ttt` (default `~/.config/ttt`); on Windows, under `%APPDATA%\ttt`. `TTT_CONFIG_HOME` overrides either location. Each project gets `projects/<hash>/`, keyed by the real path of the main checkout, so registered Git worktrees reuse it, but a separate clone does not. `config.toon` holds users and private source data, plus project settings if sharing is off. `local.toon` holds `current_user`, authentication mode, token variable name, sharing choice, and the confirmed target. The optional `.env` sits alongside them. Personal files use mode `0600` and their directory `0700` on Unix; Windows uses inherited ACLs.
+On Linux and macOS, personal settings live under `$XDG_CONFIG_HOME/ttt` (default `~/.config/ttt`); on Windows, under `%APPDATA%\ttt`. `TTT_CONFIG_HOME` overrides either location. Each project gets `projects/<hash>/`, keyed by the main checkout's real path as the disk spells it, read from files without running `git`: registered Git worktrees and submodule checkouts reuse the main (super)project's folder, but a separate clone does not. Its `work/` folder is the work store. Settings ttt 3 kept under another key move there once. `config.toon` holds users and private source data, plus project settings if sharing is off. `local.toon` holds `current_user`, authentication mode, token variable name, sharing choice, and the confirmed target. The optional `.env` sits alongside them. Personal files use mode `0600` and their directory `0700` on Unix; Windows uses inherited ACLs.
 
 After cloning, run `ttt init` to set up your identity and credentials for the displayed target. Headless setup for a custom forge also needs `--host`. Changing the tracked target blocks network access until you confirm it again with `ttt init`. An existing `.ttt/config.toon`, `local.toon`, and `.env` still work until you migrate with `ttt init --share-project`. Git-tracked personal files are refused. Confirm the target when prompted, or name the repository, project, team or board explicitly in headless mode (include `--host` for a custom forge). The old files stay ignored. For integrations, `ttt config paths --json` returns the actual paths, including this legacy fallback.
 

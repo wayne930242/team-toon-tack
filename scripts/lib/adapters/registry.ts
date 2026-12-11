@@ -47,7 +47,7 @@ export interface SourceCapabilities {
 	createNeedsCycleData: boolean;
 	/** An OAuth app (not a person) may be the API actor */
 	appActor: boolean;
-	/** The source is the board under .ttt/local itself: nothing to sync */
+	/** The source is the local board in the work store itself: nothing to sync */
 	localBoard: boolean;
 	/** `claim next` with nothing assigned takes the unassigned Todo tickets */
 	handsOutUnassigned: boolean;
@@ -288,7 +288,7 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 		menu: {
 			label: "Local board (no account)",
 			description:
-				"Issues kept as TOON files in .ttt/local; move them to Linear later with 'ttt migrate'",
+				"Issues kept in the work store, shared with every worktree; move them to Linear later with 'ttt migrate'",
 		},
 		singleIssueId: TEAM_KEY_ID,
 		parseTicketInput: localTicketInput,
@@ -312,7 +312,7 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 		}),
 		createAdapter: (config) => new LocalAdapter(config),
 		loadInit: async () => (await import("../init/local-init.js")).initLocal,
-		// The board under .ttt/local is the source itself; commands write it
+		// The local board in the work store is the source itself; commands write it
 		// and cycle.toon together, so there is no remote to pull from
 		loadSync: null,
 		ownerIdentity: byEmail,

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { encode } from "@toon-format/toon";
+import { EXIT_CODES } from "./lib/machine/index.js";
 import { storeDir } from "./lib/personal-paths.js";
 import type { CliResult } from "./test-support/linear-workspace.js";
 import {
@@ -626,7 +627,7 @@ describe("ttt migrate --to-store", () => {
 	test("an unmigrated board is refused, naming the command; after it, ttt show GAM-1 reads the store", async () => {
 		const ws = await ttt3Workspace();
 		const refused = await runLocal(ws, "show.ts", ["GAM-1", "--remote"]);
-		expect(refused.exitCode).not.toBe(0);
+		expect(refused.exitCode).toBe(EXIT_CODES.refused);
 		expect(refused.stdout + refused.stderr).toContain("ttt migrate --to-store");
 
 		const migrated = ok(

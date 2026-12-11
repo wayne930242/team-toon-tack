@@ -308,7 +308,7 @@ TRELLO SOURCE:
   --resolve --json      Read only: print the matched board and member, without
                         creating a workspace. Requires --source trello.
 
-LOCAL SOURCE (a work board in .ttt/local, no Linear/Trello login):
+LOCAL SOURCE (a work board in the work store, no Linear/Trello login):
   -u, --user <name>     Your name (default: your OS user name)
   --email <addr>        Your email (default: <name>@local)
   --members <names>     Other team members, comma-separated

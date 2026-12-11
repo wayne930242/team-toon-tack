@@ -131,16 +131,21 @@ ttt init --source local --team MP --statuses 'Todo,In Progress,Review:started,Sh
 初始化時會依類型選出領票、完成與審查用的狀態；重新初始化會保留票、編號和狀態，並新增成員與標籤。
 
 ```text
-.ttt/local/
-├── board.toon              # 團隊、next_number、狀態、標籤
-├── issues/MP-1.toon        # 一張票一個檔案
-└── migration-linear.toon   # 移轉紀錄
+<configHome>/projects/<hash>/work/   # 工作存放區（ttt 4），與 sb 的 pool 共用
+├── store.json                       # ext.ttt.board：團隊名稱、狀態、標籤
+├── counter.json                     # 團隊代碼（別名前綴）與下一個編號
+├── records/<uid>.json               # 一張票一筆紀錄
+└── archive/                         # 完成或取消滿一週的票
 ```
 
 使用者資料存在 `config.toon`；指定了上層任務的票就是子任務。
-阻擋、受阻或相關任務的關聯都會記在兩張票上。
-分配任務編號時會上鎖，已分配的編號不會重複使用。
-看板留在 Git 不追蹤的 `.ttt` 裡；請備份或 [移轉到 Linear](#ttt-migrate)。
+受阻關聯記成受阻那筆紀錄對另一筆的等待；相關任務記在兩筆紀錄上。
+任務編號由存放區的計數器分配，不會重複使用；同一專案的所有 worktree 共用這個看板。
+顯示的狀態跟著紀錄的狀態走，所以被 sb 的 pool 領走的紀錄會顯示看板的進行中狀態。
+看板放在 Git 之外的個人設定目錄；請備份或 [移轉到 Linear](#ttt-migrate)。
+`.ttt/local` 裡的 ttt 3 看板會被拒絕，直到執行 `ttt migrate --to-store` 搬進存放區。
+
+不論任務來源為何，每個工作區都有工作存放區。在 Linear、GitHub、GitLab 或 Trello 工作區裡，`local:<alias>`、紀錄的 uid 或存放區別名（`L-3`）指的是本機紀錄，`show`、`comment`、`assign`、`edit` 與 `cancel` 都能處理。
 
 ### GitHub
 
@@ -312,7 +317,7 @@ ttt done MP-123 --message 'Fixed the login redirect'
 | [`edit`](#ttt-edit) | 修改任務欄位。 |
 | [`cancel`](#ttt-cancel) | 取消任務。 |
 | [`order`](#ttt-order) | 追蹤一批列車票。 |
-| [`migrate`](#ttt-migrate) | 把本機看板移轉到 Linear。 |
+| [`migrate`](#ttt-migrate) | 把 ttt 3 看板搬進工作存放區，或把本機看板移轉到 Linear。 |
 | [`skills` / `skill`](#ttt-skills--ttt-skill) | 列出或印出隨附的技能指引。 |
 | [`config`](#ttt-config) | 查看或修改設定。 |
 | [`capabilities`](#ttt-capabilities) | 回報這個 ttt 與任務來源能做什麼。 |
@@ -387,7 +392,7 @@ remote 模式下，領票前會先到來源讀取每張票，以來源為準，�
 local 模式下，快取裡的票依快取決定；從來源查回的票則依上述 remote 模式的規則。
 之後執行完整同步時，週期外的票會從快取移除；仍可用 `ttt done --from-remote` 完成這些票。
 
-`next` 按優先度選出指派給你的待辦票；若本機看板沒有指派給你的待辦票，就選未指派且處於 Todo 狀態的票，負責人仍留空。
+`next` 按優先度選出指派給你的待辦票。在本機看板上只選工作存放區認定可領的紀錄（Backlog、還在等別筆或要等到之後、指派給別人、或由 sb session、裝置或其他人持有的都不選）：先選你自己的，沒有就選未指派的，並記你為持有人。
 `--order` 接受工單 ID 或 `auto`；後者會使用 `--project` 指定專案的開放工單（預設為存放 `.ttt` 的目錄），沒有就開下一張。
 工單若不能收票，整批會在領票前遭拒。
 票會先記進工單再移動來源狀態；來源拒絕的票會再從工單移除。
@@ -660,7 +665,13 @@ ttt order close app/2026-11-11-a --merged 9a8b7c6 --version v1.2.0
 
 ### `ttt migrate`
 
-把本機看板移轉到 Linear 團隊。
+把 ttt 3 看板搬進工作存放區（ttt 4），或把本機看板移轉到 Linear 團隊。
+
+```bash
+ttt migrate --to-store               # 把 .ttt/local 搬進工作存放區
+```
+
+`--to-store` 把每張票變成一筆工作存放區紀錄，並保留原 ID（`GAM-1` 仍是 `GAM-1`，編號接著往下）。若 sb 的 pool 先建立了存放區，存放區保留自己的前綴，看板原 ID 則成為仍可指到該紀錄的舊 ID。留言、負責人、受阻關聯、估計點數、優先度、標籤與看板狀態都會搬過去；`.ttt/local` 改名為 `.ttt/local.migrated`。失敗後重跑只會建立還沒進存放區的票。
 
 ```bash
 ttt migrate --to linear --dry-run    # 只列計畫，不寫入
@@ -675,7 +686,7 @@ ttt sync                             # 從 Linear 更新快取
 
 每一步送出前都會寫入紀錄與目標 ID；中斷後可接著做，不會重複建票，也會把本機修改以更新送出。
 移轉時會上鎖，不允許同時執行另一場移轉。
-全部成功後才會切換設定，並將快取和工單改用 Linear ID；本機看板仍保留作為紀錄。
+全部成功後才會切換設定，並將快取和工單改用 Linear ID。移轉紀錄是個人目錄裡的 `migration-linear.toon`；看板上仍在進行的紀錄留在工作存放區，並綁定到對應的 Linear issue。
 移轉在讀取任何資料前，會先記下 `.ttt/migration.toon`；若有會寫入資料的指令正在執行（這類指令執行期間會在 `.ttt/leases/` 留下租約），移轉會拒絕開始。只要這個檔案存在，所有會寫入票、工單、看板或設定的指令（包括 `ttt init`）一律拒絕執行，避免同一張票以兩個 ID 被誤處理。從 3.21 起，該檔只記錄計畫編號；計畫放在個人目錄。中斷後重跑 `ttt migrate --to linear`，ttt 會先核對個人計畫、工作區與移轉紀錄，再接續執行。在規劃之前，切換尚未寫入任何東西：以 Ctrl+C 或 SIGTERM 中止時，移轉會自行刪除該檔；若程序被強制終止而留下該檔，可依拒絕訊息所述，安全地重跑或刪除。
 
 **升級至 3.21 前移轉就中斷了？** 舊版將切換計畫存在工作區。Git 裡的檔案不能證明計畫由誰建立，所以 3.21 不會執行或刪除它。請還原移轉中斷後留下的可信原工作區備份，包含未納入 Git 的 `.ttt`，並核對 `.ttt/local/migration-linear.toon` 的 Linear 團隊。在還原的工作區以 `ttt --version` 確認版本與當初啟動移轉的相同，再執行 `ttt migrate --to linear`。紀錄出現 `finished_at` 且 `.ttt/migration.toon` 已消失後，再升級這個工作區。若無法確認備份來源，不要用舊版執行其中的計畫。
@@ -730,14 +741,14 @@ ttt capabilities --toon   # 同樣內容，輸出為一份 TOON 文件
 ├── cycle.toon      # 週期快取與本機工時估計
 ├── orders/         # 工單：<project>/<code>.toon
 ├── output/         # 下載的附件
-└── local/          # 本機看板與移轉紀錄
+└── local.migrated/ # 執行 ttt migrate --to-store 後的 ttt 3 看板
 ```
 
-`ttt init` 只問一次是否讓 Git 追蹤 `project.toon`。建議共用，但 init 不會替你暫存或提交。沒有互動終端時，除非指定 `--share-project`，設定只留在本機；也可用 `--no-share-project` 明確拒絕。`.ttt/` 的其他內容一律忽略，包括租約、工單與本機看板。
+`ttt init` 只問一次是否讓 Git 追蹤 `project.toon`。建議共用，但 init 不會替你暫存或提交。沒有互動終端時，除非指定 `--share-project`，設定只留在本機；也可用 `--no-share-project` 明確拒絕。`.ttt/` 的其他內容一律忽略，包括租約與工單；本機看板在工作存放區，不在工作目錄裡。
 
 共用檔記錄任務來源、forge 主機、儲存庫或專案、代碼、團隊或看板 ID、狀態與標籤對應、完成模式、狀態來源及 QA 團隊。若儲存庫公開，提交這份檔案就可能公開 Linear 團隊或 Trello 看板的 ID。遠端為公開或查不到可見性時，init 會提醒你。
 
-Linux 與 macOS 的個人設定放在 `$XDG_CONFIG_HOME/ttt`（預設 `~/.config/ttt`）；Windows 放在 `%APPDATA%\ttt`。各平台均可用 `TTT_CONFIG_HOME` 指定位置。子目錄 `projects/<hash>/` 按主工作目錄的實際路徑區分：同一儲存庫登錄的 Git worktree 共用，另一份 clone 則有自己的設定。`config.toon` 放使用者名單與來源的私人資料；不共用專案時，專案設定也放在這裡。`local.toon` 放 `current_user`、認證方式、權杖變數名稱、共用選擇與已確認的連線目標。選用的 `.env` 在同一目錄。Unix 上個人檔案權限為 `0600`、目錄為 `0700`；Windows 繼承目錄的存取權限。
+Linux 與 macOS 的個人設定放在 `$XDG_CONFIG_HOME/ttt`（預設 `~/.config/ttt`）；Windows 放在 `%APPDATA%\ttt`。各平台均可用 `TTT_CONFIG_HOME` 指定位置。子目錄 `projects/<hash>/` 按主工作目錄在磁碟上的實際路徑區分，只讀檔案、不執行 `git`：同一儲存庫登錄的 Git worktree 與 submodule 都共用主（上層）專案的目錄，另一份 clone 則有自己的設定。其中的 `work/` 就是工作存放區。ttt 3 以舊雜湊存放的設定會搬過來一次。`config.toon` 放使用者名單與來源的私人資料；不共用專案時，專案設定也放在這裡。`local.toon` 放 `current_user`、認證方式、權杖變數名稱、共用選擇與已確認的連線目標。選用的 `.env` 在同一目錄。Unix 上個人檔案權限為 `0600`、目錄為 `0700`；Windows 繼承目錄的存取權限。
 
 複製儲存庫後，執行 `ttt init`，為畫面上的目標設定個人身分與憑證。非互動設定若連到自架 forge，還需指定 `--host`。共用檔的目標一旦改變，ttt 就會停止連線，直到你再用 `ttt init` 確認。舊有 `.ttt/config.toon`、`local.toon` 與 `.env` 仍可使用；執行 `ttt init --share-project` 可移轉未受 Git 追蹤的個人檔案。依提示確認目標；非互動模式須明確指定儲存庫、專案、團隊或看板，自架 forge 另需指定 `--host`。移轉後舊檔仍由 Git 忽略。整合程式可用 `ttt config paths --json` 取得實際路徑，無須自行判斷新舊配置。
 

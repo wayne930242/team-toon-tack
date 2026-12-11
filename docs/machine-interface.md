@@ -132,7 +132,8 @@ These commands printed JSON before the envelope existed. On success they print t
 | Field | Type |
 |-------|------|
 | `id` | string, e.g. `MP-123`, `SKALD-42` |
-| `sourceId` | string: the source's own id |
+| `sourceId` | string: the source's own id (`local:<alias>` for a local record beside a remote source) |
+| `link` | string: the token sb and the work store name it by: `item:<uid>` for a local-board record, `ticket:<id>` for a remote ticket. `ref` is a forge ticket's place, not this |
 | `title` | string |
 | `status` | string: the status name at the source |
 | `localStatus` | `pending`, `in-progress`, `in-review`, `completed`, or `blocked` |
@@ -338,7 +339,9 @@ An order that stays open after `close`, or a ticket `review`, `rework`, or `retu
 
 ### `migrate`
 
-`{ "to", "team", "dryRun", "migrated", "mapping", "steps": string[] }`; `steps` are the plan or progress lines.
+`--to linear`: `{ "to", "team", "dryRun", "migrated", "mapping", "steps": string[] }`; `steps` are the plan or progress lines.
+
+`--to-store`: `{ "to": "store", "migrated": string[], "skipped": string[], "aliases": { <board id>: <alias> }, "prefix", "next", "newStore", "store", "movedTo" }`. `migrated` are the board ids this run moved, `skipped` those an earlier run did, `aliases` each record's alias (the board id itself, unless the store kept its own prefix), `store` the work-store folder, `movedTo` where `.ttt/local` went. A local-board command against an unmigrated `.ttt/local` exits 3 (refused) and its message names `ttt migrate --to-store`.
 
 ### `skills`, `skill`
 
