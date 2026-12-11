@@ -1,6 +1,6 @@
 # Changelog
 
-## 4.0.0 (unreleased)
+## 4.0.0
 
 - **Breaking:** the local board lives in the work store (`@weihung1017/work-store`), `<configHome>/projects/<key>/work/`, one record per issue, shared by every worktree of the project and by sb's pool. The board's statuses, labels, team name and cycle are `store.json` `ext.ttt.board`; the team key is the store's alias prefix. `.ttt/local` is no longer read or written.
 - **Breaking:** every local-board command refuses (exit 3) while `.ttt/local` holds a ttt 3 board, and the message names `ttt migrate --to-store`. That command moves the board into the store by the work-store spec's mapping: ids kept as aliases in a new store (the next one continues the numbering) or as former ids in a store sb's pool made first, Todo assignees as `for {user}`, started issues held by their assignee (else the creator, else the configured user), done and canceled ones with `ended` from `completed_at`/`canceled_at`, else `updated_at`, else `created_at`; each record's last change time is the issue's `updated_at`; comments as notes with their ids and authors, blocked-by as `item:` waits. It runs under the store lock. `.ttt/local` becomes `.ttt/local.migrated`; a rerun creates only the issues not yet in the store, and still keeps their ids when the store holds only this board's records.
