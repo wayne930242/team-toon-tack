@@ -13,7 +13,7 @@
  * (lib/command-lease.ts): from then on no such command starts, so none
  * reads the board's ids before the switch and writes after it.
  *
- *   .ttt/local/migration-linear.toon   mapping and progress
+ *   <personal folder>/migration-linear.toon   mapping and progress
  *
  * The steps live beside this file: mapping.ts (the mapping file and
  * createOnce), target.ts (the Linear team), plan.ts (entries and the printed
@@ -23,12 +23,19 @@ import { rmSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import type { LinearClient } from "@linear/sdk";
+import { bindOp, isRefusal } from "@weihung1017/work-store/rules";
 import type { Config, LocalConfig } from "../../utils.js";
 import { getSourceType } from "../../utils.js";
 import { sourceCapabilities } from "../adapters/registry.js";
 import { describeLease, leasesDir, liveLeases } from "../command-lease.js";
 import { withProcessLock } from "../file-lock.js";
-import { listIssues, localBoardDir, readBoard } from "../local/store.js";
+import { bindStore } from "../local/binding.js";
+import {
+	aliasIndex,
+	boardStore,
+	listIssues,
+	readBoard,
+} from "../local/store.js";
 import type { LocalBoard, LocalIssue } from "../local/types.js";
 import {
 	asMigration,
@@ -40,6 +47,7 @@ import {
 	writeMarker,
 } from "../migration-marker.js";
 import { getPaths } from "../paths.js";
+import { ensurePersonalDir } from "../personal-paths.js";
 import {
 	type IssueEntry,
 	lockPath,
@@ -47,6 +55,7 @@ import {
 	MigrateError,
 	type MigrationFile,
 	mappingPath,
+	migrationDir,
 	readMapping,
 	writeMapping,
 } from "./mapping.js";
@@ -101,7 +110,7 @@ export interface MigrateRequest {
 export type MigrateOptions = Omit<MigrateRequest, "open"> & MigrateSources;
 
 /**
- * A real run holds `.ttt/local/migration.lock` throughout: two runs that
+ * A real run holds `migration.lock` in the personal folder throughout: two runs that
  * both found no mapping would each create the whole board under their own
  * ids. Before it reads anything it writes its marker, then refuses while a
  * writing command runs; it removes the marker when it fails before its
@@ -119,7 +128,7 @@ export async function migrateToLinear(request: MigrateRequest): Promise<void> {
 		}
 		return runMigration(await openBoard(request));
 	}
-	await fs.mkdir(localBoardDir(), { recursive: true });
+	ensurePersonalDir(migrationDir());
 	return withProcessLock(
 		lockPath(),
 		(holder) =>
@@ -226,11 +235,61 @@ async function resumeSwitch(
 	);
 	checkDestination(plan, mapping, request.team);
 	await applySwitch(plan, request, false);
-	await finishSwitch(mapping);
+	await finishSwitch(mapping, request.log);
+}
+
+/**
+ * The migrated records that are still live get bound to their Linear
+ * issues (writer `sync`), with the store bound to the team and its key a
+ * remote key, so sb sees them as the team's tickets. Done and canceled
+ * records stay local-only: the store binds no ended record, and its sweep
+ * archives them. A record bound already, or gone, is skipped, so a rerun
+ * binds the rest.
+ */
+async function bindMigrated(
+	mapping: MigrationFile,
+	log: (line: string) => void,
+): Promise<void> {
+	const key = mapping.target.team_key;
+	if (!key) return;
+	const bs = boardStore();
+	const records = await bs.records();
+	const index = aliasIndex(records);
+	const info = await bindStore(
+		bs,
+		{ binding: { source: "linear", targets: [key] }, remoteKeys: [key] },
+		log,
+	);
+	for (const entry of mapping.issues) {
+		if (!entry.created || !entry.identifier) continue;
+		const uid = index.get(entry.local);
+		const record = records.find((r) => r.uid === uid);
+		if (!record || record.remote) continue;
+		if (record.local.state === "done" || record.local.state === "dropped") {
+			continue;
+		}
+		const remote = {
+			source: "linear" as const,
+			target: key,
+			id: entry.identifier,
+		};
+		await bs.store.transact(record.uid, "sync", (r) => {
+			const out = bindOp(r, remote, info, Date.now());
+			if (isRefusal(out)) {
+				log(`  ${entry.local} stays local-only: ${out.reason}`);
+				return undefined;
+			}
+			return out;
+		});
+	}
 }
 
 /** The switch is done: the journal says so, then the marker goes. */
-async function finishSwitch(mapping: MigrationFile): Promise<void> {
+async function finishSwitch(
+	mapping: MigrationFile,
+	log: (line: string) => void,
+): Promise<void> {
+	await bindMigrated(mapping, log);
 	mapping.finished_at = new Date().toISOString();
 	await writeMapping(mapping);
 	await removeMarker();
@@ -350,5 +409,5 @@ async function runMigration(options: MigrateOptions): Promise<void> {
 		);
 	}
 	await applySwitch(stored, options, true);
-	await finishSwitch(mapping);
+	await finishSwitch(mapping, options.log);
 }

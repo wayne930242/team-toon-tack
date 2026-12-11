@@ -12,13 +12,29 @@ import { hostname } from "node:os";
 import path from "node:path";
 import { encode } from "@toon-format/toon";
 import { EXIT_CODES } from "./lib/machine/index.js";
+import { storeDir, workspaceFiles } from "./lib/personal-paths.js";
 import {
 	type LocalWorkspace,
 	makeLocalWorkspace,
+	readLocalIssue,
+	readRecord,
 	readToonFile,
 	runLocal,
+	workStore,
 } from "./test-support/local-workspace.js";
 import { fixtureConfig, fixtureLocal } from "./test-support/personal-home.js";
+
+/** A file of the workspace's personal folder, beside the work store. */
+function personalFile(ws: LocalWorkspace, name: string): string {
+	return path.join(workspaceFiles(ws.dir).personal, name);
+}
+
+/** Remove a record from the store by hand, as a person deleting its file. */
+function removeRecord(ws: LocalWorkspace, id: string) {
+	rmSync(
+		path.join(storeDir(ws.dir), "records", `${readRecord(ws, id).uid}.json`),
+	);
+}
 
 interface RemoteIssue {
 	id: string;
@@ -126,10 +142,7 @@ async function ordersBoard() {
 		other,
 		orderFile: path.join(ws.dir, "orders", "app", "2026-11-12-a.toon"),
 		otherFile: path.join(ws.dir, "orders", "app", "2026-11-12-b.toon"),
-		issueStatus: (id: string) =>
-			readToonFile<{ state: string }>(
-				path.join(ws.dir, "local", "issues", `${id}.toon`),
-			).state,
+		issueStatus: (id: string) => readLocalIssue(ws, id).state,
 		ticketsOf: (file: string) =>
 			readToonFile<{ tickets: { id: string }[] }>(file).tickets.map(
 				(t) => t.id,
@@ -242,7 +255,7 @@ describe("ttt migrate --to linear", () => {
 
 		const mapping = readToonFile<{
 			issues: { local: string; identifier: string }[];
-		}>(path.join(ws.dir, "local", "migration-linear.toon"));
+		}>(personalFile(ws, "migration-linear.toon"));
 		expect(mapping.issues.map((e) => e.local)).toEqual([
 			"MP-1",
 			"MP-2",
@@ -257,8 +270,17 @@ describe("ttt migrate --to linear", () => {
 		}>(fixtureConfig(ws.dir));
 		expect(config.source.type).toBe("linear");
 		expect(Object.values(config.teams).map((t) => t.id)).toEqual(["team-dev"]);
-		// The board stays behind as the record of what was migrated
-		expect(existsSync(path.join(ws.dir, "local", "board.toon"))).toBe(true);
+		// The records stay in the store: the live ones bound to their Linear
+		// issue, the store bound to the team, its local ids moved off ENG's key
+		const store = workStore(ws);
+		expect(store.info()?.binding).toEqual({
+			source: "linear",
+			targets: [byTitle.Parent.key.split("-")[0]],
+		});
+		expect(readRecord(ws, "MP-1").remote).toMatchObject({
+			source: "linear",
+			id: byTitle.Parent.key,
+		});
 	}, 60_000);
 
 	test("a failed run keeps the local source and a rerun finishes without duplicates", async () => {
@@ -341,9 +363,12 @@ describe("ttt migrate --to linear", () => {
 			const result = await runLocal(ws, script, args);
 			expect(result.exitCode, `${script}: ${result.stderr}`).toBe(0);
 		}
-		const file = path.join(ws.dir, "local", "issues", "MP-3.toon");
-		const blocked = readToonFile<Record<string, unknown>>(file);
-		writeFileSync(file, encode({ ...blocked, parent: "MP-1" }));
+		// An edit only the store's file holds: MP-3 under MP-1
+		const parentUid = readRecord(ws, "MP-1").uid;
+		workStore(ws).transact(readRecord(ws, "MP-3").uid, "ttt", (r) => {
+			r.ext = { ...r.ext, ttt: { ...r.ext?.ttt, parent: parentUid } };
+			return r;
+		});
 
 		const finished = await migrate(ws, []);
 
@@ -377,7 +402,7 @@ describe("ttt migrate --to linear", () => {
 			MOCK_LINEAR_FAIL_CREATE: "Blocked",
 		});
 		expect(failed.exitCode).toBe(EXIT_CODES.refused);
-		rmSync(path.join(ws.dir, "local", "issues", "MP-3.toon"));
+		removeRecord(ws, "MP-3");
 
 		const result = await migrate(ws, []);
 
@@ -468,11 +493,7 @@ describe("ttt migrate --to linear", () => {
 		expect(byTitle.Fits.estimate).toBe(3);
 		expect(byTitle["Too big"].estimate).toBeUndefined();
 		// The board keeps it
-		expect(
-			readToonFile<{ estimate?: number }>(
-				path.join(ws.dir, "local", "issues", "MP-2.toon"),
-			).estimate,
-		).toBe(8);
+		expect(readLocalIssue(ws, "MP-2").estimate).toBe(8);
 	}, 60_000);
 
 	test("open work orders move to the Linear ids, so order commands leave Linear's own MP-1 alone", async () => {
@@ -505,7 +526,7 @@ describe("ttt migrate --to linear", () => {
 
 		const mapping = readToonFile<{
 			issues: { local: string; identifier: string }[];
-		}>(path.join(ws.dir, "local", "migration-linear.toon"));
+		}>(personalFile(ws, "migration-linear.toon"));
 		const linearId = (local: string) =>
 			mapping.issues.find((e) => e.local === local)?.identifier as string;
 		const orderFile = path.join(ws.dir, "orders", "app", "2026-11-12-a.toon");
@@ -585,7 +606,7 @@ describe("ttt migrate --to linear", () => {
 
 		const mapping = readToonFile<{
 			issues: { local: string; identifier: string }[];
-		}>(path.join(ws.dir, "local", "migration-linear.toon"));
+		}>(personalFile(ws, "migration-linear.toon"));
 		expect(mapping.issues.map((e) => [e.local, e.identifier])).toEqual([
 			["ENG-1", "ENG-2"],
 			["ENG-2", "ENG-3"],
@@ -820,7 +841,7 @@ describe("ttt migrate --to linear", () => {
 		expect(rerun.requests.filter((r) => MUTATIONS.test(r.name))).toEqual([]);
 		expect(existsSync(marker)).toBe(false);
 		const mapping = readToonFile<{ finished_at?: string }>(
-			path.join(ws.dir, "local", "migration-linear.toon"),
+			personalFile(ws, "migration-linear.toon"),
 		);
 		expect(mapping.finished_at).toBeDefined();
 		const after = await runLocal(ws, "estimate.ts", ["ENG-1", "2"], linear);
@@ -1040,7 +1061,7 @@ describe("ttt migrate --to linear", () => {
 			.filter((f) => f.endsWith(".toon"))
 			.map((f) => `app/${f.slice(0, -".toon".length)}`);
 		// Removed by hand from the board
-		rmSync(path.join(ws.dir, "local", "issues", "MP-2.toon"));
+		removeRecord(ws, "MP-2");
 
 		for (const args of [["--dry-run"], []]) {
 			const result = await migrate(ws, args);
@@ -1077,7 +1098,7 @@ describe("ttt migrate --to linear", () => {
 
 	test("a lock left by a live process refuses; one left by a dead process is taken over", async () => {
 		const ws = await seededBoard();
-		const lock = path.join(ws.dir, "local", "migration.lock");
+		const lock = personalFile(ws, "migration.lock");
 		const holder = (pid: number) =>
 			`${pid}@${hostname()} 2026-11-12T00:00:00.000Z test\n`;
 
@@ -1087,9 +1108,7 @@ describe("ttt migrate --to linear", () => {
 		expect(busy.exitCode).toBe(EXIT_CODES.conflict);
 		expect(busy.stderr).toContain(`${process.pid}@`);
 		expect(busy.requests.filter((r) => MUTATIONS.test(r.name))).toEqual([]);
-		expect(
-			existsSync(path.join(ws.dir, "local", "migration-linear.toon")),
-		).toBe(false);
+		expect(existsSync(personalFile(ws, "migration-linear.toon"))).toBe(false);
 
 		// A process that has exited
 		const dead = spawnSync("true").pid as number;

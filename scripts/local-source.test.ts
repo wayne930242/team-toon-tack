@@ -1,13 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync, rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import path from "node:path";
+import { storeDir } from "./lib/personal-paths.js";
 import type { CliResult } from "./test-support/linear-workspace.js";
 import {
 	type LocalWorkspace,
 	makeLocalProject,
 	makeLocalWorkspace,
 	readBoardFile,
+	readLocalBoard,
 	readLocalIssue,
+	readRecord,
 	readToonFile,
 	runLocal,
 } from "./test-support/local-workspace.js";
@@ -62,8 +65,8 @@ function cycleTask(ws: LocalWorkspace, id: string): StoredTask | undefined {
 }
 
 function issueFiles(ws: LocalWorkspace): string[] {
-	return readdirSync(path.join(ws.dir, "local", "issues"))
-		.filter((f) => f.endsWith(".toon"))
+	return readLocalBoard(ws)
+		.issues.map((i) => `${i.identifier}.toon`)
 		.sort();
 }
 
@@ -262,7 +265,13 @@ describe("local issue numbers", () => {
 
 		// A removed issue's number is not handed out again
 		ok(await runLocal(ws, "create.ts", ["-t", "Ninth"]));
-		rmSync(path.join(ws.dir, "local", "issues", "MP-9.toon"));
+		rmSync(
+			path.join(
+				storeDir(ws.dir),
+				"records",
+				`${readRecord(ws, "MP-9").uid}.json`,
+			),
+		);
 		const tenth = ok(await runLocal(ws, "create.ts", ["-t", "Tenth"]));
 		expect(tenth.stdout).toContain("MP-10");
 	}, 60_000);

@@ -1,28 +1,35 @@
 /**
- * Local adapter: the task source is the TOON board under `.ttt/local/`.
- * Issue display IDs double as source IDs (`MP-3` is both), statuses and
- * labels come from the board, users from config.toon.
+ * Local adapter: the task source is the local board in the work store
+ * (lib/local/store.ts). Record aliases double as source IDs (`MP-3` is
+ * both); statuses and labels come from the board, users from config.toon.
+ * Every write goes through the store's ops (lib/local/moves.ts).
  */
 
-import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import { decode } from "@toon-format/toon";
+import type { WorkRecord } from "@weihung1017/work-store";
+import { claimable, linkStateFrom } from "@weihung1017/work-store/rules";
 import type { Config, LocalConfig } from "../../utils.js";
 import {
-	boardExists,
-	listIssues,
-	readBoard,
-	readIssue,
-	transact,
-} from "../local/store.js";
-import type {
-	LocalBoard,
-	LocalComment,
-	LocalIssue,
-	LocalRelationType,
-	LocalStatusDef,
+	type Actor,
+	addNote,
+	createIssue as createRecord,
+	editIssue,
+	type IssueEdit,
+	moveTo,
+	relate,
+	setAssignee,
+} from "../local/moves.js";
+import { type BoardStore, boardStore } from "../local/store.js";
+import {
+	type LocalBoard,
+	LocalBoardError,
+	type LocalComment,
+	type LocalIssue,
+	type LocalStatusDef,
 } from "../local/types.js";
+import { forUser, issueViews, type StatusPrefs } from "../local/view.js";
 import { failedWrite, TttError } from "../machine/index.js";
 import { getPaths } from "../paths.js";
 import type {
@@ -43,12 +50,6 @@ import type {
 
 type Result = SourceWrite;
 
-const OPPOSITE: Record<LocalRelationType, LocalRelationType> = {
-	blocks: "blocked_by",
-	blocked_by: "blocks",
-	related: "related",
-};
-
 function errorResult(error: unknown): Result {
 	return failedWrite(error);
 }
@@ -66,24 +67,27 @@ function branchName(issue: LocalIssue): string {
 		: issue.identifier.toLowerCase();
 }
 
-/** Stamp the time fields Linear keeps for each kind of state. */
-function enterState(
-	issue: LocalIssue,
-	status: LocalStatusDef,
-	now: string,
-): void {
-	issue.state = status.name;
-	issue.completed_at = status.type === "completed" ? now : undefined;
-	issue.canceled_at = status.type === "canceled" ? now : undefined;
-	if (status.type === "started" && !issue.started_at) issue.started_at = now;
-}
-
 export class LocalAdapter implements TaskSourceAdapter {
 	readonly type = "local" as const;
 	readonly supportsEstimate = true;
 	private actor?: { id?: string; name: string };
 
-	constructor(private readonly config: Config) {}
+	/** `store` defaults to the workspace's; a routing adapter passes its own. */
+	constructor(
+		private readonly config: Config,
+		private readonly bs: BoardStore = boardStore(),
+	) {}
+
+	/** The configured statuses commands move to, for the status display rule. */
+	private prefs(): StatusPrefs {
+		const st = this.config.status_transitions;
+		const todo = Array.isArray(st?.todo) ? st?.todo[0] : st?.todo;
+		return {
+			...(todo ? { unstarted: todo } : {}),
+			...(st?.in_progress ? { started: st.in_progress } : {}),
+			...(st?.done ? { completed: st.done } : {}),
+		};
+	}
 
 	/** Who is writing: the first current_user, else TTT_ACTOR or the OS user. */
 	private async getActor(): Promise<{ id?: string; name: string }> {
@@ -162,6 +166,7 @@ export class LocalAdapter implements TaskSourceAdapter {
 							...this.authorIdOf(c),
 						}))
 					: undefined,
+			...(issue.uid ? { link: `item:${issue.uid}` } : {}),
 		};
 	}
 
@@ -207,42 +212,57 @@ export class LocalAdapter implements TaskSourceAdapter {
 		}
 	}
 
+	/** The record a source id names, or a not-on-the-board refusal. */
+	private async require(
+		id: string,
+		records?: WorkRecord[],
+	): Promise<WorkRecord> {
+		const r = await this.bs.find(id, records);
+		if (!r) {
+			throw new LocalBoardError(`Issue ${id} is not on the local board.`);
+		}
+		return r;
+	}
+
 	/** Refuse a parent that would make the issue its own ancestor. */
 	private async checkParent(
-		get: (id: string) => Promise<LocalIssue | undefined>,
-		child: string | undefined,
-		parent: string,
-	): Promise<void> {
-		let current: string | undefined = parent;
+		child: WorkRecord | undefined,
+		parentId: string,
+	): Promise<WorkRecord> {
+		const records = await this.bs.records();
+		const parent = await this.bs.find(parentId, records);
+		if (!parent)
+			throw new Error(`Parent issue ${parentId} is not on the board.`);
+		const byUid = new Map(records.map((r) => [r.uid, r]));
+		let current: WorkRecord | undefined = parent;
 		const seen = new Set<string>();
 		while (current) {
-			if (current === child) {
-				throw new Error(`${parent} cannot be the parent of ${child}: a cycle.`);
+			if (child && current.uid === child.uid) {
+				throw new Error(
+					`${parent.alias} cannot be the parent of ${child.alias}: a cycle.`,
+				);
 			}
-			if (seen.has(current)) break;
-			seen.add(current);
-			const issue = await get(current);
-			if (!issue) {
-				if (current === parent) {
-					throw new Error(`Parent issue ${parent} is not on the board.`);
-				}
-				break;
-			}
-			current = issue.parent;
+			if (seen.has(current.uid)) break;
+			seen.add(current.uid);
+			const up: unknown = (
+				current.ext?.ttt as Record<string, unknown> | undefined
+			)?.parent;
+			current = typeof up === "string" ? byUid.get(up) : undefined;
 		}
+		return parent;
 	}
 
 	async validateConnection(): Promise<void> {
-		if (!(await boardExists())) {
+		if (!(await this.bs.exists())) {
 			throw new TttError(
 				"not_found",
-				"No local board under .ttt/local: run 'ttt init --source local'.",
+				`No local board in the work store (${this.bs.dir}): run 'ttt init --source local'.`,
 			);
 		}
 	}
 
 	async getTeams(): Promise<SourceTeam[]> {
-		const board = await readBoard();
+		const board = await this.bs.board();
 		return [{ id: board.team.key, name: board.team.name }];
 	}
 
@@ -255,7 +275,7 @@ export class LocalAdapter implements TaskSourceAdapter {
 	}
 
 	async getStatuses(teamId: string): Promise<SourceStatus[]> {
-		const board = await readBoard();
+		const board = await this.bs.board();
 		this.checkTeam(board, teamId);
 		return board.statuses.map((s, position) => ({
 			id: s.id,
@@ -266,13 +286,13 @@ export class LocalAdapter implements TaskSourceAdapter {
 	}
 
 	async getLabels(teamId: string): Promise<SourceLabel[]> {
-		const board = await readBoard();
+		const board = await this.bs.board();
 		this.checkTeam(board, teamId);
 		return board.labels.map((l) => ({ ...l }));
 	}
 
 	async getCurrentCycle(teamId: string): Promise<SourceCycle | null> {
-		const board = await readBoard();
+		const board = await this.bs.board();
 		this.checkTeam(board, teamId);
 		const cycle = board.current_cycle;
 		return cycle
@@ -286,7 +306,7 @@ export class LocalAdapter implements TaskSourceAdapter {
 	}
 
 	async getIssues(options: GetIssuesOptions): Promise<SourceIssue[]> {
-		const board = await readBoard();
+		const board = await this.bs.board();
 		this.checkTeam(board, options.teamId);
 		const statuses = options.statusNames?.length
 			? new Set(options.statusNames)
@@ -301,7 +321,8 @@ export class LocalAdapter implements TaskSourceAdapter {
 		const creatorEmails = options.creator?.emails?.map((e) => e.toLowerCase());
 		const creatorNeedle = options.creator?.match?.toLowerCase();
 
-		const matches = (await listIssues()).filter((issue) => {
+		const all = issueViews(board, await this.bs.records(), this.prefs());
+		const matches = all.filter((issue) => {
 			if (options.cycleId && issue.cycle !== options.cycleId) return false;
 			if (statuses && !statuses.has(issue.state)) return false;
 			if (labels && !issue.labels.some((l) => labels.has(l))) return false;
@@ -332,8 +353,8 @@ export class LocalAdapter implements TaskSourceAdapter {
 	}
 
 	async getIssue(issueId: string): Promise<SourceIssue | null> {
-		const board = await readBoard();
-		const issue = await readIssue(issueId);
+		const board = await this.bs.board();
+		const issue = await this.bs.issue(issueId, this.prefs());
 		return issue ? this.toSourceIssue(board, issue, true) : null;
 	}
 
@@ -341,15 +362,50 @@ export class LocalAdapter implements TaskSourceAdapter {
 		return this.getIssue(identifier);
 	}
 
+	/** Who writes, as the store records a holder or author. */
+	async whoAmI(): Promise<Actor> {
+		return this.getActor();
+	}
+
+	/**
+	 * What `claim next` may hand this user: the records the store calls
+	 * claimable for them (open, no wait, time, direction or due block; never
+	 * a backlog record or one a session, device or person holds). Their own
+	 * (assigned to them) come first; with none, the unassigned ones.
+	 */
+	async claimCandidates(): Promise<SourceIssue[]> {
+		const actor = await this.getActor();
+		const user = actor.id ?? actor.name;
+		const board = await this.bs.board();
+		const records = await this.bs.records();
+		const info = await this.bs.info();
+		const ctx = {
+			now: Date.now(),
+			who: { user },
+			link: linkStateFrom(records, await this.bs.store.tombs(), info?.binding),
+		};
+		const open = records.filter((r) => claimable(r, ctx));
+		const mine = open.filter((r) => forUser(r) === user);
+		const picked = new Set(
+			(mine.length > 0 ? mine : open.filter((r) => !forUser(r))).map(
+				(r) => r.uid,
+			),
+		);
+		return issueViews(board, records, this.prefs())
+			.filter((i) => i.uid && picked.has(i.uid))
+			.map((i) => this.toSourceIssue(board, i, false));
+	}
+
 	async updateIssueStatus(sourceId: string, statusId: string): Promise<Result> {
 		try {
-			await transact(async (tx) => {
-				const issue = await tx.require(sourceId);
-				const now = new Date().toISOString();
-				enterState(issue, this.statusById(tx.board, statusId), now);
-				issue.updated_at = now;
-				tx.put(issue);
-			});
+			const board = await this.bs.board();
+			const status = this.statusById(board, statusId);
+			await moveTo(
+				this.bs,
+				await this.require(sourceId),
+				status,
+				await this.getActor(),
+			);
 			return { success: true };
 		} catch (error) {
 			return errorResult(error);
@@ -358,20 +414,12 @@ export class LocalAdapter implements TaskSourceAdapter {
 
 	async addComment(sourceId: string, body: string): Promise<Result> {
 		try {
-			const actor = await this.getActor();
-			await transact(async (tx) => {
-				const issue = await tx.require(sourceId);
-				const now = new Date().toISOString();
-				issue.comments.push({
-					id: randomUUID(),
-					body,
-					user: actor.name,
-					...(actor.id ? { user_id: actor.id } : { unconfigured: true }),
-					created_at: now,
-				});
-				issue.updated_at = now;
-				tx.put(issue);
-			});
+			await addNote(
+				this.bs,
+				await this.require(sourceId),
+				body,
+				await this.getActor(),
+			);
 			return { success: true };
 		} catch (error) {
 			return errorResult(error);
@@ -395,79 +443,86 @@ export class LocalAdapter implements TaskSourceAdapter {
 		try {
 			const actor = await this.getActor();
 			if (options.assigneeId) this.checkUser(options.assigneeId);
-			const created = await transact(async (tx) => {
-				this.checkTeam(tx.board, options.teamId);
-				const status = options.statusId
-					? this.statusById(tx.board, options.statusId)
-					: this.defaultStatus(tx.board);
-				if (options.parentIssueId) {
-					await this.checkParent(tx.get, undefined, options.parentIssueId);
-				}
-				const issue = await tx.create({
+			const board = await this.bs.board();
+			this.checkTeam(board, options.teamId);
+			const status = options.statusId
+				? this.statusById(board, options.statusId)
+				: this.defaultStatus(board);
+			const parent = options.parentIssueId
+				? await this.checkParent(undefined, options.parentIssueId)
+				: undefined;
+			const created = await createRecord(
+				this.bs,
+				{
 					title: options.title,
 					description: options.description,
-					state: status.name,
+					status,
 					priority: options.priority ?? 0,
-					labels: this.labelNames(tx.board, options.labelIds ?? []),
+					labels: this.labelNames(board, options.labelIds ?? []),
 					assignee: options.assigneeId,
 					estimate: options.estimate,
-					parent: options.parentIssueId
-						? (await tx.require(options.parentIssueId)).identifier
-						: undefined,
-					relations: [],
-					comments: [],
+					parentUid: parent?.uid,
 					cycle: options.cycleId,
-					creator: actor.id,
-				});
-				enterState(issue, status, issue.created_at);
-				return { board: tx.board, issue };
-			});
+				},
+				actor,
+			);
+			const issue = await this.bs.issue(created.uid, this.prefs());
 			return {
 				success: true,
-				issue: this.toSourceIssue(created.board, created.issue, true),
+				...(issue ? { issue: this.toSourceIssue(board, issue, true) } : {}),
 			};
 		} catch (error) {
 			return errorResult(error);
 		}
 	}
 
+	/**
+	 * Content first, then the assignee, then the status: a move to a started
+	 * status claims for the assignee just set.
+	 */
 	async updateIssue(
 		sourceId: string,
 		fields: UpdateIssueFields,
 	): Promise<Result> {
 		try {
 			if (fields.assigneeId) this.checkUser(fields.assigneeId);
-			await transact(async (tx) => {
-				const issue = await tx.require(sourceId);
-				const now = new Date().toISOString();
-				if (fields.title !== undefined) issue.title = fields.title;
-				if (fields.description !== undefined) {
-					issue.description = fields.description || undefined;
-				}
-				if (fields.assigneeId !== undefined) {
-					issue.assignee = fields.assigneeId || undefined;
-				}
-				if (fields.priority !== undefined) issue.priority = fields.priority;
-				if (fields.labelIds !== undefined) {
-					issue.labels = this.labelNames(tx.board, fields.labelIds);
-				}
-				if (fields.estimate !== undefined) issue.estimate = fields.estimate;
-				if (fields.statusId !== undefined) {
-					enterState(issue, this.statusById(tx.board, fields.statusId), now);
-				}
-				if (fields.parentIssueId === null) {
-					issue.parent = undefined;
-				} else if (fields.parentIssueId !== undefined) {
-					await this.checkParent(
-						tx.get,
-						issue.identifier,
-						fields.parentIssueId,
-					);
-					issue.parent = (await tx.require(fields.parentIssueId)).identifier;
-				}
-				issue.updated_at = now;
-				tx.put(issue);
-			});
+			const board = await this.bs.board();
+			let record = await this.require(sourceId);
+			const edit: IssueEdit = {};
+			if (fields.title !== undefined) edit.title = fields.title;
+			if (fields.description !== undefined) {
+				edit.description = fields.description;
+			}
+			if (fields.priority !== undefined) edit.priority = fields.priority;
+			if (fields.labelIds !== undefined) {
+				edit.labels = this.labelNames(board, fields.labelIds);
+			}
+			if (fields.estimate !== undefined) edit.estimate = fields.estimate;
+			if (fields.parentIssueId === null) {
+				edit.parentUid = null;
+			} else if (fields.parentIssueId !== undefined) {
+				edit.parentUid = (
+					await this.checkParent(record, fields.parentIssueId)
+				).uid;
+			}
+			if (Object.keys(edit).length > 0) {
+				record = await editIssue(this.bs, record, edit);
+			}
+			if (fields.assigneeId !== undefined) {
+				record = await setAssignee(
+					this.bs,
+					record,
+					fields.assigneeId || undefined,
+				);
+			}
+			if (fields.statusId !== undefined) {
+				await moveTo(
+					this.bs,
+					record,
+					this.statusById(board, fields.statusId),
+					await this.getActor(),
+				);
+			}
 			return { success: true };
 		} catch (error) {
 			return errorResult(error);
@@ -480,31 +535,13 @@ export class LocalAdapter implements TaskSourceAdapter {
 		relatedSourceId: string,
 	): Promise<Result> {
 		try {
-			await transact(async (tx) => {
-				const issue = await tx.require(sourceId);
-				const other = await tx.require(relatedSourceId);
-				if (issue.identifier === other.identifier) {
-					throw new Error(`${issue.identifier} cannot relate to itself.`);
-				}
-				const now = new Date().toISOString();
-				const link = (
-					from: LocalIssue,
-					to: LocalIssue,
-					t: LocalRelationType,
-				) => {
-					if (
-						!from.relations.some(
-							(r) => r.type === t && r.issue === to.identifier,
-						)
-					) {
-						from.relations.push({ type: t, issue: to.identifier });
-						from.updated_at = now;
-					}
-					tx.put(from);
-				};
-				link(issue, other, type);
-				link(other, issue, OPPOSITE[type]);
-			});
+			const records = await this.bs.records();
+			const issue = await this.require(sourceId, records);
+			const other = await this.require(relatedSourceId, records);
+			if (issue.uid === other.uid) {
+				throw new Error(`${issue.alias} cannot relate to itself.`);
+			}
+			await relate(this.bs, issue, type, other);
 			return { success: true };
 		} catch (error) {
 			return errorResult(error);
@@ -513,7 +550,7 @@ export class LocalAdapter implements TaskSourceAdapter {
 
 	async cancelIssue(sourceId: string): Promise<Result> {
 		try {
-			const board = await readBoard();
+			const board = await this.bs.board();
 			const canceled = board.statuses.find((s) => s.type === "canceled");
 			if (!canceled) {
 				return {
@@ -528,7 +565,7 @@ export class LocalAdapter implements TaskSourceAdapter {
 	}
 
 	async getInitData(_teamId?: string): Promise<InitData> {
-		const board = await readBoard();
+		const board = await this.bs.board();
 		return {
 			teams: await this.getTeams(),
 			users: await this.getUsers(board.team.key),

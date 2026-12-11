@@ -9,6 +9,7 @@ import path from "node:path";
 import { decode, encode } from "@toon-format/toon";
 import { handoffBody } from "./lib/handoff/block.js";
 import { type ErrorCode, EXIT_CODES } from "./lib/machine/index.js";
+import { storeDir } from "./lib/personal-paths.js";
 import { makeGitRemote } from "./test-support/git-remote.js";
 import {
 	editForge,
@@ -19,6 +20,7 @@ import { makeGitLabWorkspace } from "./test-support/gitlab-workspace.js";
 import { runCli } from "./test-support/linear-workspace.js";
 import {
 	makeLocalWorkspace,
+	readRecord,
 	runLocal,
 } from "./test-support/local-workspace.js";
 import { fixtureLocal } from "./test-support/personal-home.js";
@@ -527,13 +529,17 @@ test("on the local board a new comment by a writer who is no configured user nev
 	expect(doc.handoffs ?? []).toEqual([]);
 
 	// A comment written before ttt recorded its writer has only the name
-	const issueFile = path.join(ws.dir, "local", "issues", "MP-1.toon");
-	const issue = decode(readFileSync(issueFile, "utf8")) as {
-		comments: Record<string, unknown>[];
+	const recordFile = path.join(
+		storeDir(ws.dir),
+		"records",
+		`${readRecord(ws, "MP-1").uid}.json`,
+	);
+	const record = JSON.parse(readFileSync(recordFile, "utf8")) as {
+		local: { notes: { by: Record<string, unknown> }[] };
 	};
-	expect(issue.comments[0].unconfigured).toBe(true);
-	delete issue.comments[0].unconfigured;
-	writeFileSync(issueFile, encode(issue));
+	expect(record.local.notes[0].by.unconfigured).toBe(true);
+	delete record.local.notes[0].by.unconfigured;
+	writeFileSync(recordFile, JSON.stringify(record));
 	const legacy = await runLocal(ws, "show.ts", ["MP-1", "--remote", "--toon"]);
 	const old = decode(legacy.stdout) as { handoffs: { by: string }[] };
 	expect(old.handoffs.map((h) => h.by)).toEqual(["alice@local"]);

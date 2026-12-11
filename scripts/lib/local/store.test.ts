@@ -1,29 +1,51 @@
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import fsp from "node:fs/promises";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { decode, encode } from "@toon-format/toon";
-import { initBoard, listIssues, readIssue, transact } from "./store.js";
-import type { LocalIssue } from "./types.js";
+import { claimOp, isRefusal } from "@weihung1017/work-store/rules";
+import { LocalAdapter } from "../adapters/local-adapter.js";
+import {
+	addNote,
+	createIssue,
+	editIssue,
+	moveTo,
+	type NewIssue,
+} from "./moves.js";
+import { type BoardStore, boardStore, initBoard } from "./store.js";
+import type { LocalStatusDef } from "./types.js";
 
 let previousDir: string | undefined;
 let dir: string;
+let bs: BoardStore;
+
+const STATUSES: LocalStatusDef[] = [
+	{ id: "backlog", name: "Backlog", type: "backlog" },
+	{ id: "todo", name: "Todo", type: "unstarted" },
+	{ id: "in-progress", name: "In Progress", type: "started" },
+	{ id: "in-review", name: "In Review", type: "started" },
+	{ id: "done", name: "Done", type: "completed" },
+	{ id: "canceled", name: "Canceled", type: "canceled" },
+];
+const status = (name: string) =>
+	STATUSES.find((s) => s.name === name) as LocalStatusDef;
+const alice = { id: "alice", name: "Alice" };
 
 beforeEach(async () => {
 	previousDir = process.env.TOON_DIR;
-	dir = mkdtempSync(path.join(tmpdir(), "ttt-local-store-"));
+	dir = path.join(mkdtempSync(path.join(tmpdir(), "ttt-local-store-")), ".ttt");
+	mkdirSync(dir);
 	process.env.TOON_DIR = dir;
-	await initBoard({
-		version: 1,
-		team: { key: "MP", name: "MP" },
-		next_number: 1,
-		statuses: [
-			{ id: "todo", name: "Todo", type: "unstarted" },
-			{ id: "done", name: "Done", type: "completed" },
-		],
-		labels: [],
-	});
+	bs = boardStore(dir);
+	await initBoard(
+		{
+			version: 1,
+			team: { key: "MP", name: "MP" },
+			next_number: 1,
+			statuses: STATUSES,
+			labels: [],
+		},
+		bs,
+	);
 });
 
 afterEach(() => {
@@ -31,120 +53,236 @@ afterEach(() => {
 	else process.env.TOON_DIR = previousDir;
 });
 
-const fields = (title: string) => ({
+const fields = (title: string, more: Partial<NewIssue> = {}): NewIssue => ({
 	title,
-	state: "Todo",
+	status: status("Todo"),
 	priority: 0,
 	labels: [],
-	relations: [],
-	comments: [],
+	...more,
 });
-
-test("transactions in one process wait for each other's lock", async () => {
-	const created = await Promise.all(
-		Array.from({ length: 5 }, (_, i) =>
-			transact((tx) => tx.create(fields(`T${i}`))),
-		),
+const adapter = () =>
+	new LocalAdapter(
+		{
+			teams: { mp: { id: "MP", name: "MP" } },
+			users: {
+				alice: { id: "alice", email: "alice@local", displayName: "Alice" },
+			},
+			status_transitions: {
+				todo: "Todo",
+				in_progress: "In Progress",
+				done: "Done",
+			},
+		},
+		bs,
 	);
-	expect(created.map((i) => i.number).sort()).toEqual([1, 2, 3, 4, 5]);
-	expect((await listIssues()).map((i) => i.identifier)).toEqual([
-		"MP-1",
-		"MP-2",
-		"MP-3",
-		"MP-4",
-		"MP-5",
-	]);
-});
-
-test("an issue file above the counter (left by a crash) is never reused", async () => {
-	await transact((tx) => tx.create(fields("One")));
-	// A crash after writing MP-5 but before the board's counter moved
-	const orphan: LocalIssue = {
-		...fields("Orphan"),
-		identifier: "MP-5",
-		number: 5,
-		created_at: "2026-11-12T00:00:00.000Z",
-		updated_at: "2026-11-12T00:00:00.000Z",
-	};
-	writeFileSync(path.join(dir, "local", "issues", "MP-5.toon"), encode(orphan));
-
-	const next = await transact((tx) => tx.create(fields("Next")));
-
-	expect(next.identifier).toBe("MP-6");
-	const board = decode(
-		readFileSync(path.join(dir, "local", "board.toon"), "utf8"),
-	) as { next_number: number };
-	expect(board.next_number).toBe(7);
-});
-
-test("a new issue whose write dies halfway leaves no file behind", async () => {
-	await transact((tx) => tx.create(fields("One")));
-	const issuesDir = path.join(dir, "local", "issues");
-	const underIssues = (file: unknown) =>
-		String(file).startsWith(`${issuesDir}${path.sep}`);
-	// Disk full (or a crash) halfway through the content of the new issue,
-	// whichever way the store writes it
-	const halfThenFail = async (
-		write: (data: string) => Promise<void>,
-		data: unknown,
-	) => {
-		const text = String(data);
-		await write(text.slice(0, text.length / 2));
-		throw Object.assign(new Error("ENOSPC: no space left on device"), {
-			code: "ENOSPC",
-		});
-	};
-	const realWriteFile = fsp.writeFile;
-	const realOpen = fsp.open;
-	const writeSpy = spyOn(fsp, "writeFile").mockImplementation((async (
-		file: string,
-		data: string,
-		...rest: unknown[]
-	) => {
-		if (!underIssues(file)) {
-			return (realWriteFile as (...a: unknown[]) => Promise<void>)(
-				file,
-				data,
-				...rest,
-			);
-		}
-		return halfThenFail((part) => realWriteFile(file, part), data);
-	}) as typeof fsp.writeFile);
-	const openSpy = spyOn(fsp, "open").mockImplementation((async (
-		file: string,
-		flags: string,
-	) => {
-		const handle = await realOpen(file, flags);
-		if (!underIssues(file)) return handle;
-		return Object.assign(Object.create(handle), {
-			writeFile: (data: string) =>
-				halfThenFail((part) => handle.writeFile(part), data),
-			close: () => handle.close(),
-		});
-	}) as typeof fsp.open);
-	try {
-		await expect(transact((tx) => tx.create(fields("Torn")))).rejects.toThrow(
-			"ENOSPC",
+/** sb claims a record for a session, as its pool does. */
+async function sbClaim(uid: string) {
+	await bs.store.transact(uid, "pool", (r) => {
+		const out = claimOp(
+			r,
+			{ kind: "session", session: "01a253b4-0000", name: "api" },
+			{ now: Date.now(), link: () => undefined },
 		);
-	} finally {
-		writeSpy.mockRestore();
-		openSpy.mockRestore();
-	}
+		if (isRefusal(out)) throw new Error(out.reason);
+		return out;
+	});
+}
 
-	// The board still lists, and nothing is left beside the issues
-	expect((await listIssues()).map((i) => i.title)).toEqual(["One"]);
-	expect(readdirSync(issuesDir)).toEqual(["MP-1.toon"]);
-	const next = await transact((tx) => tx.create(fields("Next")));
-	expect(next.identifier).toBe("MP-2");
+describe("the local board on the work store", () => {
+	test("creates in one process get distinct aliases from the store's counter", async () => {
+		const created = await Promise.all(
+			Array.from({ length: 5 }, (_, i) =>
+				createIssue(bs, fields(`T${i}`), alice),
+			),
+		);
+		expect(created.map((r) => r.alias).sort()).toEqual([
+			"MP-1",
+			"MP-2",
+			"MP-3",
+			"MP-4",
+			"MP-5",
+		]);
+		expect((await bs.board()).next_number).toBe(6);
+	});
+
+	test("text with newlines, quotes, and colons survives; any spelling finds it", async () => {
+		const description = 'Steps:\n- open "login"\n- key: value, more';
+		await createIssue(bs, fields("Text", { description, estimate: 3 }), alice);
+		const issue = await bs.issue("mp-1");
+		expect(issue?.description).toBe(description);
+		expect(issue?.estimate).toBe(3);
+		expect(await bs.issue("1")).toEqual(issue);
+		expect(await bs.issue(`local:MP-1`)).toEqual(issue);
+		expect(await bs.issue(issue?.uid as string)).toEqual(issue);
+	});
+
+	test("after an sb claim of a Todo record, ttt shows the board's started status", async () => {
+		const r = await createIssue(bs, fields("Port the parser"), alice);
+		expect((await bs.issue("MP-1"))?.state).toBe("Todo");
+		await sbClaim(r.uid);
+		const shown = await bs.issue("MP-1");
+		expect(shown?.state).toBe("In Progress");
+		expect(shown?.holder).toEqual({
+			kind: "session",
+			id: "01a253b4-0000",
+			name: "api",
+		});
+		expect(shown?.assignee).toBeUndefined();
+	});
+
+	test("ttt cancels a record an sb session holds (B2), and may not edit or finish it", async () => {
+		const r = await createIssue(bs, fields("Held by sb"), alice);
+		await sbClaim(r.uid);
+		const held = await bs.find("MP-1");
+		if (!held) throw new Error("missing");
+		await expect(editIssue(bs, held, { title: "Renamed" })).rejects.toThrow(
+			"held by sb session api",
+		);
+		await expect(moveTo(bs, held, status("Done"), alice)).rejects.toThrow(
+			"can only be canceled",
+		);
+		await moveTo(bs, held, status("Canceled"), alice);
+		const after = await bs.store.get(r.uid);
+		expect(after?.local.state).toBe("dropped");
+		expect(after?.local.holder).toBeUndefined();
+		expect((await bs.issue("MP-1"))?.state).toBe("Canceled");
+	});
+
+	test("a device-held record is dropped through ttt too (B2, widened)", async () => {
+		const r = await createIssue(bs, fields("Pushed away"), alice);
+		await bs.store.transact(r.uid, "pool", (rec) => {
+			const out = claimOp(
+				rec,
+				{ kind: "device", device: "mini", label: "Mac mini" },
+				{ now: Date.now(), who: { device: "mini" }, link: () => undefined },
+			);
+			if (isRefusal(out)) throw new Error(out.reason);
+			return out;
+		});
+		const res = await adapter().cancelIssue("MP-1");
+		expect(res).toEqual({ success: true });
+		expect((await bs.store.get(r.uid))?.local.state).toBe("dropped");
+	});
+
+	test("Todo → Done runs claim then finish, keeping who did it", async () => {
+		const r = await createIssue(bs, fields("Quick fix"), alice);
+		const done = await moveTo(bs, r, status("Done"), alice);
+		expect(done.local.state).toBe("done");
+		expect(done.local.ended).toBeDefined();
+		expect(done.ext?.ttt?.assignee).toBe("alice");
+		expect((done.local.log ?? []).map((e) => e.what)).toEqual([
+			"created",
+			"claimed",
+			"done",
+		]);
+		expect((await bs.issue("MP-1"))?.state).toBe("Done");
+	});
+
+	test("a chain that stops after its claim returns the claim and says where it left the record", async () => {
+		const r = await createIssue(bs, fields("Stops"), alice);
+		const failing = moveTo(bs, r, status("Done"), alice, {
+			afterStep: (step) => {
+				if (step === "claim") throw new Error("disk full");
+			},
+		});
+		await expect(failing).rejects.toThrow(
+			"MP-1 was not moved to Done: disk full After claim it is left open. The claim this move made was returned.",
+		);
+		const after = await bs.store.get(r.uid);
+		expect(after?.local.state).toBe("open");
+		expect(after?.local.holder).toBeUndefined();
+	});
+
+	test("a chain that cannot return its claim says the record is still claimed by the user", async () => {
+		const r = await createIssue(bs, fields("Stuck"), alice);
+		const file = path.join(bs.dir, "records", `${r.uid}.json`);
+		const failing = moveTo(bs, r, status("Done"), alice, {
+			afterStep: (step) => {
+				if (step === "claim") writeFileSync(file, "{ not json");
+			},
+		});
+		await expect(failing).rejects.toThrow("it is still claimed by user alice");
+	});
+
+	test("comments go to local.notes with their author", async () => {
+		const r = await createIssue(bs, fields("Talk"), alice);
+		await addNote(bs, r, "Looked at it", alice);
+		const issue = await bs.issue("MP-1");
+		expect(issue?.comments).toEqual([
+			expect.objectContaining({
+				body: "Looked at it",
+				user: "Alice",
+				user_id: "alice",
+			}),
+		]);
+	});
 });
 
-test("text with newlines, quotes, and colons survives the file", async () => {
-	const description = 'Steps:\n- open "login"\n- key: value, more';
-	await transact((tx) =>
-		tx.create({ ...fields("Text"), description, estimate: 3 }),
-	);
-	const issue = await readIssue("mp-1");
-	expect(issue?.description).toBe(description);
-	expect(issue?.estimate).toBe(3);
-	expect(await readIssue("1")).toEqual(issue);
+describe("claim next on the store", () => {
+	test("skips a future until, a record directed at someone else, a session-held record, and a backlog record", async () => {
+		const free = await createIssue(bs, fields("Free"), alice);
+		const later = await createIssue(bs, fields("Later"), alice);
+		await bs.store.transact(later.uid, "ttt", (r) => {
+			r.local.until = new Date(Date.now() + 3600_000).toISOString();
+			return r;
+		});
+		await createIssue(bs, fields("Bob's", { assignee: "bob" }), alice);
+		const held = await createIssue(bs, fields("sb's"), alice);
+		await sbClaim(held.uid);
+		await createIssue(
+			bs,
+			fields("Someday", { status: status("Backlog") }),
+			alice,
+		);
+		const waiting = await createIssue(bs, fields("Waits"), alice);
+		await bs.store.transact(waiting.uid, "ttt", (r) => {
+			r.local.waits = [`item:${later.uid}`];
+			return r;
+		});
+
+		const ids = (await adapter().claimCandidates()).map((i) => i.id);
+
+		expect(ids).toEqual([free.alias]);
+	});
+
+	test("the user's own records come first", async () => {
+		const actor = process.env.TTT_ACTOR;
+		process.env.TTT_ACTOR = "alice";
+		try {
+			await createIssue(bs, fields("Free"), alice);
+			const mine = await createIssue(
+				bs,
+				fields("Mine", { assignee: "alice" }),
+				alice,
+			);
+			expect((await adapter().claimCandidates()).map((i) => i.id)).toEqual([
+				mine.alias,
+			]);
+		} finally {
+			if (actor === undefined) delete process.env.TTT_ACTOR;
+			else process.env.TTT_ACTOR = actor;
+		}
+	});
+});
+
+describe("refusals", () => {
+	test("an unmigrated .ttt/local board is refused and the refusal names the command", async () => {
+		mkdirSync(path.join(dir, "local"), { recursive: true });
+		writeFileSync(path.join(dir, "local", "board.toon"), "version: 1\n");
+		await expect(bs.board()).rejects.toThrow("ttt migrate --to-store");
+		const res = await adapter()
+			.getIssue("MP-1")
+			.catch((e: Error) => e);
+		expect(String(res)).toContain("ttt migrate --to-store");
+	});
+
+	test("a prefix equal to the workspace's Linear key is refused", async () => {
+		await expect(bs.store.setRemoteKeys(["MP"])).rejects.toThrow(
+			"equals a remote key",
+		);
+		await bs.store.setRemoteKeys(["ENG"]);
+		await expect(bs.store.setPrefix("ENG")).rejects.toThrow(
+			"equals a remote key",
+		);
+	});
 });

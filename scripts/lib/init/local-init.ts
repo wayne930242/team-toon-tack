@@ -1,5 +1,6 @@
 /**
- * Local source initialization: a work board kept in `.ttt/local`, no login.
+ * Local source initialization: a work board kept in the work store
+ * (lib/local/store.ts), no login.
  */
 
 import fs from "node:fs/promises";
@@ -13,7 +14,7 @@ import type {
 	StatusTransitions,
 	UserConfig,
 } from "../../utils.js";
-import { boardExists, initBoard, readBoard, transact } from "../local/store.js";
+import { boardStore, initBoard } from "../local/store.js";
 import {
 	LOCAL_STATUS_TYPES,
 	type LocalBoard,
@@ -217,7 +218,7 @@ async function promptAnswers(
 	let labelText = (options.labels ?? []).join(", ");
 
 	if (interactive) {
-		console.log("\n🗂  Local board setup (stored in .ttt/local, no login):");
+		console.log("\n🗂  Local board setup (stored in the work store, no login):");
 		if (!existing) {
 			if (!options.team) {
 				teamKey = normalizeTeamKey(
@@ -317,31 +318,39 @@ async function runInitLocal(
 	paths: InitPaths,
 ): Promise<void> {
 	await fs.mkdir(paths.baseDir, { recursive: true });
-	const existing = (await boardExists()) ? await readBoard() : undefined;
+	const bs = boardStore(paths.baseDir);
+	const existing = (await bs.exists()) ? await bs.board() : undefined;
 	if (existing && options.statuses) {
 		console.log(
-			"  ℹ The board already has statuses; --statuses is ignored. Edit .ttt/local/board.toon to change them.",
+			`  ℹ The board already has statuses; --statuses is ignored. Edit ext.ttt.board in ${bs.dir}/store.json to change them.`,
 		);
 	}
 	const answers = await promptAnswers(options, paths, existing);
 
 	// The board: new, or the existing one with any new labels added
-	const { board } = await initBoard({
-		version: 1,
-		team: { key: answers.teamKey, name: answers.teamName },
-		next_number: 1,
-		statuses: answers.statuses,
-		labels: labelDefs(answers.labels),
-	});
+	const { board } = await initBoard(
+		{
+			version: 1,
+			team: { key: answers.teamKey, name: answers.teamName },
+			next_number: 1,
+			statuses: answers.statuses,
+			labels: labelDefs(answers.labels),
+		},
+		bs,
+	);
 	if (existing) {
-		await transact(async (tx) => {
-			const known = new Set(tx.board.labels.map((l) => l.id));
-			for (const label of labelDefs(answers.labels)) {
-				if (!known.has(label.id)) tx.board.labels.push(label);
-			}
-		});
+		const known = new Set(board.labels.map((l) => l.id));
+		const added = labelDefs(answers.labels).filter((l) => !known.has(l.id));
+		if (added.length > 0) {
+			await bs.setBoardDef({
+				name: board.team.name,
+				statuses: board.statuses,
+				labels: [...board.labels, ...added],
+				...(board.current_cycle ? { current_cycle: board.current_cycle } : {}),
+			});
+		}
 	}
-	const finalBoard = existing ? await readBoard() : board;
+	const finalBoard = existing ? await bs.board() : board;
 
 	// Users: keep the ones an earlier local init wrote, then add these
 	const previous = await readExistingConfig(
@@ -393,7 +402,7 @@ async function runInitLocal(
 
 	console.log("\n📝 Writing configuration files...");
 	await paths.persist(config, localConfig);
-	console.log(`  ✓ ${path.join(paths.baseDir, "local", "board.toon")}`);
+	console.log(`  ✓ ${path.join(bs.dir, "store.json")}`);
 
 	try {
 		await fs.access(paths.cyclePath);
@@ -411,7 +420,7 @@ async function runInitLocal(
 	const transitions = config.status_transitions as StatusTransitions;
 	console.log("\n✅ Initialization complete!\n");
 	console.log("Configuration summary:");
-	console.log("  Source: Local board (.ttt/local, no login)");
+	console.log(`  Source: Local board (work store ${bs.dir}, no login)`);
 	console.log(
 		`  Team: ${finalBoard.team.name} (issues ${finalBoard.team.key}-<n>)`,
 	);

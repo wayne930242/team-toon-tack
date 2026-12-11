@@ -152,6 +152,11 @@ export interface SourceIssue {
 	estimate?: number;
 	/** Filled by sources that return relations with the issue */
 	relations?: SourceRelation[];
+	/**
+	 * The link token sb and the work store name it by: `item:<uid>` for a
+	 * local-board record, `ticket:<id>` for a remote ticket
+	 */
+	link?: string;
 }
 
 /**

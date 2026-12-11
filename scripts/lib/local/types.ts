@@ -1,10 +1,16 @@
 /**
- * The local task source: a Linear-shaped work board kept under
- * `.ttt/local/`, with no remote service behind it.
+ * The local task source: a Linear-shaped work board kept in the work store
+ * (`@weihung1017/work-store`), shared with sb's pool, with no remote
+ * service behind it.
  *
- *   .ttt/local/board.toon          team, next issue number, statuses, labels
- *   .ttt/local/issues/<ID>.toon    one issue per file
- *   .ttt/local/.lock               held while any of the above is written
+ *   <configHome>/projects/<key>/work/store.json   ext.ttt.board: team name,
+ *                                                 statuses, labels, cycle
+ *   <configHome>/projects/<key>/work/counter.json the alias prefix (the team
+ *                                                 key) and next number
+ *   <configHome>/projects/<key>/work/records/     one record per issue
+ *
+ * ttt 3 kept the board under `.ttt/local/`; `ttt migrate --to-store` moves
+ * it, and ttt refuses to run against it until then.
  */
 import type { ErrorCode } from "../machine/index.js";
 
@@ -38,12 +44,20 @@ export interface LocalCycle {
 	end_date?: string;
 }
 
+/** What `store.json.ext.ttt.board` holds: the board's definition. */
+export interface LocalBoardDef {
+	name: string;
+	statuses: LocalStatusDef[];
+	labels: LocalLabelDef[];
+	current_cycle?: LocalCycle;
+}
+
 export interface LocalBoard {
 	version: 1;
 	team: { key: string; name: string };
 	/**
-	 * Number the next issue gets. It only grows: a number once handed out is
-	 * never handed out again, even if the issue file is removed.
+	 * Number the next issue gets: the store's counter. It only grows: a
+	 * number once handed out is never handed out again.
 	 */
 	next_number: number;
 	statuses: LocalStatusDef[];
@@ -84,9 +98,25 @@ export interface LocalComment {
 	created_at: string;
 }
 
+/** Who holds a claimed record other than a person: an sb session or device. */
+export interface LocalHolder {
+	kind: "session" | "user" | "device";
+	/** The session id, user id, or device id */
+	id: string;
+	name?: string;
+}
+
+/**
+ * A record of the work store as the local board shows it. Read-only: every
+ * change goes through the store's ops (lib/local/moves.ts).
+ */
 export interface LocalIssue {
-	/** `<TEAM KEY>-<number>`, e.g. MP-12 */
+	/** The record's uid, `p_` and 10 base32 */
+	uid?: string;
+	/** `<TEAM KEY>-<number>`, e.g. MP-12: the record's alias */
 	identifier: string;
+	/** Former ids that still name the record (a re-prefix, a migration) */
+	aliases?: string[];
 	number: number;
 	title: string;
 	description?: string;
@@ -98,6 +128,8 @@ export interface LocalIssue {
 	labels: string[];
 	/** User id from config.toon users */
 	assignee?: string;
+	/** The holder of a claimed record (absent unless claimed) */
+	holder?: LocalHolder;
 	/** Estimate points, as Linear counts them */
 	estimate?: number;
 	/** Identifier of the parent issue; children are the issues naming it */

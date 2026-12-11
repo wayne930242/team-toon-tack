@@ -1,4 +1,5 @@
 import { HELP, parseClaimArgs, resolveIssueIds } from "./claim/args.js";
+import { localPendingTasks } from "./claim/local.js";
 import {
 	decide,
 	getPendingTasks,
@@ -13,6 +14,7 @@ import {
 	readAtSource,
 	storeClaims,
 } from "./claim/source.js";
+import { sourceCapabilities } from "./lib/adapters/index.js";
 import { displayTaskFull } from "./lib/display.js";
 import { ticketData } from "./lib/machine/data.js";
 import {
@@ -58,7 +60,9 @@ async function claim() {
 	if (!data) fail("not_found", "No cycle data found. Run ttt sync first.");
 
 	const localConfig = await loadLocalConfig();
-	const pendingTasks = getPendingTasks(data, config, localConfig);
+	const pendingTasks = sourceCapabilities(config).localBoard
+		? await localPendingTasks(data, config, localConfig)
+		: getPendingTasks(data, config, localConfig);
 
 	const issueIds = resolveTicketInputs(
 		config,

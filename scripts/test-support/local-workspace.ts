@@ -8,6 +8,15 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { decode } from "@toon-format/toon";
 import {
+	openStore,
+	type Store,
+	type WorkRecord,
+} from "@weihung1017/work-store";
+import { boardFromInfo } from "../lib/local/store.js";
+import type { LocalBoard, LocalIssue } from "../lib/local/types.js";
+import { issueViews } from "../lib/local/view.js";
+import { storeDir } from "../lib/personal-paths.js";
+import {
 	type CliResult,
 	type LinearWorkspace,
 	runCli,
@@ -72,17 +81,50 @@ export function readToonFile<T = Record<string, unknown>>(file: string): T {
 	return decode(readFileSync(file, "utf8"), { strict: false }) as T;
 }
 
-export function readLocalIssue<T = Record<string, unknown>>(
-	workspace: LocalWorkspace,
-	identifier: string,
-): T {
-	return readToonFile<T>(
-		path.join(workspace.dir, "local", "issues", `${identifier}.toon`),
-	);
+/** The work store of a workspace, opened synchronously for a test's checks. */
+export function workStore(workspace: Pick<LocalWorkspace, "dir">): Store {
+	return openStore(storeDir(workspace.dir));
 }
 
-export function readBoardFile<T = Record<string, unknown>>(
-	workspace: LocalWorkspace,
+/** The board and its issues as ttt shows them, read straight from the store. */
+export function readLocalBoard(workspace: Pick<LocalWorkspace, "dir">): {
+	board: LocalBoard;
+	issues: LocalIssue[];
+} {
+	const store = workStore(workspace);
+	const board = boardFromInfo(store.info());
+	if (!board) throw new Error(`no local board in ${storeDir(workspace.dir)}`);
+	return {
+		board,
+		issues: issueViews(board, store.list({ archived: true }).records),
+	};
+}
+
+/** One issue of the board, by identifier, as ttt shows it. */
+export function readLocalIssue<T = LocalIssue>(
+	workspace: Pick<LocalWorkspace, "dir">,
+	identifier: string,
 ): T {
-	return readToonFile<T>(path.join(workspace.dir, "local", "board.toon"));
+	const issue = readLocalBoard(workspace).issues.find(
+		(i) => i.identifier === identifier,
+	);
+	if (!issue) throw new Error(`${identifier} is not on the board`);
+	return issue as T;
+}
+
+/** The record behind an identifier. */
+export function readRecord(
+	workspace: Pick<LocalWorkspace, "dir">,
+	identifier: string,
+): WorkRecord {
+	const r = workStore(workspace).get(identifier, { archived: true });
+	if (!r) throw new Error(`${identifier} is not in the store`);
+	return r;
+}
+
+/** The board as the old board.toon showed it: team, next number, statuses, labels. */
+export function readBoardFile<T = LocalBoard>(
+	workspace: Pick<LocalWorkspace, "dir">,
+): T {
+	return readLocalBoard(workspace).board as T;
 }

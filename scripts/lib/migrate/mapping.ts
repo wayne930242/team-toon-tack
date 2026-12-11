@@ -1,5 +1,6 @@
 /**
- * The migration's mapping file (.ttt/local/migration-linear.toon): our id for
+ * The migration's mapping file (migration-linear.toon in the personal
+ * folder, beside the work store the board is in): our id for
  * every object created in Linear, and how far each create got. createOnce
  * makes a rerun look an id up instead of creating it twice.
  */
@@ -8,8 +9,8 @@ import path from "node:path";
 import { decode, encode } from "@toon-format/toon";
 import { withRetry } from "../../utils.js";
 import { writeFileAtomic } from "../atomic-file.js";
-import { localBoardDir } from "../local/store.js";
 import { classify, type ErrorCode } from "../machine/index.js";
+import { getPaths } from "../paths.js";
 
 export class MigrateError extends Error {
 	/** What the refusal means in the exit-code table (lib/machine) */
@@ -78,13 +79,18 @@ export interface MigrationFile {
 	relations: RelationEntry[];
 }
 
+/** Where the run keeps its files: the personal folder, which holds `work/`. */
+export function migrationDir(): string {
+	return getPaths().personal;
+}
+
 export function mappingPath(): string {
-	return path.join(localBoardDir(), "migration-linear.toon");
+	return path.join(migrationDir(), "migration-linear.toon");
 }
 
 /** Held by a real (not dry) run from start to end. */
 export function lockPath(): string {
-	return path.join(localBoardDir(), "migration.lock");
+	return path.join(migrationDir(), "migration.lock");
 }
 
 export async function readMapping(): Promise<MigrationFile | undefined> {
