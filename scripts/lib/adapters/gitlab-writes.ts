@@ -16,6 +16,7 @@
 
 import { classify, TttError } from "../machine/index.js";
 import { claimOnForge, type ForgeClaimIssue } from "./forge/claim.js";
+import { NOT_PLANNED } from "./forge/status-map.js";
 import { type ForgeTransport, fetchAllPages } from "./forge/transport.js";
 import {
 	existingLabels,
@@ -307,11 +308,12 @@ export function updateIssue(
 }
 
 /** Cancel: the mapped canceled label, and closed. */
-export function cancelIssue(
+export async function cancelIssue(
 	ctx: GitLabWriteContext,
 	sourceId: string,
 ): Promise<WriteResult> {
-	return updateIssueStatus(ctx, sourceId, "not_planned");
+	const out = await updateIssueStatus(ctx, sourceId, "not_planned");
+	return out.success ? { ...out, status: NOT_PLANNED } : out;
 }
 
 /** Who an issue is assigned to, for a refusal. */

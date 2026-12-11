@@ -3,13 +3,8 @@
  * touched (records.ts does the writing). A local-board workspace has no
  * binding, so nothing here writes to it: its records are its tickets.
  */
-import {
-	type Config,
-	getSourceType,
-	type LocalConfig,
-	type Task,
-} from "../../utils.js";
-import { createAdapter } from "../adapters/index.js";
+import type { Config, LocalConfig, Task } from "../../utils.js";
+import { createAdapter, sourceCapabilities } from "../adapters/index.js";
 import type { SourceIssue } from "../adapters/types.js";
 import type { SourceRead } from "../sync/merge.js";
 import { factsOfIssue, factsOfTask, type TicketFacts } from "./facts.js";
@@ -22,7 +17,9 @@ import {
 	syncBound,
 } from "./records.js";
 
-const remoteWorkspace = (config: Config) => getSourceType(config) !== "local";
+/** A workspace whose source is remote: a local board's records are its tickets. */
+const remoteWorkspace = (config: Config) =>
+	!sourceCapabilities(config).localBoard;
 
 /** The bound records of this workspace, or undefined (a local board, no binding yet, an unreadable store). */
 async function openBound(

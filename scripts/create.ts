@@ -442,7 +442,7 @@ async function prepareCreate(args: string[]) {
  * already bound, or ended.
  */
 async function itemToBind(config: Config, ref: string): Promise<WorkRecord> {
-	if (getSourceType(config) === "local") {
+	if (sourceCapabilities(config).localBoard) {
 		throw new TttError(
 			"refused",
 			"--item binds a work-store record to a new ticket of a remote source; on the local board the records are the tickets.",

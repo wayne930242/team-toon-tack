@@ -222,4 +222,28 @@ describe("the other handoff points write the store", () => {
 		});
 		expect(recordOf(ws, "SKALD-2")).toHaveLength(0);
 	});
+
+	test("ttt cancel on GitHub drops the record with the forge's Not planned status", async () => {
+		const ws = makeGitHubWorkspace({
+			"1": { title: "Open one", assignees: ["wayne930242"] },
+		});
+		const store = openStore(storeDir(ws.dir), { waitMs: 2000 });
+		store.init({ root: ws.dir });
+		store.setBinding({ source: "github", targets: [GITHUB_REPO] });
+		store.setRemoteKeys(["SKALD"]);
+		store.create("sync", {
+			local: { state: "open", title: "Open one" },
+			remote: { source: "github", target: GITHUB_REPO, id: "SKALD-1" },
+		});
+
+		const run = await runCli(ws, "cancel.ts", ["SKALD-1", "--yes"]);
+		expect(run.exitCode, run.stderr).toBe(0);
+
+		const [r] = recordOf(ws, "SKALD-1");
+		expect(r.local.state).toBe("dropped");
+		expect(r.remote?.cache).toMatchObject({
+			status: "Not planned",
+			type: "canceled",
+		});
+	});
 });

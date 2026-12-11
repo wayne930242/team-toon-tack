@@ -10,6 +10,7 @@
 
 import { classify, TttError } from "../machine/index.js";
 import { claimOnForge, type ForgeClaimIssue } from "./forge/claim.js";
+import { NOT_PLANNED } from "./forge/status-map.js";
 import {
 	expectOk,
 	type ForgeResponse,
@@ -344,11 +345,12 @@ export function updateIssue(
 }
 
 /** Cancel: close as not planned. */
-export function cancelIssue(
+export async function cancelIssue(
 	ctx: GitHubWriteContext,
 	sourceId: string,
 ): Promise<WriteResult> {
-	return updateIssueStatus(ctx, sourceId, "not_planned");
+	const out = await updateIssueStatus(ctx, sourceId, "not_planned");
+	return out.success ? { ...out, status: NOT_PLANNED } : out;
 }
 
 /** The claim protocol's reads and writes on one GitHub issue. */
