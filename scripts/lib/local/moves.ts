@@ -412,8 +412,15 @@ function nextStep(
 	};
 }
 
-/** Test seam: runs after each step of a chain, before the next. */
 export interface MoveHooks {
+	/**
+	 * Who a claim the move needs is for. `ttt claim` passes the actor, so a
+	 * ticket assigned to someone else is refused as directed; a status move
+	 * (`ttt status`, `ttt done`) leaves it out and starts the ticket for its
+	 * assignee, else the actor.
+	 */
+	claimFor?: string;
+	/** Test seam: runs after each step of a chain, before the next. */
 	afterStep?: (step: string, r: WorkRecord) => void | Promise<void>;
 }
 
@@ -430,7 +437,7 @@ export async function moveTo(
 	hooks: MoveHooks = {},
 ): Promise<WorkRecord> {
 	const target = STATE_OF_TYPE[status.type];
-	const claimUser = assigneeOf(start) ?? userOf(actor);
+	const claimUser = hooks.claimFor ?? assigneeOf(start) ?? userOf(actor);
 	let r = start;
 	const done: string[] = [];
 	try {

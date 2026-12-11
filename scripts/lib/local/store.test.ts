@@ -1,3 +1,4 @@
+import "../../test-support/personal-home.js";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -262,6 +263,89 @@ describe("claim next on the store", () => {
 			if (actor === undefined) delete process.env.TTT_ACTOR;
 			else process.env.TTT_ACTOR = actor;
 		}
+	});
+});
+
+/** Run `fn` as TTT_ACTOR `name` (no local.toon here, so the actor is that name). */
+async function as<T>(name: string, fn: () => Promise<T>): Promise<T> {
+	const before = process.env.TTT_ACTOR;
+	process.env.TTT_ACTOR = name;
+	try {
+		return await fn();
+	} finally {
+		if (before === undefined) delete process.env.TTT_ACTOR;
+		else process.env.TTT_ACTOR = before;
+	}
+}
+
+describe("ttt claim and status moves", () => {
+	test("ttt claim takes a ticket for the actor: one assigned to someone else is refused as directed", async () => {
+		const bobs = await createIssue(
+			bs,
+			fields("Bob's", { assignee: "bob" }),
+			alice,
+		);
+		const free = await createIssue(bs, fields("Free"), alice);
+
+		const refused = await as("alice", () =>
+			adapter().claimIssue(
+				{ id: bobs.alias, sourceId: bobs.alias },
+				"alice@local",
+			),
+		);
+		expect(refused).toMatchObject({ kind: "refused" });
+		expect((refused as { reason: string }).reason).toContain("assigned to bob");
+		expect((await bs.store.get(bobs.uid))?.local.state).toBe("open");
+
+		const claimed = await as("alice", () =>
+			adapter().claimIssue(
+				{ id: free.alias, sourceId: free.alias },
+				"alice@local",
+			),
+		);
+		expect(claimed.kind).toBe("claimed");
+		expect((await bs.store.get(free.uid))?.local.holder).toEqual({
+			kind: "user",
+			user: "alice",
+		});
+		const again = await as("alice", () =>
+			adapter().claimIssue(
+				{ id: free.alias, sourceId: free.alias },
+				"alice@local",
+			),
+		);
+		expect(again.kind).toBe("reclaimed");
+	});
+
+	test("a status move to In Progress still starts the ticket for its assignee", async () => {
+		const bobs = await createIssue(
+			bs,
+			fields("Bob's", { assignee: "bob" }),
+			alice,
+		);
+		const res = await as("alice", () =>
+			adapter().updateIssueStatus(bobs.alias, "in-progress"),
+		);
+		expect(res).toEqual({ success: true });
+		expect((await bs.store.get(bobs.uid))?.local.holder).toEqual({
+			kind: "user",
+			user: "bob",
+		});
+	});
+
+	test("an update whose status move fails names the fields it already applied", async () => {
+		const r = await createIssue(bs, fields("Later"), alice);
+		await bs.store.transact(r.uid, "ttt", (rec) => {
+			rec.local.until = new Date(Date.now() + 3600_000).toISOString();
+			return rec;
+		});
+		const res = await adapter().updateIssue(r.alias, {
+			title: "Later, renamed",
+			statusId: "in-progress",
+		});
+		expect(res.success).toBe(false);
+		expect(res.error).toContain("already applied: title");
+		expect((await bs.store.get(r.uid))?.local.title).toBe("Later, renamed");
 	});
 });
 

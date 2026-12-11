@@ -33,6 +33,7 @@ import { forUser, issueViews, type StatusPrefs } from "../local/view.js";
 import { failedWrite, TttError } from "../machine/index.js";
 import { getPaths } from "../paths.js";
 import type {
+	ClaimOutcome,
 	CreateIssueOptions,
 	GetIssuesOptions,
 	InitData,
@@ -372,6 +373,44 @@ export class LocalAdapter implements TaskSourceAdapter {
 		return this.getIssue(identifier);
 	}
 
+	/**
+	 * `ttt claim`: start the ticket for the actor. One assigned to someone
+	 * else, waiting, or blocked until later is refused with the store's
+	 * reason; one the actor holds already is a re-claim.
+	 */
+	async claimIssue(
+		issue: Pick<SourceIssue, "id" | "sourceId">,
+		_me: string,
+	): Promise<ClaimOutcome> {
+		try {
+			const actor = await this.getActor();
+			const user = actor.id ?? actor.name;
+			const assignees = emailsOf(this.userById(actor.id)?.email);
+			const record = await this.require(issue.sourceId);
+			const h = record.local.holder;
+			if (h?.kind === "user" && h.user === user) {
+				return { kind: "reclaimed", assignees };
+			}
+			const board = await this.bs.board();
+			const name = this.config.status_transitions?.in_progress;
+			const status =
+				board.statuses.find((s) => s.name === name && s.type === "started") ??
+				board.statuses.find((s) => s.type === "started");
+			if (!status) {
+				return { kind: "refused", reason: "The board has no started status." };
+			}
+			await moveTo(this.bs, record, status, actor, { claimFor: user });
+			return { kind: "claimed", assignees };
+		} catch (error) {
+			const failed = errorResult(error);
+			return {
+				kind: "refused",
+				reason: failed.error ?? String(error),
+				...(failed.errorCode ? { errorCode: failed.errorCode } : {}),
+			};
+		}
+	}
+
 	/** Who writes, as the store records a holder or author. */
 	async whoAmI(): Promise<Actor> {
 		return this.getActor();
@@ -515,23 +554,39 @@ export class LocalAdapter implements TaskSourceAdapter {
 					await this.checkParent(record, fields.parentIssueId)
 				).uid;
 			}
-			if (Object.keys(edit).length > 0) {
-				record = await editIssue(this.bs, record, edit);
-			}
-			if (fields.assigneeId !== undefined) {
-				record = await setAssignee(
-					this.bs,
-					record,
-					fields.assigneeId || undefined,
-				);
-			}
-			if (fields.statusId !== undefined) {
-				await moveTo(
-					this.bs,
-					record,
-					this.statusById(board, fields.statusId),
-					await this.getActor(),
-				);
+			// Each part is its own write: one that fails after others leaves
+			// them applied, and the error names them
+			const applied: string[] = [];
+			try {
+				if (Object.keys(edit).length > 0) {
+					record = await editIssue(this.bs, record, edit);
+					applied.push(
+						...Object.keys(edit).map((k) => (k === "parentUid" ? "parent" : k)),
+					);
+				}
+				if (fields.assigneeId !== undefined) {
+					record = await setAssignee(
+						this.bs,
+						record,
+						fields.assigneeId || undefined,
+					);
+					applied.push("assignee");
+				}
+				if (fields.statusId !== undefined) {
+					await moveTo(
+						this.bs,
+						record,
+						this.statusById(board, fields.statusId),
+						await this.getActor(),
+					);
+				}
+			} catch (error) {
+				if (applied.length === 0) throw error;
+				const failed = errorResult(error);
+				return {
+					...failed,
+					error: `${failed.error ?? String(error)} (already applied: ${applied.join(", ")})`,
+				};
 			}
 			return { success: true };
 		} catch (error) {
