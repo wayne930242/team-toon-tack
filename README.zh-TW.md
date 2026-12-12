@@ -2,7 +2,7 @@
 
 繁體中文 | [English](./README.md)
 
-`ttt` 是給 Claude Code、Codex 等程式開發代理使用的任務指令工具，支援 Linear、Trello、本機看板、GitHub issue 和 GitLab issue。
+`ttt` 是給 Claude Code、Codex 等程式開發代理使用的任務指令工具，支援 Linear、Trello、本機看板、It's a Plan、GitHub issue 和 GitLab issue。
 代理可以直接從本機的 TOON 快取讀取週期資料，不必反覆呼叫 API 或 MCP。
 
 ## 為什麼用 ttt
@@ -11,7 +11,7 @@
 - 同步後仍保留本機估計的人工工時。
 - 把任務附件下載到本機查看。
 - 在工單記下審查與測試結果，等列車合併後整批結案。
-- 不用帳號就能先用本機看板，之後再移轉到 Linear。
+- 不用帳號就能先用本機看板，之後再移轉到 Linear 或 It's a Plan。
 
 ## 安裝
 
@@ -156,6 +156,24 @@ ttt init --source local --team MP --statuses 'Todo,In Progress,Review:started,Sh
 - `ttt create` 在新票是你的或沒人負責時為它建一筆紀錄；`--item` 改為綁定既有紀錄（升級時保留它的 uid 與等待者）。
 
 sb 只提供給指定工作階段的工作永遠不會被綁定。來源已變更後存放區寫入失敗時，會在 stderr 回報，指令的結果照舊。
+
+### It's a Plan
+
+It's a Plan 工作區透過 REST API 處理單一專案的 issue，官方服務或自架站台都適用。
+在 It's a Plan 建立 API 金鑰，設定在環境變數或個人 `.env` 的 `ITSAPLAN_API_KEY`；要用別的變數名稱，以 `--api-key-env` 指定。
+ttt 以 `x-api-key` 標頭送出金鑰，只記下變數名稱，也沒有任何參數直接接受金鑰。
+
+```bash
+ttt init --source itsaplan --base-url https://plan.example.com/api --project acme.MKT -y
+ttt init --source itsaplan --base-url https://plan.example.com:8446/api --project acme.MKT --api-key-env TEAM_PLAN_KEY --web-url https://plan.example.com -y
+```
+
+`--base-url` 是 API 根網址，必須使用 https（只有 localhost 可用 http）；遇到轉址一律拒絕，金鑰不會送到其他主機。
+`--project` 是專案代號 `<team>.<KEY>`。票號是 `MKT-42`，每個指令也接受 `42` 或 `'#42'`；其他專案的票號會回報找不到。
+`--web-url` 是網頁版的網址來源，用來產生 issue 連結；`--user` 填你的成員電子郵件地址或使用者名稱，預設為金鑰所屬的使用者。
+專案的欄位就是狀態：init 依欄位的狀態類型選出 Todo、In Progress、Done 與測試狀態；`ttt cancel` 需要一個類型為 canceled 的欄位。
+支援優先度、標籤、上層任務、估計點數，以及阻擋與相關任務關聯；沒有週期，`--creator` 會被拒絕。
+一次列表請求最多回傳 500 張 issue，API 也不提供下一頁，所以某個欄位填滿這個上限時，同步會發出警告。
 
 ### GitHub
 
@@ -327,7 +345,7 @@ ttt done MP-123 --message 'Fixed the login redirect'
 | [`edit`](#ttt-edit) | 修改任務欄位。 |
 | [`cancel`](#ttt-cancel) | 取消任務。 |
 | [`order`](#ttt-order) | 追蹤一批列車票。 |
-| [`migrate`](#ttt-migrate) | 把 ttt 3 看板搬進工作存放區，或把本機看板移轉到 Linear。 |
+| [`migrate`](#ttt-migrate) | 把 ttt 3 看板搬進工作存放區，或把本機看板移轉到 Linear 或 It's a Plan，或把 Linear 移轉到 It's a Plan。 |
 | [`skills` / `skill`](#ttt-skills--ttt-skill) | 列出或印出隨附的技能指引。 |
 | [`config`](#ttt-config) | 查看或修改設定。 |
 | [`capabilities`](#ttt-capabilities) | 回報這個 ttt 與任務來源能做什麼。 |
@@ -592,7 +610,7 @@ ttt create --item L-3                   # 由工作存放區紀錄 L-3 建票，
 ```
 
 使用 `--no-interactive` 時必須給 `--title`；`--assignee` 填設定中的使用者代碼，`--priority` 填 `0` 到 `4`，多個標籤用半形逗號分隔。
-Trello 不接受 `--parent`；來源的估計點數僅適用於 Linear 和本機看板。
+Trello 不接受 `--parent`；來源的估計點數僅適用於 Linear、本機看板和 It's a Plan。
 `--item` 以紀錄的標題與內文為預設值；紀錄已綁定、已結束、只提供給 sb 工作階段或不存在時，在建立任何東西之前就拒絕，本機看板上的 `--item` 也一樣。
 
 ### `ttt assign`
@@ -678,7 +696,7 @@ ttt order close app/2026-11-11-a --merged 9a8b7c6 --version v1.2.0
 
 ### `ttt migrate`
 
-把 ttt 3 看板搬進工作存放區（ttt 4），或把本機看板移轉到 Linear 團隊。
+把 ttt 3 看板搬進工作存放區（ttt 4），把本機看板移轉到 Linear 團隊，或把本機看板或 Linear 團隊移轉到 It's a Plan 專案。
 
 ```bash
 ttt migrate --to-store               # 把 .ttt/local 搬進工作存放區
@@ -701,6 +719,18 @@ ttt sync                             # 從 Linear 更新快取
 移轉時會上鎖，不允許同時執行另一場移轉。
 全部成功後才會切換設定，並將快取和工單改用 Linear ID。移轉紀錄是個人目錄裡的 `migration-linear.toon`；看板上仍在進行的紀錄留在工作存放區，並綁定到對應的 Linear issue。
 移轉在讀取任何資料前，會先記下 `.ttt/migration.toon`；若有會寫入資料的指令正在執行（這類指令執行期間會在 `.ttt/leases/` 留下租約），移轉會拒絕開始。只要這個檔案存在，所有會寫入票、工單、看板或設定的指令（包括 `ttt init`）一律拒絕執行，避免同一張票以兩個 ID 被誤處理。從 3.21 起，該檔只記錄計畫編號；計畫放在個人目錄。中斷後重跑 `ttt migrate --to linear`，ttt 會先核對個人計畫、工作區與移轉紀錄，再接續執行。在規劃之前，切換尚未寫入任何東西：以 Ctrl+C 或 SIGTERM 中止時，移轉會自行刪除該檔；若程序被強制終止而留下該檔，可依拒絕訊息所述，安全地重跑或刪除。
+
+要把本機看板或 Linear 團隊移轉到 It's a Plan 專案，請指定站台和專案：
+
+```bash
+ttt migrate --to itsaplan --base-url https://plan.example.com/api --project acme.MKT --dry-run
+ttt migrate --to itsaplan --base-url https://plan.example.com/api --project acme.MKT --api-key-env TEAM_PLAN_KEY
+```
+
+會移轉狀態（優先選同名欄位，否則用同類型的第一個欄位）、標籤（缺少就建立）、優先度、估計點數、負責人、上層任務和留言（在內文保留原作者和日期）；阻擋與相關任務關聯只會從本機看板移轉。
+專案若關閉了子任務或估計點數，計畫會列出因此略過的上層任務或估點。
+It's a Plan 會自行決定所有 ID，因此每張票的描述結尾都會加上 `Migrated from <id> by ttt.`：建立請求送出後若沒收到回應，重跑時會依這行找回 issue、依內文找回留言，不會重複建立。
+移轉紀錄是個人目錄下的 `migration-itsaplan.toon`；標記檔、租約與切換的做法和 Linear 相同，來源保持不動。
 
 **升級至 3.21 前移轉就中斷了？** 舊版將切換計畫存在工作區。Git 裡的檔案不能證明計畫由誰建立，所以 3.21 不會執行或刪除它。請還原移轉中斷後留下的可信原工作區備份，包含未納入 Git 的 `.ttt`，並核對 `.ttt/local/migration-linear.toon` 的 Linear 團隊。在還原的工作區以 `ttt --version` 確認版本與當初啟動移轉的相同，再執行 `ttt migrate --to linear`。紀錄出現 `finished_at` 且 `.ttt/migration.toon` 已消失後，再升級這個工作區。若無法確認備份來源，不要用舊版執行其中的計畫。
 唯讀指令照常可用。
@@ -763,7 +793,7 @@ ttt capabilities --toon   # 同樣內容，輸出為一份 TOON 文件
 
 Linux 與 macOS 的個人設定放在 `$XDG_CONFIG_HOME/ttt`（預設 `~/.config/ttt`）；Windows 放在 `%APPDATA%\ttt`。各平台均可用 `TTT_CONFIG_HOME` 指定位置。子目錄 `projects/<hash>/` 按主工作目錄在磁碟上的實際路徑區分，只讀檔案、不執行 `git`：同一儲存庫登錄的 Git worktree 與 submodule 都共用主（上層）專案的目錄，另一份 clone 則有自己的設定；本身有 `.ttt/` 的 submodule 也有自己的目錄（它的 worktree 共用這個目錄）。其中的 `work/` 就是工作存放區。ttt 3 以舊雜湊存放的設定會搬過來一次。`config.toon` 放使用者名單與來源的私人資料；不共用專案時，專案設定也放在這裡。`local.toon` 放 `current_user`、認證方式、權杖變數名稱、共用選擇與已確認的連線目標。選用的 `.env` 在同一目錄。Unix 上個人檔案權限為 `0600`、目錄為 `0700`；Windows 繼承目錄的存取權限。
 
-複製儲存庫後，執行 `ttt init`，為畫面上的目標設定個人身分與憑證。非互動設定若連到自架 forge，還需指定 `--host`。共用檔的目標一旦改變，ttt 就會停止連線，直到你再用 `ttt init` 確認。舊有 `.ttt/config.toon`、`local.toon` 與 `.env` 仍可使用；執行 `ttt init --share-project` 可移轉未受 Git 追蹤的個人檔案。依提示確認目標；非互動模式須明確指定儲存庫、專案、團隊或看板，自架 forge 另需指定 `--host`。移轉後舊檔仍由 Git 忽略。整合程式可用 `ttt config paths --json` 取得實際路徑，無須自行判斷新舊配置。
+複製儲存庫後，執行 `ttt init`，為畫面上的目標設定個人身分與憑證。非互動設定若連到自架 forge，還需指定 `--host`；It's a Plan 則須以 `--base-url` 指定與共用檔相同的網址，因為 API 金鑰會送到該位址。共用檔的目標一旦改變，ttt 就會停止連線，直到你再用 `ttt init` 確認。舊有 `.ttt/config.toon`、`local.toon` 與 `.env` 仍可使用；執行 `ttt init --share-project` 可移轉未受 Git 追蹤的個人檔案。依提示確認目標；非互動模式須明確指定儲存庫、專案、團隊或看板，自架 forge 另需指定 `--host`。移轉後舊檔仍由 Git 忽略。整合程式可用 `ttt config paths --json` 取得實際路徑，無須自行判斷新舊配置。
 
 ### 環境變數
 
@@ -778,22 +808,23 @@ Linux 與 macOS 的個人設定放在 `$XDG_CONFIG_HOME/ttt`（預設 `~/.config
 | `LINEAR_TTT_USER` | 未設定 `current_user` 時採用的 OAuth 身分（電子郵件地址、設定中的使用者代碼或 Linear ID）。 |
 | `TRELLO_API_KEY` | Trello 必填的 API 金鑰。 |
 | `TRELLO_TOKEN` | Trello 必填的授權權杖。 |
+| `ITSAPLAN_API_KEY` | It's a Plan API 金鑰；其他名稱以 `--api-key-env` 指定。 |
 | `GH_TOKEN`、`GITLAB_TOKEN` | `auth: token` 用的 forge 權杖；其他名稱以 `--token-env` 指定。`auth: cli` 不使用。 |
 | `TOON_DIR` | 指定設定目錄；未指定就用最近一層找到的 `.ttt`，找不到則使用目前目錄下的 `.ttt`。 |
 | `TTT_ACTOR` | 工單寫入者的名稱；預設為 `<current_user>@<hostname>`。 |
 | `--dir` / `-d` | 優先於 `TOON_DIR`；`create`、`edit` 和 `comment` 不認得全域的 `-d`，請用 `--dir`。 |
 
-### Linear、Trello、本機看板、GitHub 與 GitLab 用語對照
+### Linear、Trello、本機看板、It's a Plan、GitHub 與 GitLab 用語對照
 
-| 概念 | Linear | Trello | 本機看板 | GitHub | GitLab |
-| --- | --- | --- | --- | --- | --- |
-| 任務集合 | 團隊 | 看板 | `board.toon` 內的團隊代碼 | 單一儲存庫 | 單一專案 |
-| 任務 | Issue | 卡片 | `issues/<KEY>-<n>.toon` | Issue（`<KEY>-<編號>`；拒絕 pull request） | 一般 issue（`<KEY>-<IID>`；拒絕 merge request、incident 和 work item） |
-| 狀態 | 工作流程狀態 | 清單 | 附有類型的狀態 | 開啟／關閉與對應的標籤 | 開啟／關閉與對應的標籤，含取消 |
-| 標籤 | 標籤 | 標籤 | 標籤 | 標籤 | 標籤 |
-| 衝刺週期 | Cycle | 不支援 | `current_cycle`（選用） | 不支援 | 不支援 |
-| 上層 | 上層任務 | 不支援 | `parent` | 子 issue（`create --parent`） | 不支援 |
-| 關聯 | 阻擋／相關 | 不支援 | `relations` | 不支援 | 不支援 |
+| 概念 | Linear | Trello | 本機看板 | It's a Plan | GitHub | GitLab |
+| --- | --- | --- | --- | --- | --- | --- |
+| 任務集合 | 團隊 | 看板 | `board.toon` 內的團隊代碼 | 單一專案（`<team>.<KEY>`） | 單一儲存庫 | 單一專案 |
+| 任務 | Issue | 卡片 | `issues/<KEY>-<n>.toon` | Issue（`<KEY>-<編號>`） | Issue（`<KEY>-<編號>`；拒絕 pull request） | 一般 issue（`<KEY>-<IID>`；拒絕 merge request、incident 和 work item） |
+| 狀態 | 工作流程狀態 | 清單 | 附有類型的狀態 | 附有狀態類型的欄位 | 開啟／關閉與對應的標籤 | 開啟／關閉與對應的標籤，含取消 |
+| 標籤 | 標籤 | 標籤 | 標籤 | 標籤 | 標籤 | 標籤 |
+| 衝刺週期 | Cycle | 不支援 | `current_cycle`（選用） | 不支援 | 不支援 | 不支援 |
+| 上層 | 上層任務 | 不支援 | `parent` | 上層任務 | 子 issue（`create --parent`） | 不支援 |
+| 關聯 | 阻擋／相關 | 不支援 | `relations` | 阻擋／相關 | 不支援 | 不支援 |
 
 ## 授權
 

@@ -2,7 +2,7 @@
 
 [繁體中文](./README.zh-TW.md) | English
 
-`ttt` is a task CLI for Linear, Trello, a local board, GitHub issues, or GitLab issues, built for coding agents such as Claude Code and Codex.
+`ttt` is a task CLI for Linear, Trello, a local board, It's a Plan, GitHub issues, or GitLab issues, built for coding agents such as Claude Code and Codex.
 Agents can read cycle data from a local TOON cache instead of making repeated API or MCP calls.
 
 ## Why ttt
@@ -11,7 +11,7 @@ Agents can read cycle data from a local TOON cache instead of making repeated AP
 - Keep human-effort estimates in the cache across syncs.
 - Download issue attachments for local inspection.
 - Record review and test evidence in work orders and close each batch after its train merges.
-- Start with a board that needs no account and migrate it to Linear later.
+- Start with a board that needs no account and migrate it to Linear or It's a Plan later.
 
 ## Install
 
@@ -156,6 +156,24 @@ In those workspaces the store also keeps a record of each remote ticket ttt hand
 - `ttt create` gives the new ticket a record when it is yours or unassigned; `--item` binds an existing record instead (a promotion keeps its uid and waiters).
 
 Work sb offers to named sessions is never bound. A store write that fails after the source moved is reported on stderr; the command's result stands.
+
+### It's a Plan
+
+An It's a Plan workspace works on the issues of one project through the REST API, on the hosted service or a self-hosted instance.
+Create an API key in It's a Plan and set `ITSAPLAN_API_KEY`, in the environment or the personal `.env`; `--api-key-env` names another variable.
+ttt sends the key in the `x-api-key` header, records only the variable's name, and has no flag that takes the key.
+
+```bash
+ttt init --source itsaplan --base-url https://plan.example.com/api --project acme.MKT -y
+ttt init --source itsaplan --base-url https://plan.example.com:8446/api --project acme.MKT --api-key-env TEAM_PLAN_KEY --web-url https://plan.example.com -y
+```
+
+`--base-url` is the API root and must use https (http only for localhost); a redirect is refused, so the key never goes to another host.
+`--project` is the project's ref, `<team>.<KEY>`. Tickets are `MKT-42`, and every command also takes `42` or `'#42'`; another project's key is not found.
+`--web-url` is the web app's origin, used for issue links; `--user` takes your member email or username and defaults to the key's user.
+The project's columns are the statuses: init picks Todo, In Progress, Done, and the testing status from the columns' state types, and `ttt cancel` needs a column of type canceled.
+Priority, labels, parents, point estimates, and blocks/related relations work; cycles do not exist, and `--creator` is refused.
+One list request returns at most 500 issues and the API offers no next page, so sync warns when a column fills it.
 
 ### GitHub
 
@@ -326,7 +344,7 @@ Every command takes `--json` (one JSON document on stdout) and exits with a fixe
 | [`edit`](#ttt-edit) | Update issue fields. |
 | [`cancel`](#ttt-cancel) | Cancel an issue. |
 | [`order`](#ttt-order) | Track a train batch. |
-| [`migrate`](#ttt-migrate) | Move a ttt 3 board into the work store, or a local board to Linear. |
+| [`migrate`](#ttt-migrate) | Move a ttt 3 board into the work store, or a local board to Linear or It's a Plan, or Linear to It's a Plan. |
 | [`skills` / `skill`](#ttt-skills--ttt-skill) | List or print bundled instructions. |
 | [`config`](#ttt-config) | Inspect or change settings. |
 | [`capabilities`](#ttt-capabilities) | Report what this ttt and the source can do. |
@@ -591,7 +609,7 @@ ttt create --item L-3                   # A ticket from work-store record L-3, b
 ```
 
 `--title` is required with `--no-interactive`; use a configured user key for `--assignee`, `0`–`4` for `--priority`, and commas between labels.
-Trello rejects `--parent`; source estimate points are for Linear and the local board.
+Trello rejects `--parent`; source estimate points are for Linear, the local board, and It's a Plan.
 `--item` takes the record's title and body as defaults; a record already bound, ended, offered to sb sessions, or missing is refused before anything is created, and so is `--item` on a local board.
 
 ### `ttt assign`
@@ -677,7 +695,7 @@ See [Work orders](./docs/work-orders.md) for the full rules and command argument
 
 ### `ttt migrate`
 
-Move a ttt 3 board into the work store (ttt 4), or a local board into a Linear team.
+Move a ttt 3 board into the work store (ttt 4), a local board into a Linear team, or a local board or Linear team into an It's a Plan project.
 
 ```bash
 ttt migrate --to-store               # .ttt/local into the work store
@@ -700,6 +718,18 @@ Each step is journaled with its destination ID before it is sent, so interrupted
 A lock prevents concurrent migrations.
 Only after success do configuration, cached tasks, and work orders switch to Linear IDs. The journal is `migration-linear.toon` in the personal folder; the board's live records stay in the work store, bound to their Linear issues.
 A run records `.ttt/migration.toon` before it reads anything, and refuses to start while a command that writes is running (each holds a lease in `.ttt/leases/` while it runs); while that file exists, every command that writes tickets, work orders, the board, or the configuration refuses, `ttt init` included, so none acts on one ticket under two IDs. In 3.21 and later, the file identifies a plan held in your personal directory. After a crash, `ttt migrate --to linear` verifies that plan against the workspace and journal before resuming. Before a plan is recorded, nothing of the switch is written: a run stopped by Ctrl+C or SIGTERM removes the file itself, and one a killed run left can be rerun or removed safely, as the refusal says.
+
+To move a local board or a Linear team into an It's a Plan project, name the instance and the project:
+
+```bash
+ttt migrate --to itsaplan --base-url https://plan.example.com/api --project acme.MKT --dry-run
+ttt migrate --to itsaplan --base-url https://plan.example.com/api --project acme.MKT --api-key-env TEAM_PLAN_KEY
+```
+
+Issues keep their status (the column of the same name, otherwise the first of the same type), labels (created if missing), priority, estimate, assignee, parent, and comments (with original author and date in the text); blocks/related relations come over from the local board only.
+When the project has subtasks or point estimates turned off, the plan reports the parents or estimates it leaves out.
+It's a Plan picks every ID itself, so each description ends with `Migrated from <id> by ttt.`: a rerun after a create whose answer was lost finds the issue by that line, and a comment by its text, instead of creating it again.
+The journal is `migration-itsaplan.toon` in your personal directory; the marker, the leases, and the switch work as for Linear, and the source stays as it was.
 
 **Interrupted before upgrading to 3.21?** Older versions kept the switch plan in the workspace. A plan from Git cannot prove who created it, so 3.21 will neither execute it nor remove it. Recover a trusted backup of the original workspace taken after the interruption, including its ignored `.ttt` directory. Check that `.ttt/local/migration-linear.toon` names the expected Linear team. Use the same ttt version that started the migration there: check `ttt --version`, run `ttt migrate --to linear`, and confirm the journal has `finished_at` and `.ttt/migration.toon` is gone. Upgrade the recovered workspace only after those checks. If you cannot establish the backup's origin, do not run the prior version against the plan.
 Reading commands still run.
@@ -762,7 +792,7 @@ The shared file names the source, forge host and repository or project, key, tea
 
 On Linux and macOS, personal settings live under `$XDG_CONFIG_HOME/ttt` (default `~/.config/ttt`); on Windows, under `%APPDATA%\ttt`. `TTT_CONFIG_HOME` overrides either location. Each project gets `projects/<hash>/`, keyed by the main checkout's real path as the disk spells it, read from files without running `git`: registered Git worktrees and submodule checkouts reuse the main (super)project's folder, but a separate clone does not, nor does a submodule whose checkout holds its own `.ttt/` (its worktrees share its folder). Its `work/` folder is the work store. Settings ttt 3 kept under another key move there once. `config.toon` holds users and private source data, plus project settings if sharing is off. `local.toon` holds `current_user`, authentication mode, token variable name, sharing choice, and the confirmed target. The optional `.env` sits alongside them. Personal files use mode `0600` and their directory `0700` on Unix; Windows uses inherited ACLs.
 
-After cloning, run `ttt init` to set up your identity and credentials for the displayed target. Headless setup for a custom forge also needs `--host`. Changing the tracked target blocks network access until you confirm it again with `ttt init`. An existing `.ttt/config.toon`, `local.toon`, and `.env` still work until you migrate with `ttt init --share-project`. Git-tracked personal files are refused. Confirm the target when prompted, or name the repository, project, team or board explicitly in headless mode (include `--host` for a custom forge). The old files stay ignored. For integrations, `ttt config paths --json` returns the actual paths, including this legacy fallback.
+After cloning, run `ttt init` to set up your identity and credentials for the displayed target. Headless setup for a custom forge also needs `--host`, and for It's a Plan a `--base-url` equal to the shared one, because the API key is sent to that address. Changing the tracked target blocks network access until you confirm it again with `ttt init`. An existing `.ttt/config.toon`, `local.toon`, and `.env` still work until you migrate with `ttt init --share-project`. Git-tracked personal files are refused. Confirm the target when prompted, or name the repository, project, team or board explicitly in headless mode (include `--host` for a custom forge). The old files stay ignored. For integrations, `ttt config paths --json` returns the actual paths, including this legacy fallback.
 
 ### Environment variables
 
@@ -777,22 +807,23 @@ After cloning, run `ttt init` to set up your identity and credentials for the di
 | `LINEAR_TTT_USER` | OAuth identity (email, config key, or Linear ID) if `current_user` is unset. |
 | `TRELLO_API_KEY` | Required Trello API key. |
 | `TRELLO_TOKEN` | Required Trello authorization token. |
+| `ITSAPLAN_API_KEY` | It's a Plan API key; another name is set with `--api-key-env`. |
 | `GH_TOKEN`, `GITLAB_TOKEN` | Forge token for `auth: token`; another name is set with `--token-env`. Unused with `auth: cli`. |
 | `TOON_DIR` | Override the settings directory; otherwise use the nearest ancestor's `.ttt`, or `.ttt` in the current directory if none is found. |
 | `TTT_ACTOR` | Work-order writer; default: `<current_user>@<hostname>`. |
 | `--dir` / `-d` | Override `TOON_DIR`; use `--dir` with `create`, `edit`, and `comment`, where the global `-d` is not recognized. |
 
-### Linear, Trello, local board, GitHub, and GitLab concepts
+### Linear, Trello, local board, It's a Plan, GitHub, and GitLab concepts
 
-| Concept | Linear | Trello | Local board | GitHub | GitLab |
-| --- | --- | --- | --- | --- | --- |
-| Container | Team | Board | Team key in `board.toon` | One repository | One project |
-| Task | Issue | Card | `issues/<KEY>-<n>.toon` | Issue (`<KEY>-<number>`; pull requests refused) | Plain issue (`<KEY>-<IID>`; merge requests, incidents, and work items refused) |
-| Status | Workflow state | List | Status with a type | Open/closed and mapped labels | Open/closed and mapped labels, canceled included |
-| Tag | Label | Label | Label | Label | Label |
-| Sprint | Cycle | Not supported | `current_cycle` (optional) | Not supported | Not supported |
-| Parent | Parent issue | Not supported | `parent` | Sub-issue (`create --parent`) | Not supported |
-| Relations | Blocks / related | Not supported | `relations` | Not supported | Not supported |
+| Concept | Linear | Trello | Local board | It's a Plan | GitHub | GitLab |
+| --- | --- | --- | --- | --- | --- | --- |
+| Container | Team | Board | Team key in `board.toon` | One project (`<team>.<KEY>`) | One repository | One project |
+| Task | Issue | Card | `issues/<KEY>-<n>.toon` | Issue (`<KEY>-<number>`) | Issue (`<KEY>-<number>`; pull requests refused) | Plain issue (`<KEY>-<IID>`; merge requests, incidents, and work items refused) |
+| Status | Workflow state | List | Status with a type | Column with a state type | Open/closed and mapped labels | Open/closed and mapped labels, canceled included |
+| Tag | Label | Label | Label | Label | Label | Label |
+| Sprint | Cycle | Not supported | `current_cycle` (optional) | Not supported | Not supported | Not supported |
+| Parent | Parent issue | Not supported | `parent` | Parent issue | Sub-issue (`create --parent`) | Not supported |
+| Relations | Blocks / related | Not supported | `relations` | Blocks / related | Not supported | Not supported |
 
 ## License
 

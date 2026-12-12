@@ -16,6 +16,7 @@ describe("local init", () => {
 			"local",
 			"github",
 			"gitlab",
+			"itsaplan",
 		]);
 	});
 
