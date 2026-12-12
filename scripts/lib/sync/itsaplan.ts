@@ -13,7 +13,7 @@ export async function syncItsaplan(
 	options: SyncOptions,
 ) {
 	const target = itsaplanTargetOf(config);
-	await syncThroughAdapter(config, localConfig, options, {
+	return syncThroughAdapter(config, localConfig, options, {
 		sourceName: "It's a Plan",
 		sourceType: "itsaplan",
 		noun: { one: "issue", many: "issues" },

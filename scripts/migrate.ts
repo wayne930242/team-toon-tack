@@ -132,7 +132,9 @@ function parseArgs(args: string[]): MigrateArgs {
 		const arg = args[i];
 		if (arg === "--dry-run") {
 			parsed.dryRun = true;
-		} else if (arg === "--to-store") {
+			continue;
+		}
+		if (arg === "--to-store") {
 			parsed.to = "store";
 			continue;
 		}
