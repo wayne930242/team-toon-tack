@@ -13,7 +13,12 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { encode } from "@toon-format/toon";
-import { type Config, type StatusTransitions, withRetry } from "../../utils.js";
+import {
+	type Config,
+	type LocalConfig,
+	type StatusTransitions,
+	withRetry,
+} from "../../utils.js";
 import { writeFileAtomic } from "../atomic-file.js";
 import { buildConfig, buildLocalConfig } from "../config-builder.js";
 import {
@@ -225,34 +230,47 @@ export async function applySwitch(
 	}
 
 	// config.toon last: until it names Linear, a rerun can finish the switch
+	await writeSwitchedSettings(plan.config, plan.local, paths);
+	if (plan.no_current_user) {
+		paths.log(
+			"No Linear user matched current_user: local.toon now tracks all users. Set it with 'ttt init' or by hand.",
+		);
+	}
+}
+
+/**
+ * The switch's last step: local.toon, config.toon and, in a shared
+ * project, project.toon name the new source. Each file is written only
+ * when it does not hold its content yet, so a rerun finishes a crashed one.
+ */
+export async function writeSwitchedSettings(
+	nextConfig: Config,
+	nextLocal: LocalConfig,
+	paths: Pick<MigrateOptions, "configPath" | "localPath">,
+): Promise<void> {
 	const workspace = getPaths();
 	if (paths.configPath === path.join(workspace.personal, "config.toon")) {
 		const project = readProject(workspace.projectPath);
-		const { labels, ...config } = plan.config;
+		const { labels, ...config } = nextConfig;
 		await writePlanned(path.join(workspace.baseDir, "cache.toon"), { labels });
 		if (project) {
-			const next = projectSettings(plan.config, plan.local);
-			verifyPublishable(next, plan.config, plan.local);
+			const next = projectSettings(nextConfig, nextLocal);
+			verifyPublishable(next, nextConfig, nextLocal);
 			// Finishing a migration moves the project; it must not authorize credentials for the new destination.
-			const { project_target: _, ...local } = privateLocal(plan.local, next);
+			const { project_target: _, ...local } = privateLocal(nextLocal, next);
 			await writePlanned(paths.localPath, local);
 			await writePlanned(paths.configPath, privateConfig(config, next));
 			await writePlanned(workspace.projectPath, next);
 		} else {
 			await writePlanned(paths.localPath, {
-				...plan.local,
+				...nextLocal,
 				share_project: false,
 			});
 			await writePlanned(paths.configPath, config);
 		}
 	} else {
-		await writePlanned(paths.localPath, plan.local);
-		await writePlanned(paths.configPath, plan.config);
-	}
-	if (plan.no_current_user) {
-		paths.log(
-			"No Linear user matched current_user: local.toon now tracks all users. Set it with 'ttt init' or by hand.",
-		);
+		await writePlanned(paths.localPath, nextLocal);
+		await writePlanned(paths.configPath, nextConfig);
 	}
 }
 

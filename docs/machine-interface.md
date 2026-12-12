@@ -102,7 +102,7 @@ In the stdout document only string values are masked, never the keys of ttt's do
 An error on stderr shows its message and code only; any other object shows its kind only.
 Masked wherever they appear, in any string value (a title, a description, a comment, a label, a path, an error message, a prompt's message) and on stderr:
 
-- the values of `LINEAR_API_KEY`, `LINEAR_ACCESS_TOKEN`, `LINEAR_CLIENT_SECRET`, `TRELLO_API_KEY`, `TRELLO_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN`, `GITLAB_TOKEN`, and the other token variables `gh` and `glab` read;
+- the values of `LINEAR_API_KEY`, `LINEAR_ACCESS_TOKEN`, `LINEAR_CLIENT_SECRET`, `TRELLO_API_KEY`, `TRELLO_TOKEN`, `ITSAPLAN_API_KEY` (or the variable `itsaplan_api_key_env` names), `GH_TOKEN`, `GITHUB_TOKEN`, `GITLAB_TOKEN`, and the other token variables `gh` and `glab` read;
 - every value in `.ttt/.env`, every token a transport or the Linear OAuth flow read, and the base64 wire form of every Basic credential ttt builds;
 - each of these values URL-encoded, form-encoded, JSON-escaped, and base64-encoded.
 
@@ -170,7 +170,7 @@ These commands printed JSON before the envelope existed. On success they print t
 |-------|------|
 | `initialized` | boolean |
 | `aborted` | boolean, only when the overwrite was declined |
-| `source` | `linear`, `trello`, `local`, `github`, or `gitlab` |
+| `source` | `linear`, `trello`, `local`, `itsaplan`, `github`, or `gitlab` |
 | `team` | string |
 | `user` | string or string[] |
 | `shared` | boolean: `project.toon` is shared |

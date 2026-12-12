@@ -24,14 +24,16 @@ export function assertPersonalTarget(o: InitOptions, p: ProjectSettings): void {
 		);
 	if (
 		(o.repo !== undefined && o.repo !== source.github?.repo) ||
-		(o.project !== undefined && o.project !== source.gitlab?.project)
+		(o.project !== undefined &&
+			o.project !== (source.gitlab?.project ?? source.itsaplan?.project)) ||
+		(o.baseUrl !== undefined && o.baseUrl !== source.itsaplan?.base_url)
 	)
 		throw new TttError(
 			"refused",
 			"Requested repository or project differs from project.toon.",
 		);
 	// Compare stable IDs (or the local board key), not editable display names.
-	const team = forge ? undefined : p.teams[p.team].id;
+	const team = forge || source.itsaplan ? undefined : p.teams[p.team].id;
 	if (
 		(o.team !== undefined && o.team !== team) ||
 		(o.teamId !== undefined && (source.type !== "trello" || o.teamId !== team))

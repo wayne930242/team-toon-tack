@@ -120,9 +120,10 @@ export type MigrateOptions = Omit<MigrateRequest, "open"> & MigrateSources;
  */
 export async function migrateToLinear(request: MigrateRequest): Promise<void> {
 	if (request.dryRun) {
-		if (await readMarker()) {
+		const marker = await readMarker();
+		if (marker) {
 			request.log(
-				`A migration to Linear is running or did not finish (${markerPath()}); if none runs, 'ttt migrate --to linear' finishes it.`,
+				`A migration to ${marker.to === "itsaplan" ? "It's a Plan" : "Linear"} is running or did not finish (${markerPath()}); if none runs, 'ttt migrate --to ${marker.to ?? "linear"}' finishes it.`,
 			);
 			return;
 		}
@@ -169,6 +170,12 @@ async function runMarkedRun(request: MigrateRequest): Promise<void> {
 	// One an earlier run left without a plan wrote nothing of the switch:
 	// this run starts over under its own
 	const earlier = await readMarker();
+	// Another target's run owns the marker: never take its switch over
+	if (earlier && earlier.to !== "linear") {
+		throw new MigrateBusyError(
+			`A migration to ${earlier.to} is running or did not finish (${markerPath()}); finish it with 'ttt migrate --to ${earlier.to}' first.`,
+		);
+	}
 	const plan = verifiedPlan(earlier);
 	if (!plan) {
 		await writeMarker({
