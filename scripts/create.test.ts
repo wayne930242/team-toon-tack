@@ -162,6 +162,7 @@ test("non-interactive Trello create adds the one real card to cycle data", async
 			status: "Proposed",
 			localStatus: "pending",
 			assignee: null,
+			trelloMemberIds: ["member-1"],
 			priority: 0,
 			labels: ["Governance"],
 			description: "Created through ttt",
