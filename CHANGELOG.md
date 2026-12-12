@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.2.1
+
+- `ttt show <id> --remote --toon` and `ttt pickup <id> --toon` now include the source priority in `ticket.priority` (`data.ticket.priority` with `--json`), including `0` when no priority is set.
+- `ttt show <id> --remote --toon` 和 `ttt pickup <id> --toon` 現在會在 `ticket.priority` 回傳來源的優先序（加上 `--json` 時為 `data.ticket.priority`），未設定時回傳 `0`。
+
 ## 4.2.0
 
 - A bound ticket’s `remote.cache.mine` is `true` when any assignee is one of your configured identities and `false` when all assignees are other people. An unassigned ticket has no `mine` field. Refreshing a record replaces the previous value. For Trello, ttt matches assignees by board member ID and stores that ID in `remote.cache.assignee`. Sync no longer creates records for cards assigned only to other members.

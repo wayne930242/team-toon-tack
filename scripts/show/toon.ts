@@ -49,6 +49,7 @@ export function ticketDocument(
 		title: issue.title,
 		status: issue.status,
 		state: stateOf(issue.status, statuses),
+		priority: issue.priority,
 		labels: issue.labels,
 		assignees: issue.assignees,
 		url: issue.url ?? "",

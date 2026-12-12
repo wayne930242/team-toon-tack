@@ -250,6 +250,9 @@ GitHub、GitLab 與 Trello `--resolve` 印的是 [3.22 以前的文件](#322-以
 | 單張票 | `{ "remote", "local", "ticket": FullTicket, "risk"? }` |
 | `<id> --remote --toon` | `{ "ticket", "comments", "handoffs", "risk"? }`：TOON 文件的欄位 |
 
+`<id> --remote --toon` 的 `ticket.priority` 是從來源讀取的優先序，以數字表示：`0`（未設定）、`1`（緊急）、`2`（高）、`3`（中）或 `4`（低）。
+加上 `--json` 時，從 `data.ticket.priority` 讀取同一個數值。
+
 `risk` 是交接或補申報留言中最新的可信申報。找不到時，不回傳這個欄位。
 
 ### `pickup`
