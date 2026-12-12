@@ -54,7 +54,7 @@ test("ttt capabilities --toon names the version, features, sources, and the work
 			"work-store",
 			"create-item",
 		],
-		sources: ["linear", "trello", "local", "github", "gitlab"],
+		sources: ["linear", "trello", "local", "github", "gitlab", "itsaplan"],
 		workspace: {
 			source: "github",
 			name: "GitHub",
