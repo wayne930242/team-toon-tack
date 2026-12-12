@@ -251,6 +251,8 @@ GitHub、GitLab 與 Trello `--resolve` 印的是 [3.22 以前的文件](#322-以
 | `<id> --remote --toon` | `{ "ticket", "comments", "handoffs", "risk"? }`：TOON 文件的欄位 |
 
 `<id> --remote --toon` 的 `ticket.priority` 是從來源讀取的優先序，以數字表示：`0`（未設定）、`1`（緊急）、`2`（高）、`3`（中）或 `4`（低）。
+Trello 的優先序由 ttt 依卡片標籤判斷。
+GitHub 和 GitLab 的票沒有可供 ttt 讀取的優先序欄位，因此一律回傳 `0`。
 加上 `--json` 時，從 `data.ticket.priority` 讀取同一個數值。
 
 `risk` 是交接或補申報留言中最新的可信申報。找不到時，不回傳這個欄位。

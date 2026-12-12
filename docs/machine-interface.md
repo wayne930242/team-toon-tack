@@ -251,6 +251,8 @@ A failed ticket sets the exit code from its own `code`. A ticket whose work-stor
 | `<id> --remote --toon` | `{ "ticket", "comments", "handoffs", "risk"? }`: the fields of the TOON document |
 
 For `<id> --remote --toon`, `ticket.priority` is the numeric priority read from the source: `0` (none), `1` (urgent), `2` (high), `3` (medium), or `4` (low).
+For Trello, ttt derives the priority from the card’s labels.
+The GitHub and GitLab adapters have no priority field to read, so they always return `0`.
 With `--json`, the same number appears at `data.ticket.priority`.
 
 `risk` is the latest trusted declaration from a handoff or a declaration comment. It is absent if none was found.

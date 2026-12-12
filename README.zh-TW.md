@@ -482,7 +482,7 @@ ttt show --remote --query "print layout" --status Done  # 用關鍵字找已完�
 `--status Backlog` 會解除遠端的週期限制；Trello 沒有週期，`--any-cycle` 對它沒有作用。
 在本機看板上，`--remote` 直接讀看板，不讀快取。
 
-`ttt show <id> --remote --toon` 為程式印出一份 TOON 文件：`ticket`（id、標題、狀態、`state` 為 open 或 closed、標籤、負責人、網址、描述）、`comments`（id、使用者、建立時間、內文），由舊到新，以及 `handoffs`：留言裡的[交接](#ttt-handoff)區塊，由新到舊。
+`ttt show <id> --remote --toon` 為程式印出一份 TOON 文件：`ticket`（id、標題、狀態、`state` 為 open 或 closed、優先序 `priority`、標籤、負責人、網址、描述）、`comments`（id、使用者、建立時間、內文），由舊到新，以及 `handoffs`：留言裡的[交接](#ttt-handoff)區塊，由新到舊。
 進度訊息寫到 stderr，stdout 只有這份文件。
 
 ### `ttt comment`

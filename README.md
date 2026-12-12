@@ -481,7 +481,7 @@ With `--creator` and no `--user`, the search is not scoped by assignee.
 `--status Backlog` lifts the remote cycle filter; `--any-cycle` has no effect on Trello, which has no cycles.
 On a local board, `--remote` reads the board rather than the cache.
 
-`ttt show <id> --remote --toon` prints one TOON document for programs: `ticket` (id, title, status, `state` open or closed, labels, assignees, url, description) and `comments` (id, user, createdAt, body), oldest first, and `handoffs`, the comments' [handoff](#ttt-handoff) blocks, newest first.
+`ttt show <id> --remote --toon` prints one TOON document for programs: `ticket` (id, title, status, `state` open or closed, `priority`, labels, assignees, url, description) and `comments` (id, user, createdAt, body), oldest first, and `handoffs`, the comments' [handoff](#ttt-handoff) blocks, newest first.
 Progress messages go to stderr, so stdout holds the document only.
 
 ### `ttt comment`
