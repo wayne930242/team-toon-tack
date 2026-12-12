@@ -393,6 +393,25 @@ test("ttt show --help documents the comments in a plain --remote ticket read", a
 	);
 });
 
+for (const json of [false, true]) {
+	for (const priority of [0, 1, 2, 3, 4]) {
+		test(`ttt show --remote --toon${json ? " --json" : ""} reads source priority ${priority} with cached priority 3`, async () => {
+			const issue = { state: "s-todo", priority };
+			const ws = makeLinearWorkspace({ "MP-1": issue });
+			const run = await runCli(ws, "../bin/cli.ts", [
+				"show",
+				"MP-1",
+				"--remote",
+				"--toon",
+				...(json ? ["--json"] : []),
+			]);
+			assert.equal(run.exitCode, 0, run.stderr);
+			const doc = json ? JSON.parse(run.stdout).data : decode(run.stdout);
+			assert.equal(doc.ticket.priority, priority);
+		});
+	}
+}
+
 test("ttt show <id> --remote --toon prints the ticket and its comments as one TOON document", async () => {
 	const ws = makeGitHubWorkspace(
 		{
@@ -417,6 +436,7 @@ test("ttt show <id> --remote --toon prints the ticket and its comments as one TO
 	assert.equal(out.ticket.title, "Fix the dice roller");
 	assert.equal(out.ticket.status, "status: in progress");
 	assert.equal(out.ticket.state, "open");
+	assert.equal(out.ticket.priority, 0);
 	assert.deepEqual(out.ticket.labels, ["bug", "status: in progress"]);
 	assert.deepEqual(out.ticket.assignees, ["wayne930242", "octocat"]);
 	assert.equal(out.ticket.url, "https://github.com/wayne930242/skald/issues/3");
