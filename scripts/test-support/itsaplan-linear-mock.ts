@@ -6,3 +6,6 @@
  */
 import "./linear-mock.js";
 import "./itsaplan-mock.js";
+
+// Read at each request: the It's a Plan fake hands other hosts to Linear's
+process.env.MOCK_ITSAPLAN_PASS_THROUGH = "1";

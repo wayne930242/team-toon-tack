@@ -1,16 +1,18 @@
 /**
  * Preloaded (`bun --preload`) into CLI subprocesses so they talk to a fake
- * It's a Plan REST API at https://plan.test/api. Requests to any other host
- * go to the fetch that was there before (the fake Linear, when it is
- * preloaded first). Each request is appended to MOCK_ITSAPLAN_LOG as one
- * JSON line `{ method, path, body, key }`, `key` being whether the right
- * x-api-key came along.
+ * It's a Plan REST API at https://plan.test/api. Each request is appended
+ * to MOCK_ITSAPLAN_LOG as one JSON line `{ method, path, body, key }`,
+ * `key` being whether the right x-api-key came along.
  *
  * MOCK_ITSAPLAN_STATE names a JSON file holding one project (see
  * ItsaplanMockState); writes go back to it, so several CLI processes share
  * one fake instance. The key it takes is MOCK_ITSAPLAN_KEY (default
  * test-itsaplan-key); another one is answered as the real API does: /me
  * with `authenticated: false`, every other route with a 401.
+ *
+ * A request to any other host is logged as `{ method, path: <url>,
+ * foreign: true, sentKey }` and answered with a 502, never sent on, unless
+ * MOCK_ITSAPLAN_PASS_THROUGH is set (itsaplan-linear-mock.ts sets it).
  *
  * Failure switches: MOCK_ITSAPLAN_FAIL="<METHOD> <path regex>=<status>,..."
  * answers matching requests with that status; MOCK_ITSAPLAN_REDIRECT=1
@@ -44,6 +46,9 @@ export interface MockItsaplanIssue {
 	labelIds?: number[];
 	createdAt?: string;
 	comments?: MockItsaplanComment[];
+	/** Moved to the project with this key; GET by `formerNumber` finds it */
+	projectKey?: string;
+	formerNumber?: number;
 }
 
 export interface ItsaplanMockState {
@@ -93,7 +98,7 @@ function json(body: unknown, status = 200): Response {
 const fail = (status: number, error: string) => json({ error }, status);
 
 function identifier(state: ItsaplanMockState, issue: MockItsaplanIssue) {
-	return `${state.project.key}-${issue.number}`;
+	return `${issue.projectKey ?? state.project.key}-${issue.number}`;
 }
 
 function ref(state: ItsaplanMockState, id: number | null | undefined) {
@@ -191,7 +196,7 @@ function respond(
 			});
 		}
 		if (method === "GET" && rest === "/issues") {
-			let issues = [...state.issues];
+			let issues = state.issues.filter((i) => !i.projectKey);
 			const column = query.get("columnId");
 			if (column) issues = issues.filter((i) => i.columnId === Number(column));
 			const assignee = query.get("assigneeUserId");
@@ -229,7 +234,12 @@ function respond(
 		}
 		const n = /^\/issues\/(\d+)$/.exec(rest);
 		if (method === "GET" && n) {
-			const issue = state.issues.find((i) => i.number === Number(n[1]));
+			// An old number of a moved issue resolves to it, as the API does
+			const issue = state.issues.find(
+				(i) =>
+					(i.number === Number(n[1]) && !i.projectKey) ||
+					i.formerNumber === Number(n[1]),
+			);
 			return issue ? json(full(state, issue)) : fail(404, "Issue not found");
 		}
 		if (method === "POST" && rest === "/labels") {
@@ -293,12 +303,14 @@ function respond(
 				kind === "blocked_by"
 					? [target, issue.id, "blocks"]
 					: [issue.id, target, kind];
+			// A pair linked with this kind in either direction is a 409, as
+			// the API answers (the inverse of a blocks link contradicts it)
 			if (
 				state.links.some(
 					(l) =>
 						l.kind === stored &&
 						((l.source === source && l.target === to) ||
-							(stored === "relates" && l.source === to && l.target === source)),
+							(l.source === to && l.target === source)),
 				)
 			)
 				return fail(409, "These issues are already linked");
@@ -319,8 +331,20 @@ const previous = globalThis.fetch;
 
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 	const url = new URL(String(input));
-	if (url.origin !== MOCK_ORIGIN) return previous(input, init);
 	const method = init?.method ?? "GET";
+	if (url.origin !== MOCK_ORIGIN) {
+		// Under the fake Linear (itsaplan-linear-mock.ts) its requests go on
+		if (process.env.MOCK_ITSAPLAN_PASS_THROUGH) return previous(input, init);
+		// Any other host never reaches the network: logged, then refused
+		if (process.env.MOCK_ITSAPLAN_LOG) {
+			const sentKey = new Headers(init?.headers).has("x-api-key");
+			appendFileSync(
+				process.env.MOCK_ITSAPLAN_LOG,
+				`${JSON.stringify({ method, path: url.href, foreign: true, sentKey })}\n`,
+			);
+		}
+		return fail(502, `Unmocked host ${url.host}`);
+	}
 	const path = url.pathname.startsWith(PREFIX)
 		? url.pathname.slice(PREFIX.length)
 		: url.pathname;

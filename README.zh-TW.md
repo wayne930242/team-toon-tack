@@ -793,7 +793,7 @@ ttt capabilities --toon   # 同樣內容，輸出為一份 TOON 文件
 
 Linux 與 macOS 的個人設定放在 `$XDG_CONFIG_HOME/ttt`（預設 `~/.config/ttt`）；Windows 放在 `%APPDATA%\ttt`。各平台均可用 `TTT_CONFIG_HOME` 指定位置。子目錄 `projects/<hash>/` 按主工作目錄在磁碟上的實際路徑區分，只讀檔案、不執行 `git`：同一儲存庫登錄的 Git worktree 與 submodule 都共用主（上層）專案的目錄，另一份 clone 則有自己的設定；本身有 `.ttt/` 的 submodule 也有自己的目錄（它的 worktree 共用這個目錄）。其中的 `work/` 就是工作存放區。ttt 3 以舊雜湊存放的設定會搬過來一次。`config.toon` 放使用者名單與來源的私人資料；不共用專案時，專案設定也放在這裡。`local.toon` 放 `current_user`、認證方式、權杖變數名稱、共用選擇與已確認的連線目標。選用的 `.env` 在同一目錄。Unix 上個人檔案權限為 `0600`、目錄為 `0700`；Windows 繼承目錄的存取權限。
 
-複製儲存庫後，執行 `ttt init`，為畫面上的目標設定個人身分與憑證。非互動設定若連到自架 forge，還需指定 `--host`。共用檔的目標一旦改變，ttt 就會停止連線，直到你再用 `ttt init` 確認。舊有 `.ttt/config.toon`、`local.toon` 與 `.env` 仍可使用；執行 `ttt init --share-project` 可移轉未受 Git 追蹤的個人檔案。依提示確認目標；非互動模式須明確指定儲存庫、專案、團隊或看板，自架 forge 另需指定 `--host`。移轉後舊檔仍由 Git 忽略。整合程式可用 `ttt config paths --json` 取得實際路徑，無須自行判斷新舊配置。
+複製儲存庫後，執行 `ttt init`，為畫面上的目標設定個人身分與憑證。非互動設定若連到自架 forge，還需指定 `--host`；It's a Plan 則須以 `--base-url` 指定與共用檔相同的網址，因為 API 金鑰會送到該位址。共用檔的目標一旦改變，ttt 就會停止連線，直到你再用 `ttt init` 確認。舊有 `.ttt/config.toon`、`local.toon` 與 `.env` 仍可使用；執行 `ttt init --share-project` 可移轉未受 Git 追蹤的個人檔案。依提示確認目標；非互動模式須明確指定儲存庫、專案、團隊或看板，自架 forge 另需指定 `--host`。移轉後舊檔仍由 Git 忽略。整合程式可用 `ttt config paths --json` 取得實際路徑，無須自行判斷新舊配置。
 
 ### 環境變數
 

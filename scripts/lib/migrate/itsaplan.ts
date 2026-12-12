@@ -26,7 +26,10 @@ import type {
 	StatusTransitions,
 	TaskSourceType,
 } from "../../utils.js";
-import { itsaplanPriority } from "../adapters/itsaplan-adapter.js";
+import {
+	itsaplanLinkHolds,
+	itsaplanPriority,
+} from "../adapters/itsaplan-adapter.js";
 import {
 	DEFAULT_ITSAPLAN_KEY_ENV,
 	type ItsaplanClient,
@@ -104,6 +107,8 @@ interface RelationEntry {
 	to: string;
 	type: "blocks" | "related";
 	done?: boolean;
+	/** Not carried: the project holds the opposite link */
+	skipped?: boolean;
 }
 
 /** The switch, planned once every create succeeded. */
@@ -391,6 +396,25 @@ function commentBody(
 	return `*${who}${comment.createdAt.slice(0, 10)}, from ${issue.id}:*\n\n${comment.body}`;
 }
 
+/** The most characters It's a Plan takes in a description or a comment. */
+export const ITSAPLAN_TEXT_LIMIT = 50_000;
+
+/** Text It's a Plan would refuse, named before anything is written. */
+function overLimit(issues: SourceIssue[]): string[] {
+	const found: string[] = [];
+	for (const issue of issues) {
+		if (describe(issue).length > ITSAPLAN_TEXT_LIMIT) {
+			found.push(`${issue.id} (description)`);
+		}
+		for (const comment of issue.comments ?? []) {
+			if (commentBody(issue, comment).length > ITSAPLAN_TEXT_LIMIT) {
+				found.push(`${issue.id} (comment ${comment.id})`);
+			}
+		}
+	}
+	return found;
+}
+
 function describe(issue: SourceIssue): string {
 	const text = issue.description?.trimEnd();
 	return text
@@ -509,6 +533,12 @@ async function copy(
 	log(
 		`  Each issue's description ends with '${provenance("<id>")}'; the source is left as it is.`,
 	);
+	const tooLong = overLimit(read.issues);
+	if (tooLong.length > 0) {
+		throw new MigrateError(
+			`It's a Plan takes at most ${ITSAPLAN_TEXT_LIMIT} characters in a description or a comment (the description with its provenance line, a comment with its author line); shorten these first: ${tooLong.join(", ")}. Nothing was written.`,
+		);
+	}
 	if (request.dryRun) {
 		log(`\nDry run: nothing was written to It's a Plan or to .ttt.`);
 		return;
@@ -656,20 +686,24 @@ async function copy(
 		}
 	}
 
-	// Relations; one already there is what was asked for
+	// Relations. A 409 is this link (an earlier run's) or its opposite,
+	// which contradicts it: read back, the first holds, the second is left
 	for (const relation of journal.relations) {
 		if (relation.done) continue;
 		const from = entryOf(relation.from)?.id;
 		const to = entryOf(relation.to)?.id;
 		if (!from || !to) continue;
+		const kind = relation.type === "blocks" ? "blocks" : "relates";
 		try {
-			await client.addLink(
-				from,
-				to,
-				relation.type === "blocks" ? "blocks" : "relates",
-			);
+			await client.addLink(from, to, kind);
 		} catch (error) {
 			if ((error as { status?: number }).status !== 409) throw error;
+			if (!(await itsaplanLinkHolds(client, from, to, kind))) {
+				relation.skipped = true;
+				log(
+					`  Not carried: ${relation.from} ${relation.type} ${relation.to} (the project holds the opposite link)`,
+				);
+			}
 		}
 		relation.done = true;
 		await save();
@@ -713,8 +747,9 @@ async function copy(
 
 /**
  * The issue an earlier run created for `issue` but never recorded: among
- * the project's newest, the one with its title whose description ends with
- * its provenance line.
+ * the project's newest, the one whose description ends with its
+ * provenance line. The title only orders the reads (same title first): it
+ * may have been changed since.
  */
 async function findCreated(
 	client: ItsaplanClient,
@@ -727,7 +762,11 @@ async function findCreated(
 		includeArchived: "true",
 		limit: 100,
 	});
-	for (const hit of recent.filter((h) => h.title === issue.title)) {
+	const ordered = [
+		...recent.filter((h) => h.title === issue.title),
+		...recent.filter((h) => h.title !== issue.title),
+	];
+	for (const hit of ordered) {
 		const full = await client.issue(hit.id);
 		if (full.description.trimEnd().endsWith(provenance(issue.id))) {
 			return { id: full.id, identifier: full.identifier };

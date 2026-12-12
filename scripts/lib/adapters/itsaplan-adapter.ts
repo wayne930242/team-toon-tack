@@ -53,6 +53,27 @@ export interface ItsaplanTarget {
 	webUrl?: string;
 }
 
+/**
+ * Whether issue `from` holds the link `kind` to `to`, read back after a 409:
+ * the API answers one for this link and for its opposite alike.
+ */
+export async function itsaplanLinkHolds(
+	client: ItsaplanClient,
+	from: number,
+	to: number,
+	kind: "blocks" | "blocked_by" | "relates",
+): Promise<boolean> {
+	const issue = await client.issue(from);
+	return (issue.links ?? []).some(
+		(link) =>
+			link.issue?.id === to &&
+			(kind === "relates"
+				? link.kind === "relates"
+				: link.kind === "blocks" &&
+					link.direction === (kind === "blocks" ? "outward" : "inward")),
+	);
+}
+
 /** A project key and issue number in any case: MKT-42, mk2-7. */
 export const ITSAPLAN_TICKET_ID = /^[A-Z][A-Z0-9]*-\d+$/i;
 
@@ -340,6 +361,11 @@ export class ItsaplanAdapter implements TaskSourceAdapter {
 				this.target.project,
 				Number(match[2]),
 			);
+			// An old number of an issue moved to another project resolves to
+			// it there: that issue is no longer this project's KEY-n
+			if (!issue.identifier.toUpperCase().startsWith(`${this.target.key}-`)) {
+				return null;
+			}
 			return await this.withComments(issue);
 		} catch (error) {
 			if (isItsaplanAbsent(error)) return null;
@@ -477,17 +503,24 @@ export class ItsaplanAdapter implements TaskSourceAdapter {
 		relatedSourceId: string,
 	): Promise<SourceWrite> {
 		try {
-			await this.client.addLink(
-				issueNumber(sourceId),
-				issueNumber(relatedSourceId),
-				LINK_KINDS[type],
-			);
+			const from = issueNumber(sourceId);
+			const to = issueNumber(relatedSourceId);
+			try {
+				await this.client.addLink(from, to, LINK_KINDS[type]);
+			} catch (error) {
+				// A 409 is this link, or its opposite: only the first holds
+				if ((error as { status?: number }).status !== 409) throw error;
+				if (
+					!(await itsaplanLinkHolds(this.client, from, to, LINK_KINDS[type]))
+				) {
+					throw new TttError(
+						"refused",
+						"It's a Plan already links these issues the other way round; remove that link there first.",
+					);
+				}
+			}
 			return { success: true };
 		} catch (error) {
-			// The link is there already: what was asked for holds
-			if ((error as { status?: number }).status === 409) {
-				return { success: true };
-			}
 			return failedWrite(error);
 		}
 	}

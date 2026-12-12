@@ -382,7 +382,8 @@ GITLAB SOURCE (plain issues of one project, statuses from its labels):
   read from the plan; edit source.gitlab.multi_assignee if it is wrong.
 
 IT'S A PLAN SOURCE (one project's issues; its columns are the statuses):
-  --base-url <url>      The REST API root, https (e.g. https://plan.example.com/api)
+  --base-url <url>      The REST API root, https (e.g. https://plan.example.com/api);
+                        with a shared project.toon, -y needs it to match there
   --project <ref>       The project's ref, <team>.<KEY> (e.g. acme.MKT)
   --api-key-env <NAME>  The variable holding your API key (default:
                         ITSAPLAN_API_KEY), in the environment or .ttt/.env;

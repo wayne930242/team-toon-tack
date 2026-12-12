@@ -178,14 +178,16 @@ export async function personalOptions(
 		(!o.force ||
 			!(repo
 				? o.repo
-				: project
-					? o.project
-					: p.source.type === "trello"
-						? o.teamId
-						: o.team))
+				: plan
+					? o.project && o.baseUrl
+					: project
+						? o.project
+						: p.source.type === "trello"
+							? o.teamId
+							: o.team))
 	)
 		throw new Error(
-			"Project target changed. Reconfirm with ttt init --force and a matching --repo, --project (GitLab, It's a Plan), --team-id (Trello), or --team.",
+			"Project target changed. Reconfirm with ttt init --force and a matching --repo, --project (GitLab), --project and --base-url (It's a Plan), --team-id (Trello), or --team.",
 		);
 	console.error(`Personal credentials will be used for: ${target}`);
 	if (

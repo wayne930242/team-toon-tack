@@ -3,7 +3,7 @@
  * the fake REST API in test-support/itsaplan-mock.ts.
  */
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { decode } from "@toon-format/toon";
 import { EXIT_CODES } from "./lib/machine/index.js";
@@ -246,6 +246,59 @@ describe("It's a Plan source", () => {
 		const comment = await runCli(ws, "comment.ts", ["MKT-2", "-m", "On it"]);
 		expect(comment.exitCode, comment.stderr).toBe(0);
 		expect(issueOf(ws, 2).comments?.map((c) => c.body)).toEqual(["On it"]);
+	}, 30_000);
+
+	test("a relation the project holds already passes; its opposite, which the API also answers 409, is refused", async () => {
+		const ws = makeItsaplanWorkspace(SEED(), { localIds: ["MKT-1", "MKT-2"] });
+		const state = readItsaplanState(ws.statePath);
+		// MKT-1 blocks MKT-2
+		state.links.push({ id: 900, source: 101, target: 102, kind: "blocks" });
+		writeFileSync(ws.statePath, JSON.stringify(state));
+
+		for (const args of [
+			["MKT-1", "--blocks", "MKT-2"],
+			["MKT-2", "--blocked-by", "MKT-1"],
+		]) {
+			const same = await runCli(ws, "edit.ts", [...args, "--no-interactive"]);
+			expect(same.exitCode, `${args.join(" ")}: ${same.stderr}`).toBe(0);
+		}
+		const opposite = await runCli(ws, "edit.ts", [
+			"MKT-2",
+			"--blocks",
+			"MKT-1",
+			"--no-interactive",
+		]);
+		expect(opposite.exitCode).toBe(EXIT_CODES.refused);
+		expect(opposite.stderr).toContain("other way round");
+		expect(readItsaplanState(ws.statePath).links).toHaveLength(1);
+	}, 30_000);
+
+	test("an old number of an issue moved to another project is not this project's issue", async () => {
+		const ws = makeItsaplanWorkspace([
+			...SEED(),
+			{
+				id: 105,
+				number: 9,
+				projectKey: "OPS",
+				formerNumber: 5,
+				title: "Moved away",
+				columnId: 2,
+			},
+		]);
+		for (const id of ["MKT-5", "5"]) {
+			const run = await runCli(ws, "show.ts", [id, "--remote"]);
+			expect({ id, exitCode: run.exitCode }).toEqual({
+				id,
+				exitCode: EXIT_CODES.not_found,
+			});
+			expect(run.stdout).not.toContain("Moved away");
+			// Refused on the answer, not before asking
+			expect(
+				(run.requests as Logged[]).some(
+					(r) => r.path === "/projects/acme.MKT/issues/5",
+				),
+			).toBe(true);
+		}
 	}, 30_000);
 
 	test("cancel moves to the canceled column, and refuses before any request without one", async () => {

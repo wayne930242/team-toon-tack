@@ -311,6 +311,84 @@ describe("ttt migrate --to itsaplan", () => {
 		expect(await source(ws, true)).toBe("itsaplan");
 	}, 120_000);
 
+	test("an issue renamed in It's a Plan after its create's answer was lost is found by its provenance line", async () => {
+		const ws = await boardWithIssues();
+		const lost = await runLocal(
+			ws,
+			"migrate.ts",
+			["--to", "itsaplan", ...TARGET],
+			{ MOCK_ITSAPLAN_LOSE_CREATE: "2" },
+		);
+		expect(lost.exitCode).toBe(EXIT_CODES.network);
+		// Someone renames the unrecorded issue before the rerun
+		const statePath = path.join(path.dirname(ws.logPath), "mock-itsaplan.json");
+		const state = planState(ws);
+		const unrecorded = state.issues[1];
+		unrecorded.title = "Renamed by hand";
+		writeFileSync(statePath, JSON.stringify(state));
+
+		const rerun = await runLocal(ws, "migrate.ts", [
+			"--to",
+			"itsaplan",
+			...TARGET,
+		]);
+		expect(rerun.exitCode, rerun.stderr).toBe(0);
+		const issues = planState(ws).issues;
+		expect(issues).toHaveLength(3);
+		expect(issues.find((i) => i.id === unrecorded.id)?.title).toBe(
+			"Renamed by hand",
+		);
+	}, 120_000);
+
+	test("a blocks link whose opposite the project already holds is reported, not carried", async () => {
+		const ws = await boardWithIssues();
+		// MP-2 blocks MP-3 already; now MP-3 blocks MP-2 too
+		const edit = await runLocal(ws, "edit.ts", [
+			"MP-3",
+			"--blocks",
+			"MP-2",
+			"--no-interactive",
+		]);
+		expect(edit.exitCode, edit.stderr).toBe(0);
+		const run = await runLocal(ws, "migrate.ts", [
+			"--to",
+			"itsaplan",
+			...TARGET,
+		]);
+		expect(run.exitCode, run.stderr).toBe(0);
+		expect(run.stdout).toMatch(
+			/Not carried: MP-\d blocks MP-\d \(the project holds the opposite link\)/,
+		);
+		expect(planState(ws).links).toHaveLength(1);
+	}, 120_000);
+
+	test("a description or comment over It's a Plan's 50,000 characters is refused before anything is written", async () => {
+		const ws = withPlan(await makeLocalWorkspace());
+		const created = await runLocal(ws, "create.ts", [
+			"-t",
+			"Long one",
+			"-d",
+			"x".repeat(50_000),
+			"--no-interactive",
+		]);
+		expect(created.exitCode, created.stderr).toBe(0);
+		for (const extra of [["--dry-run"], []]) {
+			const run = await runLocal(ws, "migrate.ts", [
+				"--to",
+				"itsaplan",
+				...TARGET,
+				...extra,
+			]);
+			expect(run.exitCode, extra.join(" ")).toBe(EXIT_CODES.refused);
+			expect(run.stderr).toContain("MP-1 (description)");
+			expect(
+				(run.requests as Logged[]).filter((r) => r.method !== "GET"),
+			).toEqual([]);
+		}
+		expect(planState(ws).issues).toEqual([]);
+		expect(await source(ws, true)).toBe("local");
+	}, 120_000);
+
 	test("refuses another project than the one an unfinished run copied to", async () => {
 		const ws = await boardWithIssues();
 		const lost = await runLocal(
