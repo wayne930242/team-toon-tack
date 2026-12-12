@@ -741,7 +741,7 @@ ttt capabilities --toon   # 同樣內容，輸出為一份 TOON 文件
 ```
 
 它只讀已安裝的版本與工作區設定，不連到任務來源，也不寫入檔案。
-`--toon` 印出 `ttt`（版本）、`features`（`capabilities`、`show-toon`、`comment-file`、`comment-read`、`attachments`、`handoff`、`json`、`risk-declaration`）、`sources`，以及 `workspace`：來源、forge 上的專案、代碼與 `auth`，還有來源的能力（`claims`、`reviews`、`cancels` 等）。不在工作區內時，`workspace` 為 `null`。
+`--toon` 印出 `ttt`（版本）、`features`（`capabilities`、`show-toon`、`comment-file`、`comment-read`、`attachments`、`handoff`、`json`、`risk-declaration`、`work-store`、`create-item`）、`sources`，以及 `workspace`：來源、forge 上的專案、代碼與 `auth`，還有來源的能力（`claims`、`reviews`、`cancels` 等）。不在工作區內時，`workspace` 為 `null`。
 
 ## 設定
 

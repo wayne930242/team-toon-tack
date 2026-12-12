@@ -2,7 +2,7 @@
 
 ## 4.2.0 (unreleased)
 
-- A bound ticket’s `remote.cache.mine` is `true` when any assignee is one of your configured identities and `false` when all assignees are other people. An unassigned ticket has no `mine` field. Refreshing a record replaces the previous value.
+- A bound ticket’s `remote.cache.mine` is `true` when any assignee is one of your configured identities and `false` when all assignees are other people. An unassigned ticket has no `mine` field. Refreshing a record replaces the previous value. For Trello, ttt matches assignees by board member ID and stores that ID in `remote.cache.assignee`. Sync no longer creates records for cards assigned only to other members.
 - `ttt capabilities` now lists `work-store` and `create-item` so callers can check for bound ticket records and `ttt create --item` before using them.
 
 ## 4.1.0

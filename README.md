@@ -740,7 +740,7 @@ ttt capabilities --toon   # The same as one TOON document
 ```
 
 It reads the installed version and workspace settings without contacting the source or writing files.
-`--toon` prints `ttt` (the version), `features` (`capabilities`, `show-toon`, `comment-file`, `comment-read`, `attachments`, `handoff`, `json`, `risk-declaration`), `sources`, and `workspace`: the source, its project, key, and `auth` on a forge, and its capabilities (`claims`, `reviews`, `cancels`, and the rest). Outside a workspace, `workspace` is `null`.
+`--toon` prints `ttt` (the version), `features` (`capabilities`, `show-toon`, `comment-file`, `comment-read`, `attachments`, `handoff`, `json`, `risk-declaration`, `work-store`, `create-item`), `sources`, and `workspace`: the source, its project, key, and `auth` on a forge, and its capabilities (`claims`, `reviews`, `cancels`, and the rest). Outside a workspace, `workspace` is `null`.
 
 ## Configuration
 
