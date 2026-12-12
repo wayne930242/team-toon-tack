@@ -5,7 +5,13 @@
  * no source.
  */
 import type { Remote, StoreInfo } from "@weihung1017/work-store";
-import type { Config, LocalConfig, Task } from "../../utils.js";
+import {
+	type Config,
+	getCurrentUserKeys,
+	getUserIdentities,
+	type LocalConfig,
+	type Task,
+} from "../../utils.js";
 import type { SourceIssue, TicketRef } from "../adapters/types.js";
 import { assigneeFields } from "../remote-task.js";
 import {
@@ -28,6 +34,8 @@ export interface TicketFacts {
 	priority?: number;
 	/** Who stands for the ticket: the current user among its assignees, else the first */
 	assignee?: string;
+	/** Present exactly when the source assigns the ticket to someone. */
+	mine?: boolean;
 	url?: string;
 	/** When the source created the ticket (D6 ranking) */
 	created?: string;
@@ -77,6 +85,38 @@ export function closedAs(type: string | undefined): "done" | "dropped" | null {
 	return null;
 }
 
+/** Trello identifies members by id, never by email. Keep this comparison local
+ * to the work store: it does not change a command's source or cycle filter. */
+function ownership(
+	owners: Pick<SourceIssue, "assignees" | "assigneeEmail" | "trelloMemberIds">,
+	me: string[],
+	config: Config,
+	localConfig: LocalConfig,
+) {
+	if (owners.trelloMemberIds) {
+		return assignedTo(
+			owners.trelloMemberIds,
+			undefined,
+			getCurrentUserKeys(localConfig)
+				.map((key) => config.users[key]?.id)
+				.filter((id): id is string => !!id),
+		);
+	}
+	return assignedTo(owners.assignees, owners.assigneeEmail, me);
+}
+
+function assignedTo(
+	assignees: string[],
+	assigneeEmail: string | undefined,
+	me: string[],
+) {
+	const { assignee } = assigneeFields({ assignees, assigneeEmail }, me);
+	return {
+		assignee,
+		mine: assignee ? me.some((id) => sameId(id, assignee)) : undefined,
+	};
+}
+
 /** The facts a source read gives; `me` are the user's owner identities. */
 export function factsOfIssue(
 	issue: SourceIssue,
@@ -93,7 +133,7 @@ export function factsOfIssue(
 		status: issue.status,
 		type: statusType(issue.status, config, localConfig, issue.statusType),
 		priority: issue.priority,
-		assignee: assigneeFields(issue, me).assignee,
+		...ownership(issue, me, config, localConfig),
 		url: issue.url,
 		created: issue.createdAt,
 		ref: issue.ref,
@@ -112,7 +152,16 @@ export function factsOfTask(
 		id: task.id,
 		title: task.title,
 		priority: task.priority,
-		assignee: task.assignee,
+		...ownership(
+			{
+				assignees: task.assignees ?? [],
+				assigneeEmail: task.assignee,
+				trelloMemberIds: task.trelloMemberIds,
+			},
+			getUserIdentities(config, localConfig),
+			config,
+			localConfig,
+		),
 		url: task.url,
 		ref: task.ref,
 		...over,
@@ -184,6 +233,7 @@ function cacheOf(
 		...(facts.type ? { type: facts.type } : {}),
 		...(facts.priority !== undefined ? { priority: facts.priority } : {}),
 		...(facts.assignee ? { assignee: facts.assignee } : {}),
+		...(facts.mine !== undefined ? { mine: facts.mine } : {}),
 		read: new Date(now).toISOString(),
 	};
 }
@@ -199,7 +249,7 @@ export const sameId = (a: string, b: string) =>
  */
 export function refreshedRemote(old: Remote, fresh: Remote): Remote {
 	const cache: Record<string, unknown> = { ...(old.cache ?? {}) };
-	for (const k of ["title", "status", "type", "priority", "assignee"]) {
+	for (const k of ["title", "status", "type", "priority", "assignee", "mine"]) {
 		delete cache[k];
 	}
 	return {
@@ -221,10 +271,11 @@ export function releasedFacts(
 	facts: TicketFacts,
 	outcome: { assignees: string[]; labelKept: boolean },
 	todoStatus: string,
+	me: string[],
 ): TicketFacts {
 	return {
 		...facts,
-		assignee: outcome.assignees[0],
+		...assignedTo(outcome.assignees, undefined, me),
 		...(outcome.labelKept ? {} : { status: todoStatus, type: "unstarted" }),
 	};
 }

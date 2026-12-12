@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.2.0 (unreleased)
+
+- A bound ticket’s `remote.cache.mine` is `true` when any assignee is one of your configured identities and `false` when all assignees are other people. An unassigned ticket has no `mine` field. Refreshing a record replaces the previous value.
+- `ttt capabilities` now lists `work-store` and `create-item` so callers can check for bound ticket records and `ttt create --item` before using them.
+
 ## 4.1.0
 
 - In a Linear, GitHub, GitLab or Trello workspace the work store keeps a record of each remote ticket ttt hands over, bound to it: `remote` names the source, target and id, with the creation time and a cache of the status, its kind, priority and assignee as last read (work-store spec phase 4). Every write goes through the store's ops and ownership check: the binding, refresh, end and reopen are the `sync` writer's, a claim, a hand to you and a return are `ttt`'s. A record an sb session or another device holds keeps its holder, and work sb offers to named sessions is never seen or bound.

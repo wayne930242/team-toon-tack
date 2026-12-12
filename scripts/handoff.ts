@@ -294,7 +294,14 @@ async function recordInStore(
 	await recordHandoff(
 		config,
 		localConfig,
-		left ? releasedFacts(facts, left, todoStatusOf(config)) : facts,
+		left
+			? releasedFacts(
+					facts,
+					left,
+					todoStatusOf(config),
+					getUserIdentities(config, localConfig),
+				)
+			: facts,
 		left !== undefined,
 	);
 }

@@ -218,7 +218,12 @@ describe("the other handoff points write the store", () => {
 		expect(one.remote).toMatchObject({
 			source: "github",
 			target: GITHUB_REPO,
-			cache: { status: "Open", type: "unstarted", assignee: "wayne930242" },
+			cache: {
+				status: "Open",
+				type: "unstarted",
+				assignee: "wayne930242",
+				mine: true,
+			},
 		});
 		expect(recordOf(ws, "SKALD-2")).toHaveLength(0);
 	});
@@ -244,6 +249,8 @@ describe("the other handoff points write the store", () => {
 		expect(r.remote?.cache).toMatchObject({
 			status: "Not planned",
 			type: "canceled",
+			assignee: "wayne930242",
+			mine: true,
 		});
 	});
 

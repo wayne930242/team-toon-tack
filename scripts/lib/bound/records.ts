@@ -204,6 +204,7 @@ export class BoundRecords {
 
 	/** The ticket is the user's, or nobody's. */
 	mineOrFree(facts: TicketFacts): boolean {
+		if (facts.mine !== undefined) return facts.mine;
 		if (!facts.assignee) return true;
 		return this.ctx.identities.some((i) => sameId(i, facts.assignee ?? ""));
 	}

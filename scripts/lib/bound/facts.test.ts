@@ -2,8 +2,11 @@ import { describe, expect, test } from "bun:test";
 import type { StoreInfo } from "@weihung1017/work-store";
 import type { Config } from "../../utils.js";
 import { cardCreatedAt } from "../adapters/trello-adapter.js";
+import { sourceIssueToTask } from "../remote-task.js";
 import {
 	closedAs,
+	factsOfIssue,
+	factsOfTask,
 	refreshedRemote,
 	releasedFacts,
 	remoteOf,
@@ -38,6 +41,76 @@ const info = (
 	}) as StoreInfo;
 
 describe("a ticket's facts for the work store", () => {
+	test.each([
+		[["someone", "ME"], true],
+		[["someone"], false],
+		[[], undefined],
+	] as const)("records membership among %j", (owners, mine) => {
+		const assignees = [...owners];
+		const issue = {
+			id: "MP-1",
+			sourceId: "1",
+			title: "t",
+			status: "Todo",
+			statusId: "s",
+			priority: 2,
+			labels: [],
+			assignees,
+		};
+		const task = {
+			...issue,
+			linearId: "1",
+			localStatus: "pending" as const,
+			assignee: assignees[0],
+		};
+		const local = { current_user: "u", team: "t" };
+		const cfg = {
+			...config,
+			users: { u: { id: "u", email: "me", displayName: "Me" } },
+		};
+		for (const facts of [
+			factsOfIssue(issue, cfg, local, ["me"]),
+			factsOfTask(task, cfg, local),
+		]) {
+			const cache = remoteOf(info("linear", ["MP"]), facts, 0)?.cache;
+			if (mine === undefined) expect(cache).not.toHaveProperty("mine");
+			else expect(cache).toHaveProperty("mine", mine);
+		}
+	});
+
+	test("a Trello read matches board member ids even though the board exposes no email", () => {
+		const cfg: Config = {
+			...config,
+			source: { type: "trello" },
+			users: { u: { id: "member-me", email: "", displayName: "Me" } },
+		};
+		const local = { current_user: "u", team: "t" };
+		for (const members of [["other", "member-me"], ["other"], []]) {
+			const issue = {
+				id: "card",
+				sourceId: "1",
+				title: "t",
+				status: "Todo",
+				statusId: "s",
+				priority: 2,
+				labels: [],
+				assignees: [],
+				trelloMemberIds: members,
+			};
+			for (const facts of [
+				factsOfIssue(issue, cfg, local, []),
+				factsOfTask(sourceIssueToTask(issue, "trello"), cfg, local),
+			]) {
+				expect(facts.mine).toBe(
+					members.length ? members.includes("member-me") : undefined,
+				);
+				expect(facts.assignee).toBe(
+					members.includes("member-me") ? "member-me" : members[0],
+				);
+			}
+		}
+	});
+
 	test("a status's kind: the source's word, else the configured statuses, else the transitions", () => {
 		expect(statusType("Whatever", config, {}, "canceled")).toBe("canceled");
 		expect(statusType("Doing", config, {})).toBe("started");
@@ -116,7 +189,13 @@ describe("a ticket's facts for the work store", () => {
 			created: "2026-01-01T00:00:00.000Z",
 			bound: "2026-02-01T00:00:00.000Z",
 			extra: 1,
-			cache: { status: "Todo", assignee: "a@x", note: "kept", read: "old" },
+			cache: {
+				status: "Todo",
+				assignee: "a@x",
+				mine: true,
+				note: "kept",
+				read: "old",
+			},
 		};
 		const fresh = remoteOf(
 			info("linear", ["MP"]),
@@ -155,17 +234,29 @@ describe("a ticket's facts for the work store", () => {
 			status: "status: in progress",
 			type: "started",
 			assignee: "me",
+			mine: true,
 		};
 		expect(
-			releasedFacts(base, { assignees: [], labelKept: false }, "Open"),
+			releasedFacts(base, { assignees: [], labelKept: false }, "Open", ["me"]),
 		).toEqual({
 			...base,
 			status: "Open",
 			type: "unstarted",
 			assignee: undefined,
+			mine: undefined,
 		});
 		expect(
-			releasedFacts(base, { assignees: ["bob"], labelKept: true }, "Open"),
-		).toEqual({ ...base, assignee: "bob" });
+			releasedFacts(base, { assignees: ["bob"], labelKept: true }, "Open", [
+				"me",
+			]),
+		).toEqual({ ...base, assignee: "bob", mine: false });
+		expect(
+			releasedFacts(
+				base,
+				{ assignees: ["bob", "alt"], labelKept: true },
+				"Open",
+				["me", "alt"],
+			),
+		).toMatchObject({ assignee: "alt", mine: true });
 	});
 });

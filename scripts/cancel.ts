@@ -3,6 +3,7 @@ import { createAdapter } from "./lib/adapters/index.js";
 import { localTicketOf } from "./lib/adapters/local-routing.js";
 import {
 	crossSourceOf,
+	issueFacts,
 	recordCloses,
 	taskFacts,
 } from "./lib/bound/commands.js";
@@ -96,18 +97,12 @@ Examples:
 		}
 	}
 
-	let sourceId: string | undefined;
 	const adapter = createAdapter(config);
-
-	if (task) {
-		sourceId = getTaskSourceId(task);
-	} else {
-		const issue = await adapter.searchIssue(issueId);
-		if (!issue) {
-			fail("not_found", `Issue ${issueId} not found.`, { id: issueId });
-		}
-		sourceId = issue.sourceId;
-	}
+	const ticket = task ?? (await adapter.searchIssue(issueId));
+	if (!ticket)
+		fail("not_found", `Issue ${issueId} not found.`, { id: issueId });
+	const sourceId =
+		"linearId" in ticket ? getTaskSourceId(ticket) : ticket.sourceId;
 
 	if (!sourceId) {
 		fail("not_found", `No source ID for ${displayId}.`, { id: displayId });
@@ -130,10 +125,12 @@ Examples:
 			const localConfig = await loadLocalConfig();
 			// The status the source moved it to, where it says (else a name for the kind)
 			const status = canceled.status ?? "Canceled";
+			const facts =
+				"linearId" in ticket
+					? taskFacts(ticket, config, localConfig)
+					: issueFacts(ticket, config, localConfig);
 			await recordCloses(config, localConfig, [
-				task
-					? taskFacts(task, config, localConfig, { status, type: "canceled" })
-					: { id: issueId, title: issueId, status, type: "canceled" },
+				{ ...facts, status, type: "canceled" },
 			]);
 		} catch (error) {
 			// The cancel stands at the source; the store follows at the next sync

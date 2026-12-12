@@ -5,6 +5,8 @@
 `ttt` 3.22.0 and later. `ttt capabilities` lists the feature `json`.
 Check for `risk-declaration` before using `declare`, `pickup`, or `handoff --risk`.
 
+Starting in 4.2.0, check `features` for **both** `work-store` and `create-item` before using the shared pool’s ticket integration. `work-store` identifies bound ticket records: after ttt reads a ticket, `remote.cache.mine` is `true` if any assignee matches a current user identity, `false` if only others are assigned, and absent if nobody is assigned. An assigned record last read by 4.1.0 also lacks `mine`; its ownership is unknown until refreshed. `create-item` identifies `ttt create --item <uid>`, which binds an existing record to the new ticket without changing its uid.
+
 ## Global `--json`
 
 `--json` is accepted by every command, anywhere on the command line.

@@ -254,6 +254,9 @@ export async function readAtSource(
 	const view: Task = {
 		...task,
 		status: issue.status,
+		...(assigned.trelloMemberIds
+			? { trelloMemberIds: assigned.trelloMemberIds }
+			: {}),
 		assignee: assigned.assignee,
 		assignees: assigned.assignees,
 	};
@@ -287,6 +290,9 @@ export function claimWrite(task: Task, read: boolean): TicketWrite<"claim"> {
 			? {
 					localStatus: task.localStatus,
 					status: task.status,
+					...(task.trelloMemberIds
+						? { trelloMemberIds: task.trelloMemberIds }
+						: {}),
 					assignee: task.assignee,
 					assignees: task.assignees,
 				}

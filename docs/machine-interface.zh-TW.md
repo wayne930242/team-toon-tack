@@ -5,6 +5,8 @@
 適用 `ttt` 3.22.0 以後的版本。`ttt capabilities` 的 features 會列出 `json`。
 使用 `declare`、`pickup` 或 `handoff --risk` 前，先確認 features 也列有 `risk-declaration`。
 
+從 4.2.0 起，使用共用工作池的工單整合前，先確認 `features` **同時列有** `work-store` 和 `create-item`。`work-store` 表示 ttt 會寫入已綁定的工單紀錄：讀取工單時，只要任一受指派者符合目前使用者的任一身分，`remote.cache.mine` 就是 `true`；若全部都是別人，就是 `false`；無人受指派時則沒有這個欄位。若已指派的工單最後由 4.1.0 讀取，也不會有 `mine`，必須重新讀取才能判定歸屬。`create-item` 表示支援 `ttt create --item <uid>`，可將既有紀錄綁定到新工單，保留原本的 uid。
+
 ## 全域 `--json`
 
 每個指令都接受 `--json`，放在命令列任何位置皆可。

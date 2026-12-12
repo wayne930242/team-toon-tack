@@ -119,6 +119,7 @@ export const FIELD_GROUP = {
 	status: "source",
 	assignee: "source",
 	assignees: "source",
+	trelloMemberIds: "source",
 	ref: "source",
 	link: "source",
 	priority: "source",

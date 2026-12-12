@@ -8,14 +8,20 @@ import type { SourceIssue, TaskSourceType } from "./adapters/index.js";
  * one-assignee source's cycle.toon keeps its shape.
  */
 export function assigneeFields(
-	issue: Pick<SourceIssue, "assignees" | "assigneeEmail">,
+	issue: Pick<SourceIssue, "assignees" | "assigneeEmail" | "trelloMemberIds">,
 	me: string[] = [],
-): Pick<Task, "assignee" | "assignees"> {
+): Pick<Task, "assignee" | "assignees" | "trelloMemberIds"> {
 	const all = issue.assignees ?? [];
 	const mine = new Set(me.map((m) => m.toLowerCase()));
 	const assignee =
 		all.find((a) => mine.has(a.toLowerCase())) ?? all[0] ?? issue.assigneeEmail;
-	return all.length > 1 ? { assignee, assignees: [...all] } : { assignee };
+	return {
+		assignee,
+		...(all.length > 1 ? { assignees: [...all] } : {}),
+		...(issue.trelloMemberIds
+			? { trelloMemberIds: issue.trelloMemberIds }
+			: {}),
+	};
 }
 
 /**

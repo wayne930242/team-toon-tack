@@ -142,6 +142,8 @@ export interface SourceIssue {
 	boardId?: string;
 	assigneeId?: string;
 	assigneeEmail?: string;
+	/** Trello does not expose member emails; the store compares these ids. */
+	trelloMemberIds?: string[];
 	/**
 	 * Everyone the source assigns the ticket to, by owner identity (the
 	 * registry's `ownerIdentity`: an email, or a forge login)

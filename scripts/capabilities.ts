@@ -35,6 +35,8 @@ export const FEATURES = [
 	"handoff",
 	"json",
 	"risk-declaration",
+	"work-store",
+	"create-item",
 ];
 
 const HELP = `ttt capabilities - what this ttt and the workspace's source can do

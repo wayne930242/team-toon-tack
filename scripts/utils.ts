@@ -231,6 +231,8 @@ export interface Task {
 	 * it to them among others, else its first assignee
 	 */
 	assignee?: string;
+	/** Trello board member ids from the last read, for the work store. */
+	trelloMemberIds?: string[];
 	/** Every assignee, by owner identity; kept only when there are several */
 	assignees?: string[];
 	/** A forge ticket's place at its host */
