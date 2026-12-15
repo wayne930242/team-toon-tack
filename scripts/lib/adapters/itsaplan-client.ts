@@ -15,6 +15,9 @@ import { registerSecret } from "../machine/redact.js";
 /** The variable holding the API key unless local.toon names another. */
 export const DEFAULT_ITSAPLAN_KEY_ENV = ITSAPLAN_KEY;
 
+/** The project issue list has no cursor or offset past this limit. */
+export const ITSAPLAN_ISSUE_LIST_LIMIT = 500;
+
 /** A project's column: a workflow status. */
 export interface ItsaplanColumn {
 	id: number;

@@ -18,7 +18,8 @@
  * answers matching requests with that status; MOCK_ITSAPLAN_REDIRECT=1
  * answers every request with a 302 to another host;
  * MOCK_ITSAPLAN_LOSE_CREATE=<n> stores the n-th issue this process creates
- * and answers it with a 502, as a connection lost after the write would.
+ * and answers it with a 502 (or MOCK_ITSAPLAN_LOSE_CREATE_STATUS) after
+ * the write, simulating an error from the API or the gateway.
  */
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 
@@ -228,7 +229,10 @@ function respond(
 			save(state);
 			creates++;
 			if (Number(process.env.MOCK_ITSAPLAN_LOSE_CREATE) === creates) {
-				return fail(502, "Bad gateway");
+				const status = Number(
+					process.env.MOCK_ITSAPLAN_LOSE_CREATE_STATUS ?? 502,
+				);
+				return fail(status, "Error after create");
 			}
 			return json(full(state, issue), 201);
 		}

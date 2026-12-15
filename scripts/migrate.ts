@@ -88,7 +88,9 @@ missing), priority, estimate, assignee (matched by email, then by a name
 only one member has), parent, comments (author and date in the text), and,
 from the local board, blocks/related relations. Each description ends with
 "Migrated from <id> by ttt.", which lets a rerun find an issue an
-interrupted run created. Cycles, creators and dates do not go over.
+interrupted run created. If a rerun cannot confirm which issue was created,
+it stops and gives instructions for reconciling the journal instead of
+sending the create again. Cycles, creators and dates do not go over.
 
   --base-url <url>      The It's a Plan REST API root (https)
   --project <ref>       The project's ref, <team>.<KEY> (e.g. acme.MKT)
@@ -206,7 +208,7 @@ async function migrateItsaplan(parsed: MigrateArgs): Promise<void> {
 			console.error(
 				(await readMarker())?.planned
 					? "The switch to It's a Plan is unfinished: commands that write refuse until a rerun of the same command finishes it. Nothing is lost."
-					: "The workspace still uses its old source. Nothing is lost: rerun the same command to continue where it stopped.",
+					: "The workspace still uses its old source. Nothing is lost from the source; address the error below before rerunning the same command.",
 			);
 		}
 		throw error;

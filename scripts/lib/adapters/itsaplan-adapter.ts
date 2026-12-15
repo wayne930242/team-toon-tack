@@ -11,6 +11,7 @@ import { getPaths } from "../paths.js";
 import { envValue, isTokenEnvName } from "./forge/auth.js";
 import {
 	DEFAULT_ITSAPLAN_KEY_ENV,
+	ITSAPLAN_ISSUE_LIST_LIMIT,
 	type ItsaplanAssignee,
 	ItsaplanClient,
 	type ItsaplanColumn,
@@ -168,9 +169,6 @@ export function itsaplanPriority(priority: number | undefined) {
 	return PRIORITY_NAMES[priority] ?? null;
 }
 
-/** The most issues one list request returns. */
-const PAGE_LIMIT = 500;
-
 /** The column a new issue goes to without a status: the first Todo one. */
 export function defaultColumn(
 	columns: ItsaplanColumn[],
@@ -299,7 +297,10 @@ export class ItsaplanAdapter implements TaskSourceAdapter {
 			: undefined;
 		if (assignees?.length === 0) return [];
 
-		const limit = Math.min(options.limit ?? PAGE_LIMIT, PAGE_LIMIT);
+		const limit = Math.min(
+			options.limit ?? ITSAPLAN_ISSUE_LIST_LIMIT,
+			ITSAPLAN_ISSUE_LIST_LIMIT,
+		);
 		const hits = new Map<number, ItsaplanHit>();
 		for (const column of columns ?? [undefined]) {
 			for (const assignee of assignees ?? [undefined]) {
@@ -312,11 +313,11 @@ export class ItsaplanAdapter implements TaskSourceAdapter {
 				for (const hit of page) hits.set(hit.id, hit);
 				// The list route has no offset or cursor: a full page may hide more
 				if (
-					(options.limit ?? Infinity) > PAGE_LIMIT &&
-					page.length >= PAGE_LIMIT
+					(options.limit ?? Infinity) > ITSAPLAN_ISSUE_LIST_LIMIT &&
+					page.length >= ITSAPLAN_ISSUE_LIST_LIMIT
 				) {
 					console.warn(
-						`It's a Plan returned its ${PAGE_LIMIT}-issue maximum for ${column ? `column ${column.name}` : "the project"}${assignee ? ` and ${assignee.email}` : ""}; issues past it are missing, as the API pages no further.`,
+						`It's a Plan returned its ${ITSAPLAN_ISSUE_LIST_LIMIT}-issue maximum for ${column ? `column ${column.name}` : "the project"}${assignee ? ` and ${assignee.email}` : ""}; issues past it are missing, as the API pages no further.`,
 					);
 				}
 			}

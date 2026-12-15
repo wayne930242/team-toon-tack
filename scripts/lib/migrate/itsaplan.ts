@@ -7,7 +7,7 @@
  * before it is sent, every issue ends its description with
  * `Migrated from <id> by ttt.`, and a rerun that finds a create it sent but
  * never saw answered looks for that line (an issue) or the exact text (a
- * comment) before it sends the create again.
+ * comment). An issue create with an unknown outcome is never resent.
  *
  *   <personal dir>/migration-itsaplan.toon   journal and planned switch
  *
@@ -32,6 +32,8 @@ import {
 } from "../adapters/itsaplan-adapter.js";
 import {
 	DEFAULT_ITSAPLAN_KEY_ENV,
+	ITSAPLAN_ISSUE_LIST_LIMIT,
+	ItsaplanApiError,
 	type ItsaplanClient,
 	type ItsaplanColumn,
 	type ItsaplanScaffold,
@@ -578,6 +580,15 @@ async function copy(
 	const save = () => writeJournal(journal);
 	await save();
 
+	// Reconcile unknown outcomes before making any more remote writes.
+	for (const entry of journal.issues) {
+		if (!entry.attempted || entry.id) continue;
+		const found = await recoverIssueCreate(client, request.project, entry.local);
+		entry.id = found.id;
+		entry.identifier = found.identifier;
+		await save();
+	}
+
 	// Labels: the project's own by name, the rest created
 	const labelIds = new Map(existing);
 	for (const name of newLabels) {
@@ -604,15 +615,6 @@ async function copy(
 	for (const issue of read.issues) {
 		const entry = entryOf(issue.id);
 		if (entry.id) continue;
-		if (entry.attempted) {
-			const found = await findCreated(client, request.project, issue);
-			if (found) {
-				entry.id = found.id;
-				entry.identifier = found.identifier;
-				await save();
-				continue;
-			}
-		}
 		const column = columns.get(issue.status) as ItsaplanColumn;
 		const assignee = issue.assigneeId
 			? users.map.get(issue.assigneeId)
@@ -636,7 +638,22 @@ async function copy(
 		};
 		entry.attempted = true;
 		await save();
-		const created = await client.createIssue(request.project, body);
+		const created = await client
+			.createIssue(request.project, body)
+			.catch(async (error: unknown) => {
+				// These refusals happen before the insert. Other 4xx aren't necessarily
+				// pre-write: the API checks issue labels again after committing the issue.
+				if (
+					error instanceof ItsaplanApiError &&
+					(error.status === 401 ||
+						error.status === 403 ||
+						(error.status === 409 && error.code === "wip_limit_exceeded"))
+				) {
+					delete entry.attempted;
+					await save();
+				}
+				throw error;
+			});
 		entry.id = created.id;
 		entry.identifier = created.identifier;
 		await save();
@@ -746,33 +763,49 @@ async function copy(
 }
 
 /**
- * The issue an earlier run created for `issue` but never recorded: among
- * the project's newest, the one whose description ends with its
- * provenance line. The title only orders the reads (same title first): it
- * may have been changed since.
+ * Recover an attempted create only from a complete list with one exact match.
+ * A partial list can hide the original issue or a second match. Even a
+ * complete list without a match does not prove the POST never took effect.
  */
-async function findCreated(
+async function recoverIssueCreate(
 	client: ItsaplanClient,
 	project: string,
-	issue: SourceIssue,
-): Promise<{ id: number; identifier: string } | undefined> {
-	const recent = await client.listIssues(project, {
-		sort: "created",
-		dir: "desc",
-		includeArchived: "true",
-		limit: 100,
-	});
-	const ordered = [
-		...recent.filter((h) => h.title === issue.title),
-		...recent.filter((h) => h.title !== issue.title),
-	];
-	for (const hit of ordered) {
-		const full = await client.issue(hit.id);
-		if (full.description.trimEnd().endsWith(provenance(issue.id))) {
-			return { id: full.id, identifier: full.identifier };
+	local: string,
+): Promise<{ id: number; identifier: string }> {
+	const marker = provenance(local);
+	try {
+		const hits = await client.listIssues(project, {
+			includeArchived: "true",
+			limit: ITSAPLAN_ISSUE_LIST_LIMIT,
+		});
+		if (hits.length >= ITSAPLAN_ISSUE_LIST_LIMIT) {
+			throw new Error(
+				`The API's ${ITSAPLAN_ISSUE_LIST_LIMIT}-issue list is full and cannot be paged.`,
+			);
 		}
+		let match: { id: number; identifier: string } | undefined;
+		for (const hit of hits) {
+			const full = await client.issue(hit.id);
+			if (full.id !== hit.id || full.identifier !== hit.identifier) {
+				throw new Error(
+					`Issue ${hit.identifier} changed identity during recovery.`,
+				);
+			}
+			if (full.description.trimEnd().split("\n").at(-1) !== marker) continue;
+			if (match) {
+				throw new Error("Multiple issues have the same provenance line.");
+			}
+			match = { id: full.id, identifier: full.identifier };
+		}
+		if (match) return match;
+		throw new Error("No issue has the exact provenance line.");
+	} catch (error) {
+		const reason = error instanceof Error ? error.message : String(error);
+		throw new MigrateError(
+			`Cannot confirm the earlier create for ${local} in ${project} at ${client.host}. ${reason} ttt will not resend it. Find the original issue in that project (including archived issues) by its final description line "${marker}". Once you have verified which issue was created, record its numeric id and identifier in the row with local: ${local} in ${itsaplanJournalPath()} and rerun. If the instance operator confirms the earlier request did not create an issue, remove only that row's attempted: true and rerun after fixing the cause. Not finding a match is not proof. If neither outcome can be verified, leave the journal unchanged.`,
+			"conflict",
+		);
 	}
-	return undefined;
 }
 
 function planSwitch(

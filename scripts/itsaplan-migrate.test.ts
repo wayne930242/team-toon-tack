@@ -7,8 +7,11 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { decode } from "@toon-format/toon";
+import { decode, encode } from "@toon-format/toon";
 import { EXIT_CODES } from "./lib/machine/index.js";
+import type { ItsaplanJournal } from "./lib/migrate/itsaplan.js";
+import { workspaceFiles } from "./lib/personal-paths.js";
+import type { ItsaplanMockState } from "./test-support/itsaplan-mock.js";
 import {
 	ITSAPLAN_BASE_URL,
 	itsaplanEnv,
@@ -24,6 +27,7 @@ import {
 	type LocalWorkspace,
 	makeLocalProject,
 	makeLocalWorkspace,
+	readToonFile,
 	runLocal,
 } from "./test-support/local-workspace.js";
 import { fixtureConfig, fixtureLocal } from "./test-support/personal-home.js";
@@ -65,8 +69,21 @@ function withPlan<T extends LinearWorkspace>(ws: T, linear = false): T {
 	return ws;
 }
 
-const planState = (ws: LinearWorkspace) =>
-	readItsaplanState(path.join(path.dirname(ws.logPath), "mock-itsaplan.json"));
+const planPath = (ws: LinearWorkspace) =>
+	path.join(path.dirname(ws.logPath), "mock-itsaplan.json");
+const planState = (ws: LinearWorkspace) => readItsaplanState(planPath(ws));
+
+function addUnrelatedIssues(state: ItsaplanMockState, count: number): void {
+	const firstNumber = (state.issues.at(-1)?.number ?? 0) + 1;
+	for (let i = 0; i < count; i++) {
+		state.issues.push({
+			id: state.nextId++,
+			number: firstNumber + i,
+			title: `Unrelated issue ${i + 1}`,
+			columnId: 2,
+		});
+	}
+}
 
 function cycle(ws: LinearWorkspace) {
 	return decode(readFileSync(path.join(ws.dir, "cycle.toon"), "utf8"), {
@@ -311,7 +328,45 @@ describe("ttt migrate --to itsaplan", () => {
 		expect(await source(ws, true)).toBe("itsaplan");
 	}, 120_000);
 
-	test("an issue renamed in It's a Plan after its create's answer was lost is found by its provenance line", async () => {
+	test("a confirmed permission refusal allows a rerun, without duplicating issues", async () => {
+		const ws = await boardWithIssues();
+		const args = ["--to", "itsaplan", ...TARGET];
+		const refused = await runLocal(ws, "migrate.ts", args, {
+			MOCK_ITSAPLAN_FAIL: "POST ^/projects/[^/]+/issues$=403",
+		});
+		expect(refused.exitCode).toBe(EXIT_CODES.auth);
+		expect(planState(ws).issues).toEqual([]);
+
+		const rerun = await runLocal(ws, "migrate.ts", args);
+		expect(rerun.exitCode, rerun.stderr).toBe(0);
+		expect(planState(ws).issues.map((i) => i.title).sort()).toEqual([
+			"Child task",
+			"Loose end",
+			"Parent task",
+		]);
+	}, 120_000);
+
+	test("a 400 after the issue landed still recovers it, without resending", async () => {
+		const ws = await boardWithIssues();
+		const args = ["--to", "itsaplan", ...TARGET];
+		const failed = await runLocal(ws, "migrate.ts", args, {
+			MOCK_ITSAPLAN_LOSE_CREATE: "2",
+			MOCK_ITSAPLAN_LOSE_CREATE_STATUS: "400",
+		});
+		expect(failed.exitCode).toBe(EXIT_CODES.refused);
+		const original = planState(ws).issues;
+		expect(original).toHaveLength(2);
+
+		const rerun = await runLocal(ws, "migrate.ts", args);
+		expect(rerun.exitCode, rerun.stderr).toBe(0);
+		const issues = planState(ws).issues;
+		expect(issues).toHaveLength(3);
+		expect(issues.slice(0, 2).map((i) => i.id)).toEqual(
+			original.map((i) => i.id),
+		);
+	}, 120_000);
+
+	test("a lost create is recovered by provenance after a rename and 100 newer issues", async () => {
 		const ws = await boardWithIssues();
 		const lost = await runLocal(
 			ws,
@@ -320,12 +375,11 @@ describe("ttt migrate --to itsaplan", () => {
 			{ MOCK_ITSAPLAN_LOSE_CREATE: "2" },
 		);
 		expect(lost.exitCode).toBe(EXIT_CODES.network);
-		// Someone renames the unrecorded issue before the rerun
-		const statePath = path.join(path.dirname(ws.logPath), "mock-itsaplan.json");
 		const state = planState(ws);
 		const unrecorded = state.issues[1];
 		unrecorded.title = "Renamed by hand";
-		writeFileSync(statePath, JSON.stringify(state));
+		addUnrelatedIssues(state, 100);
+		writeFileSync(planPath(ws), JSON.stringify(state));
 
 		const rerun = await runLocal(ws, "migrate.ts", [
 			"--to",
@@ -334,11 +388,93 @@ describe("ttt migrate --to itsaplan", () => {
 		]);
 		expect(rerun.exitCode, rerun.stderr).toBe(0);
 		const issues = planState(ws).issues;
-		expect(issues).toHaveLength(3);
-		expect(issues.find((i) => i.id === unrecorded.id)?.title).toBe(
-			"Renamed by hand",
-		);
+		expect(issues).toHaveLength(103);
+		expect(
+			issues.filter((i) => i.description === unrecorded.description),
+		).toEqual([
+			expect.objectContaining({ id: unrecorded.id, title: "Renamed by hand" }),
+		]);
 	}, 120_000);
+
+	test.each([
+		["full page", "500-issue list is full"],
+		["no match", "No issue has the exact provenance line"],
+		["multiple matches", "Multiple issues have the same provenance line"],
+		["read failed", "failed (502)"],
+	])(
+		"a lost create with inconclusive recovery (%s) keeps the journal pending and sends no writes",
+		async (condition, reason) => {
+			const ws = await boardWithIssues();
+			if (condition === "full page") {
+				const state = planState(ws);
+				addUnrelatedIssues(state, 498);
+				writeFileSync(planPath(ws), JSON.stringify(state));
+			}
+			const lost = await runLocal(
+				ws,
+				"migrate.ts",
+				["--to", "itsaplan", ...TARGET],
+				{ MOCK_ITSAPLAN_LOSE_CREATE: "2" },
+			);
+			expect(lost.exitCode).toBe(EXIT_CODES.network);
+			const state = planState(ws);
+			const unrecorded = state.issues.at(-1);
+			if (!unrecorded) throw new Error("The lost create did not land");
+			if (condition === "no match") state.issues.pop();
+			if (condition === "multiple matches") {
+				state.issues.push({
+					...unrecorded,
+					id: state.nextId++,
+					number: unrecorded.number + 1,
+				});
+			}
+			writeFileSync(planPath(ws), JSON.stringify(state));
+
+			const rerun = await runLocal(
+				ws,
+				"migrate.ts",
+				["--to", "itsaplan", ...TARGET],
+				condition === "read failed"
+					? { MOCK_ITSAPLAN_FAIL: "GET ^/issues/\\d+$=502" }
+					: {},
+			);
+			expect(rerun.exitCode, rerun.stderr).toBe(EXIT_CODES.conflict);
+			const journalPath = path.join(
+				workspaceFiles(ws.dir).personal,
+				"migration-itsaplan.toon",
+			);
+			expect(rerun.stderr).toContain(reason);
+			expect(rerun.stderr).toContain(journalPath);
+			expect(rerun.stderr).toContain(`"${unrecorded.description}"`);
+			expect(rerun.stderr).toContain("numeric id and identifier");
+			expect(rerun.stderr).toContain("Not finding a match is not proof");
+			const journal = readToonFile<ItsaplanJournal>(journalPath);
+			const pending = journal.issues.find((entry) => entry.local === "MP-2");
+			expect(pending).toEqual({ local: "MP-2", attempted: true, comments: [] });
+			expect(journal.switch).toBeUndefined();
+			expect(
+				(rerun.requests as Logged[]).filter((r) => r.method !== "GET"),
+			).toEqual([]);
+			expect(planState(ws).issues).toEqual(state.issues);
+			expect(await source(ws, true)).toBe("local");
+
+			if (condition === "full page") {
+				if (!pending) throw new Error("No pending journal entry to reconcile");
+				pending.id = unrecorded.id;
+				pending.identifier = `MKT-${unrecorded.number}`;
+				writeFileSync(journalPath, encode(journal));
+				const resumed = await runLocal(ws, "migrate.ts", [
+					"--to",
+					"itsaplan",
+					...TARGET,
+				]);
+				expect(resumed.exitCode, resumed.stderr).toBe(0);
+				expect(planState(ws).issues).toHaveLength(501);
+				expect(await source(ws, true)).toBe("itsaplan");
+			}
+		},
+		120_000,
+	);
 
 	test("a blocks link whose opposite the project already holds is reported, not carried", async () => {
 		const ws = await boardWithIssues();
