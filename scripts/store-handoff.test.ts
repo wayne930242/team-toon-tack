@@ -5,6 +5,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { openStore, type WorkRecord } from "@weihung1017/work-store";
+import { claimable } from "@weihung1017/work-store/rules";
 import { storeDir } from "./lib/personal-paths.js";
 import {
 	GITHUB_REPO,
@@ -90,6 +91,85 @@ describe("ttt done closes the bound record", () => {
 		expect(readRemote(ws)["MP-1"].status).toBe("In Progress");
 		const [r] = recordOf(ws, "MP-1");
 		expect(r.local.state).toBe("open");
+	});
+});
+
+describe("ttt status gives the claim back when the source goes back to todo", () => {
+	const isClaimable = (ws: LinearWorkspace, r: WorkRecord) => {
+		const store = openStore(storeDir(ws.dir));
+		return claimable(r, { now: Date.now(), link: store.linkStates() });
+	};
+	const held = (holder: WorkRecord["local"]["holder"]) =>
+		bound(
+			"MP-1",
+			{ state: "claimed", holder },
+			{ cache: { status: "In Progress", type: "started" } },
+		);
+
+	for (const set of ["todo", "pending", "-1"]) {
+		test(`claim, then --set ${set}: the store lists the ticket as claimable`, async () => {
+			const ws = makeLinearWorkspace({ "MP-1": { state: "s-todo" } });
+			seedStore(ws);
+			expect((await runCli(ws, "claim.ts", ["MP-1"])).exitCode).toBe(0);
+			expect(recordOf(ws, "MP-1")[0].local.state).toBe("claimed");
+
+			const run = await runCli(ws, "status.ts", ["MP-1", "--set", set]);
+			expect(run.exitCode, run.stderr).toBe(0);
+
+			const [r] = recordOf(ws, "MP-1");
+			expect(r.local.holder).toBeUndefined();
+			expect(isClaimable(ws, r)).toBe(true);
+			expect(r.remote?.cache).toMatchObject({
+				status: "Todo",
+				type: "unstarted",
+			});
+			expect(readRemote(ws)["MP-1"]).toEqual({ status: "Todo", comments: [] });
+		});
+	}
+
+	test("another holder keeps the record; only its ticket's status is refreshed", async () => {
+		for (const holder of [
+			{ kind: "session" as const, session: "01a2b3c4-x" },
+			{ kind: "user" as const, user: "u2" },
+		]) {
+			const ws = makeLinearWorkspace({ "MP-1": { state: "s-progress" } });
+			seedStore(ws).create("sync", held(holder));
+
+			const run = await runCli(ws, "status.ts", ["MP-1", "--set", "todo"]);
+			expect(run.exitCode, run.stderr).toBe(0);
+
+			const [r] = recordOf(ws, "MP-1");
+			expect(r.local).toMatchObject({ state: "claimed", holder });
+			expect(r.remote?.cache?.type).toBe("unstarted");
+		}
+	});
+
+	test("a record that ended with its ticket is open again; a move to In Progress leaves the claim", async () => {
+		const ws = makeLinearWorkspace({
+			"MP-1": { state: "s-done" },
+			"MP-2": { state: "s-todo" },
+		});
+		const store = seedStore(ws);
+		store.create(
+			"sync",
+			bound(
+				"MP-1",
+				{ state: "done", ended: "2026-12-01T00:00:00.000Z" },
+				{ cache: { status: "Done", type: "completed" } },
+			),
+		);
+		expect((await runCli(ws, "claim.ts", ["MP-2"])).exitCode).toBe(0);
+
+		for (const [id, set] of [
+			["MP-1", "todo"],
+			["MP-2", "in-progress"],
+		]) {
+			const run = await runCli(ws, "status.ts", [id, "--set", set]);
+			expect(run.exitCode, run.stderr).toBe(0);
+		}
+
+		expect(recordOf(ws, "MP-1")[0].local.state).toBe("open");
+		expect(recordOf(ws, "MP-2")[0].local.state).toBe("claimed");
 	});
 });
 
