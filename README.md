@@ -457,6 +457,7 @@ ttt status MP-123 --set blocked    # Mark it as blocked
 `--set` accepts `+1`, `-1`, `+2`, or `-2` to move through `pending` → `in-progress` → `completed`, or those names to set the status directly.
 Use `todo` or `done` to target the corresponding source status; `blocked` syncs to Linear if a blocked status is configured.
 In remote mode a change the source refuses leaves the ticket as it was and exits 3.
+Once the source takes a move back to a todo status, your claim on the ticket's [work-store record](#local-board) is given back; a record someone else holds keeps its holder.
 
 ### `ttt show`
 

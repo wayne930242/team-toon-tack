@@ -466,23 +466,38 @@ export class BoundRecords {
 		released: boolean,
 	): Promise<WorkRecord | undefined> {
 		const r = await this.apply(facts, { create: true, reopen: "never" });
-		const h = r?.local.holder;
-		if (!r || !released || h?.kind !== "user" || h.user !== this.ctx.user) {
-			return r;
-		}
+		return r && released
+			? this.giveBack(r, facts.id, "released with the handoff")
+			: r;
+	}
+
+	/**
+	 * A move back to a todo status at the source: the record is refreshed
+	 * (made or reopened as a sync that read the ticket would), and the
+	 * user's claim goes back to open.
+	 */
+	async backToTodo(facts: TicketFacts): Promise<WorkRecord | undefined> {
+		const r = await this.apply(facts, {
+			create: this.mineOrFree(facts),
+			reopen: "remote-closed",
+		});
+		return r && this.giveBack(r, facts.id, `moved to ${facts.status}`);
+	}
+
+	/** Return the user's own claim; a record anyone else holds stays as it is. */
+	private async giveBack(
+		r: WorkRecord,
+		id: string,
+		why: string,
+	): Promise<WorkRecord | undefined> {
+		const h = r.local.holder;
+		if (h?.kind !== "user" || h.user !== this.ctx.user) return r;
 		const now = Date.now();
 		return this.write(
 			r,
 			"ttt",
-			[
-				(x) =>
-					releaseOp(x, {
-						now,
-						why: "released with the handoff",
-						outcome: "returned",
-					}),
-			],
-			facts.id,
+			[(x) => releaseOp(x, { now, why, outcome: "returned" })],
+			id,
 		);
 	}
 

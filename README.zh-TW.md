@@ -458,6 +458,7 @@ ttt status MP-123 --set blocked    # 標為受阻
 `--set` 可用 `+1`、`-1`、`+2` 或 `-2` 在 `pending` → `in-progress` → `completed` 之間移動，也可直接指定這三個狀態。
 用 `todo` 或 `done` 可指定來源對應的狀態；Linear 若已設定受阻狀態，`blocked` 會同步到 Linear。
 remote 模式下，來源拒絕的變更不會改動這張票，結束代碼為 3。
+來源接受退回待辦狀態的變更後，會一併歸還你在這張票[工作存放區紀錄](#本機看板)上的認領；由他人持有的紀錄維持原持有者。
 
 ### `ttt show`
 

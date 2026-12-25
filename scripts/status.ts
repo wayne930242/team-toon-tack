@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 
 import { createAdapter } from "./lib/adapters/index.js";
+import { recordBackToTodo, taskFacts } from "./lib/bound/commands.js";
 import { type TicketWrite, writeTickets } from "./lib/cycle-cache.js";
 import { displayTaskWithStatus, getStatusIcon } from "./lib/display.js";
 import {
@@ -16,6 +17,7 @@ import { refuseWithout } from "./lib/source-writes.js";
 import {
 	getFirstTodoStatus,
 	getStatusTransitions,
+	normalizeTodoStatuses,
 	targetStatusOf,
 } from "./lib/status-helpers.js";
 import { parseCommandArgs } from "./lib/strict-args.js";
@@ -300,6 +302,19 @@ Examples:
 						tickets: [{ id: changed.id, fields, add: changed }],
 					},
 			);
+			// Back in todo at the source: the work store gives the user's claim back
+			if (
+				wroteStatus &&
+				normalizeTodoStatuses(getStatusTransitions(config).todo).includes(
+					task.status,
+				)
+			) {
+				await recordBackToTodo(
+					config,
+					localConfig,
+					taskFacts(task, config, localConfig, { type: "unstarted" }),
+				);
+			}
 			if (newLocalStatus && newLocalStatus !== oldLocalStatus) {
 				console.log(`Local: ${task.id} ${oldLocalStatus} → ${newLocalStatus}`);
 			}

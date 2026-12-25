@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `ttt status <id> --set todo` (also `pending`, or a step back to it) now gives your claim on the ticket's work-store record back once the source took the move, so sb's `pool claim` and other sessions can take it. The record's cached status is refreshed, and a record that ended when its ticket closed is open again. A record someone else holds keeps its holder.
+- `ttt status <id> --set todo`（以及 `pending`，或退回該狀態的步進）在來源接受變更後，現在會一併歸還你在工作存放區紀錄上的認領，讓 sb 的 `pool claim` 和其他工作階段可以接手。紀錄快取的狀態會更新；因票關閉而結束的紀錄會重新開啟。由他人持有的紀錄維持原持有者。
+
 ## 4.2.1
 
 - `ttt show <id> --remote --toon` and `ttt pickup <id> --toon` now include the source priority in `ticket.priority` (`data.ticket.priority` with `--json`), including `0` when no priority is set.

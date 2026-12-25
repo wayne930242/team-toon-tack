@@ -120,6 +120,16 @@ export async function recordHandoff(
 	await br?.handoff(facts, released);
 }
 
+/** `ttt status --set`: a ticket the source took back to a todo status, with the user's claim given back. */
+export async function recordBackToTodo(
+	config: Config,
+	localConfig: LocalConfig,
+	facts: TicketFacts,
+): Promise<void> {
+	const br = await openBound(config, localConfig);
+	await br?.backToTodo(facts);
+}
+
 /** `ttt create`: the new ticket's record, or `item` bound to it. */
 export async function recordCreated(
 	config: Config,
