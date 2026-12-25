@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.2.3
+
+- On Linux, and on WSL2 above all, a corrected system clock no longer lets a second process take the lock of a work-store record that another process still holds (`@weihung1017/work-store` 0.2.3). Update every tool that shares the store, sb included: two processes that both run an older version can still take each other's lock.
+- 在 Linux 上（尤其是 WSL2），系統時鐘校正後，另一個行程不會再拿走仍有人持有的工作存放區紀錄鎖（`@weihung1017/work-store` 0.2.3）。共用同一個存放區的工具都要更新，包括 sb：兩個都跑舊版的行程仍可能互相拿走對方的鎖。
+
 ## 4.2.2
 
 - `ttt status <id> --set todo` (also `pending`, or a step back to it) now gives your claim on the ticket's work-store record back once the source took the move, so sb's `pool claim` and other sessions can take it. The record's cached status is refreshed, and a record that ended when its ticket closed is open again. A record someone else holds keeps its holder.
