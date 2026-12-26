@@ -8,6 +8,7 @@ import type {
 	SourceConfig,
 	StatusTransitions,
 } from "../utils.js";
+import { itsaplanBaseUrl } from "./adapters/itsaplan-client.js";
 import { bearerValue, credentialNames } from "./credential-names.js";
 import { parseEnv } from "./env.js";
 import { TttError } from "./machine/index.js";
@@ -50,6 +51,7 @@ function sourceFields(s: SourceConfig): SourceConfig {
 	const type = s.type;
 	if (type === "linear" || type === "trello" || type === "local")
 		return { type };
+	if (type === "itsaplan") return itsaplanFields(s);
 	if (type !== "github" && type !== "gitlab") throw invalid();
 	const data = s[type];
 	if (!data) throw invalid();
@@ -78,6 +80,36 @@ function sourceFields(s: SourceConfig): SourceConfig {
 	return type === "github"
 		? { type, github: { ...common, repo: target } }
 		: { type, gitlab: { ...common, project: target } };
+}
+/** An API root or web origin exactly as itsaplanBaseUrl writes it. */
+function itsaplanUrl(value: unknown): string {
+	const url = text(value);
+	try {
+		if (itsaplanBaseUrl(url) === url) return url;
+	} catch {
+		// refused below
+	}
+	throw invalid();
+}
+/** It's a Plan: the instance and project, without the key's variable. */
+function itsaplanFields(s: SourceConfig): SourceConfig {
+	const data = s.itsaplan;
+	if (!data) throw invalid();
+	const project = text(data.project);
+	if (!/^[\w-]+(?:\.[\w-]+)+$/.test(project)) throw invalid();
+	const key = data.key === undefined ? undefined : text(data.key);
+	if (key !== undefined && !/^[A-Z][A-Z0-9]*$/.test(key)) throw invalid();
+	return {
+		type: "itsaplan",
+		itsaplan: {
+			base_url: itsaplanUrl(data.base_url),
+			project,
+			...(key ? { key } : {}),
+			...(data.web_url === undefined
+				? {}
+				: { web_url: itsaplanUrl(data.web_url) }),
+		},
+	};
 }
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 /** Construct from individual allowed fields. Never spread a user, auth or team cache into the portable file. */
@@ -175,6 +207,8 @@ export function readProject(file: string): ProjectSettings | undefined {
 	}
 }
 export function targetDescription(p: ProjectSettings) {
+	const plan = p.source.itsaplan;
+	if (plan) return `${p.source.type} ${plan.base_url} ${plan.project}`;
 	const forge = p.source.github || p.source.gitlab;
 	if (forge)
 		return `${p.source.type} ${forge.host}/${"repo" in forge ? forge.repo : forge.project}`;
@@ -184,17 +218,24 @@ export const targetPin = (p: ProjectSettings) =>
 	createHash("sha256")
 		.update(
 			JSON.stringify(
-				p.source.github || p.source.gitlab
-					? [
+				p.source.itsaplan
+					? // The key goes to base_url: a changed one is a new target
+						[
 							p.source.type,
-							p.source.github?.host ?? p.source.gitlab?.host,
-							p.source.github?.repo ?? p.source.gitlab?.project,
+							p.source.itsaplan.base_url,
+							p.source.itsaplan.project,
 						]
-					: [
-							p.source.type,
-							p.teams[p.team].id,
-							(p.qa_pm_teams ?? []).map((q) => p.teams[q.team].id).sort(),
-						],
+					: p.source.github || p.source.gitlab
+						? [
+								p.source.type,
+								p.source.github?.host ?? p.source.gitlab?.host,
+								p.source.github?.repo ?? p.source.gitlab?.project,
+							]
+						: [
+								p.source.type,
+								p.teams[p.team].id,
+								(p.qa_pm_teams ?? []).map((q) => p.teams[q.team].id).sort(),
+							],
 			),
 		)
 		.digest("hex");
@@ -294,7 +335,11 @@ export function verifyPublishable(
 	} catch (e) {
 		if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
 	}
-	const names = credentialNames(local.token_env, local.linear_api_key_env);
+	const names = credentialNames(
+		local.token_env,
+		local.linear_api_key_env,
+		local.itsaplan_api_key_env,
+	);
 	const secrets = [
 		...names.flatMap((name) => [process.env[name], file[name]]),
 		config.source?.trello?.token,

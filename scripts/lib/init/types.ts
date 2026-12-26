@@ -49,7 +49,14 @@ export interface InitOptions {
 	/** GitHub: the app whose installation token ttt runs as */
 	appSlug?: string;
 	shareProject?: boolean;
+	/** GitLab: the project path; It's a Plan: the project ref (<team>.<KEY>) */
 	project?: string;
+	/** It's a Plan: the REST API root */
+	baseUrl?: string;
+	/** It's a Plan: the variable holding the API key (never the key) */
+	apiKeyEnv?: string;
+	/** It's a Plan: the web app's origin, for issue links */
+	webUrl?: string;
 	portable?: ProjectSettings;
 	force?: boolean;
 	interactive?: boolean;

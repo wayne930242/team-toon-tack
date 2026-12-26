@@ -2,16 +2,29 @@
 /**
  * ttt migrate --to-store - move a ttt 3 board from .ttt/local into the work store
  * ttt migrate --to linear - move the local board into a Linear team
+ * ttt migrate --to itsaplan - move the local board or a Linear team into an
+ * It's a Plan project
  */
 import os from "node:os";
 import type { LinearClient } from "@linear/sdk";
 import type { WorkRecord } from "@weihung1017/work-store";
+import { isTokenEnvName } from "./lib/adapters/forge/auth.js";
+import { createAdapter } from "./lib/adapters/index.js";
+import { itsaplanClient } from "./lib/adapters/itsaplan-adapter.js";
+import {
+	DEFAULT_ITSAPLAN_KEY_ENV,
+	itsaplanBaseUrl,
+} from "./lib/adapters/itsaplan-client.js";
 import { writeTickets } from "./lib/cycle-cache.js";
 import { createLinearClient } from "./lib/linear-auth.js";
 import { bindingFor, bindStore } from "./lib/local/binding.js";
 import { migrateToStore } from "./lib/local/migrate-store.js";
 import { boardStore } from "./lib/local/store.js";
 import { reportError, result, TttError } from "./lib/machine/index.js";
+import {
+	itsaplanJournalPath,
+	migrateToItsaplan,
+} from "./lib/migrate/itsaplan.js";
 import {
 	MigrateBusyError,
 	MigrateError,
@@ -23,6 +36,7 @@ import { getPaths, loadConfig, loadLocalConfig } from "./utils.js";
 
 const HELP = `Usage: ttt migrate --to-store
        ttt migrate --to linear [--team <key>] [--dry-run]
+       ttt migrate --to itsaplan --base-url <url> --project <ref> [--api-key-env <NAME>] [--web-url <url>] [--dry-run]
 
 --to-store (ttt 4): move a ttt 3 board from .ttt/local into the work store
 (<configHome>/projects/<key>/work, shared by every worktree and by sb's
@@ -67,16 +81,50 @@ folder, so a second run started meanwhile is refused. After the switch,
 the board's live records are bound to their Linear issues.
 Needs Linear credentials (LINEAR_API_KEY or OAuth).
 
+To It's a Plan (--to itsaplan), from a workspace on the local board or on
+Linear: every issue of the configured team with its status (a column of
+the same name, else the first of the same type), labels (created if
+missing), priority, estimate, assignee (matched by email, then by a name
+only one member has), parent, comments (author and date in the text), and,
+from the local board, blocks/related relations. Each description ends with
+"Migrated from <id> by ttt.", which lets a rerun find an issue an
+interrupted run created. Cycles, creators and dates do not go over.
+
+  --base-url <url>      The It's a Plan REST API root (https)
+  --project <ref>       The project's ref, <team>.<KEY> (e.g. acme.MKT)
+  --api-key-env <NAME>  The variable holding the API key (default
+                        ITSAPLAN_API_KEY), in the environment or .ttt/.env
+  --web-url <url>       The web app's origin, for issue links
+
+The journal is kept in your personal directory
+(migration-itsaplan.toon); the marker, the leases and the switch of
+cycle.toon, the work orders, local.toon and config.toon work as above. The
+source is left as it is.
+
 Examples:
   ttt migrate --to-store
   ttt migrate --to linear --dry-run
-  ttt migrate --to linear --team ENG`;
+  ttt migrate --to linear --team ENG
+  ttt migrate --to itsaplan --base-url https://plan.example.com/api --project acme.MKT --dry-run`;
 
 interface MigrateArgs {
 	to?: string;
 	team?: string;
+	baseUrl?: string;
+	project?: string;
+	apiKeyEnv?: string;
+	webUrl?: string;
 	dryRun: boolean;
 }
+
+const VALUE_FLAGS: Record<string, keyof MigrateArgs> = {
+	"--to": "to",
+	"--team": "team",
+	"--base-url": "baseUrl",
+	"--project": "project",
+	"--api-key-env": "apiKeyEnv",
+	"--web-url": "webUrl",
+};
 
 function parseArgs(args: string[]): MigrateArgs {
 	const parsed: MigrateArgs = { dryRun: false };
@@ -84,24 +132,99 @@ function parseArgs(args: string[]): MigrateArgs {
 		const arg = args[i];
 		if (arg === "--dry-run") {
 			parsed.dryRun = true;
-		} else if (arg === "--to-store") {
-			parsed.to = "store";
-		} else if (arg === "--to" || arg === "--team") {
-			const value = args[++i];
-			if (!value || value.startsWith("-")) {
-				throw new TttError("usage", `${arg} requires a value.`);
-			}
-			if (arg === "--to") parsed.to = value;
-			else parsed.team = value;
-		} else if (arg.startsWith("--to=")) {
-			parsed.to = arg.slice("--to=".length);
-		} else if (arg.startsWith("--team=")) {
-			parsed.team = arg.slice("--team=".length);
-		} else {
-			throw new TttError("usage", `Unknown argument: ${arg}`);
+			continue;
 		}
+		if (arg === "--to-store") {
+			parsed.to = "store";
+			continue;
+		}
+		const eq = arg.indexOf("=");
+		const flag = eq > 0 ? arg.slice(0, eq) : arg;
+		const field = VALUE_FLAGS[flag];
+		if (!field) throw new TttError("usage", `Unknown argument: ${arg}`);
+		const value = eq > 0 ? arg.slice(eq + 1) : args[++i];
+		if (!value || value.startsWith("-")) {
+			throw new TttError("usage", `${flag} requires a value.`);
+		}
+		(parsed as unknown as Record<string, string>)[field] = value;
 	}
 	return parsed;
+}
+
+/** `ttt migrate --to itsaplan`: checks its options, then runs. */
+async function migrateItsaplan(parsed: MigrateArgs): Promise<void> {
+	if (parsed.team) {
+		throw new TttError(
+			"usage",
+			"--team picks a Linear team; It's a Plan takes --project <ref>.",
+		);
+	}
+	if (!parsed.baseUrl || !parsed.project) {
+		throw new TttError(
+			"usage",
+			"ttt migrate --to itsaplan needs --base-url <url> and --project <team.KEY>.",
+		);
+	}
+	// Never echoed: a key pasted here by mistake must not reach any output
+	if (parsed.apiKeyEnv && !isTokenEnvName(parsed.apiKeyEnv)) {
+		throw new TttError(
+			"usage",
+			"--api-key-env takes the UPPER_CASE name of the variable holding the API key, never the key.",
+		);
+	}
+	const baseUrl = itsaplanBaseUrl(parsed.baseUrl);
+	const webUrl = parsed.webUrl ? itsaplanBaseUrl(parsed.webUrl) : undefined;
+	const keyEnv = parsed.apiKeyEnv ?? DEFAULT_ITSAPLAN_KEY_ENV;
+	const paths = getPaths();
+	const steps: string[] = [];
+	try {
+		await migrateToItsaplan({
+			baseUrl,
+			project: parsed.project,
+			keyEnv,
+			webUrl,
+			dryRun: parsed.dryRun,
+			log: (line) => {
+				steps.push(line);
+				console.log(line);
+			},
+			configPath: paths.configPath,
+			localPath: paths.localPath,
+			open: async () => {
+				const config = await loadConfig();
+				const localConfig = await loadLocalConfig();
+				return {
+					config,
+					localConfig,
+					source: createAdapter(config),
+					client: itsaplanClient(baseUrl, keyEnv, paths.envPath),
+				};
+			},
+		});
+	} catch (error) {
+		if (!parsed.dryRun && !(error instanceof MigrateBusyError)) {
+			console.error(
+				(await readMarker())?.planned
+					? "The switch to It's a Plan is unfinished: commands that write refuse until a rerun of the same command finishes it. Nothing is lost."
+					: "The workspace still uses its old source. Nothing is lost: rerun the same command to continue where it stopped.",
+			);
+		}
+		throw error;
+	}
+	if (!parsed.dryRun) {
+		console.log(
+			`\n✅ Migrated. config.toon now points at It's a Plan project ${parsed.project}; the journal is in ${itsaplanJournalPath()}.`,
+		);
+		console.log("Next: ttt sync");
+	}
+	result({
+		to: "itsaplan",
+		project: parsed.project,
+		dryRun: parsed.dryRun,
+		migrated: !parsed.dryRun,
+		journal: parsed.dryRun ? null : itsaplanJournalPath(),
+		steps,
+	});
 }
 
 async function migrate(): Promise<void> {
@@ -117,13 +240,22 @@ async function migrate(): Promise<void> {
 		}
 		return migrateBoardToStore();
 	}
+	if (parsed.to === "itsaplan") return migrateItsaplan(parsed);
 	if (parsed.to !== "linear") {
 		throw new TttError(
 			"usage",
 			parsed.to
-				? `Cannot migrate to "${parsed.to}": use --to-store or --to linear.`
-				: "Name the target: ttt migrate --to-store, or ttt migrate --to linear",
+				? `Cannot migrate to "${parsed.to}": use --to-store, --to linear or --to itsaplan.`
+				: "Name the target: ttt migrate --to-store, --to linear, or --to itsaplan",
 		);
+	}
+	for (const flag of ["baseUrl", "project", "apiKeyEnv", "webUrl"] as const) {
+		if (parsed[flag]) {
+			throw new TttError(
+				"usage",
+				"--base-url, --project, --api-key-env and --web-url go with --to itsaplan.",
+			);
+		}
 	}
 
 	const paths = getPaths();

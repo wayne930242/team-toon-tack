@@ -167,8 +167,9 @@ export async function personalOptions(
 		throw new Error("Personal init cannot change project label mappings.");
 	const f = p.source.github ?? p.source.gitlab;
 	const host = f?.host;
+	const plan = p.source.itsaplan;
 	const repo = p.source.github?.repo,
-		project = p.source.gitlab?.project;
+		project = p.source.gitlab?.project ?? plan?.project;
 	const changed =
 		prior?.project_target && prior.project_target !== targetPin(p);
 	if (
@@ -177,14 +178,16 @@ export async function personalOptions(
 		(!o.force ||
 			!(repo
 				? o.repo
-				: project
-					? o.project
-					: p.source.type === "trello"
-						? o.teamId
-						: o.team))
+				: plan
+					? o.project && o.baseUrl
+					: project
+						? o.project
+						: p.source.type === "trello"
+							? o.teamId
+							: o.team))
 	)
 		throw new Error(
-			"Project target changed. Reconfirm with ttt init --force and a matching --repo, --project, --team-id (Trello), or --team.",
+			"Project target changed. Reconfirm with ttt init --force and a matching --repo, --project (GitLab), --project and --base-url (It's a Plan), --team-id (Trello), or --team.",
 		);
 	console.error(`Personal credentials will be used for: ${target}`);
 	if (
@@ -219,6 +222,9 @@ export async function personalOptions(
 		repo,
 		project,
 		key: f?.key,
+		baseUrl: plan?.base_url,
+		webUrl: plan?.web_url,
+		apiKeyEnv: o.apiKeyEnv ?? prior?.itsaplan_api_key_env,
 		auth,
 		tokenEnv: o.tokenEnv ?? (auth === "token" ? prior?.token_env : undefined),
 		user,

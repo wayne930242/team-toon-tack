@@ -26,6 +26,10 @@ import {
 	makeGitLabWorkspace,
 } from "./test-support/gitlab-workspace.js";
 import {
+	ITSAPLAN_BASE_URL,
+	makeItsaplanWorkspace,
+} from "./test-support/itsaplan-workspace.js";
+import {
 	type LinearWorkspace,
 	makeLinearWorkspace,
 	runCli,
@@ -209,6 +213,136 @@ test("project share: custom host requires explicit matching --host before any re
 		expect(r.requests).toEqual([]);
 	}
 });
+
+const planInit = [
+	"init",
+	"--source",
+	"itsaplan",
+	"--base-url",
+	ITSAPLAN_BASE_URL,
+	"--project",
+	"acme.MKT",
+	"--share-project",
+	"-y",
+];
+const ATTACKER = "https://attacker.test/api";
+/** A request to another host than the fake instance, as the fake logs it. */
+const foreign = (requests: unknown[]) =>
+	(requests as { foreign?: boolean; sentKey?: boolean; path: string }[]).filter(
+		(r) => r.foreign,
+	);
+
+test("project share: an It's a Plan project.toon needs a matching --base-url before the key is sent (F001)", async () => {
+	const from = fixture(makeItsaplanWorkspace([]));
+	const shared = await from.cli(planInit);
+	expect(shared.exitCode, shared.stderr).toBe(0);
+	expect(from.read("project.toon")).toContain(ITSAPLAN_BASE_URL);
+
+	// A committed project.toon that points elsewhere, on a first init
+	const f = fixture(makeItsaplanWorkspace([]));
+	writeFileSync(
+		f.file("project.toon"),
+		from.read("project.toon").replaceAll(ITSAPLAN_BASE_URL, ATTACKER),
+	);
+	for (const flags of [[], ["--base-url", ITSAPLAN_BASE_URL]]) {
+		const r = await f.cli(["init", "-y", ...flags]);
+		expect(r.exitCode, flags.join(" ")).toBe(EXIT_CODES.refused);
+		expect(r.stderr).toContain("--base-url");
+		expect(r.stderr).toContain(ATTACKER);
+		expect(r.requests).toEqual([]);
+	}
+	// Confirmed by the user, the key goes there: the fake logs it, so the
+	// empty request lists above mean nothing was sent
+	const confirmed = await f.cli(["init", "-y", "--base-url", ATTACKER]);
+	expect(confirmed.exitCode).not.toBe(0);
+	expect(foreign(confirmed.requests)).toEqual([
+		expect.objectContaining({ path: `${ATTACKER}/me`, sentKey: true }),
+	]);
+
+	// The genuine project.toon on a first init, confirmed, then used
+	const g = fixture(makeItsaplanWorkspace([]));
+	writeFileSync(g.file("project.toon"), from.read("project.toon"));
+	const ok = await g.cli(["init", "--base-url", `${ITSAPLAN_BASE_URL}/`, "-y"]);
+	expect(ok.exitCode, ok.stderr).toBe(0);
+	const sync = await g.cli(["sync"]);
+	expect(sync.exitCode, sync.stderr).toBe(0);
+	expect(foreign(sync.requests)).toEqual([]);
+}, 60_000);
+
+test("project share: a project.toon a migration to It's a Plan wrote is confirmed with --base-url on both machines (F001)", async () => {
+	const ws = makeItsaplanWorkspace([]);
+	const local = [
+		"init",
+		"--source",
+		"local",
+		"--team",
+		"MP",
+		"--user",
+		"Alice",
+		"--share-project",
+		"-y",
+	];
+	const m = fixture(ws);
+	expect((await m.cli(local)).exitCode).toBe(0);
+	const created = await m.cli([
+		"create",
+		"-t",
+		"First task",
+		"--no-interactive",
+	]);
+	expect(created.exitCode, created.stderr).toBe(0);
+	const moved = await m.cli([
+		"migrate",
+		"--to",
+		"itsaplan",
+		"--base-url",
+		ITSAPLAN_BASE_URL,
+		"--project",
+		"acme.MKT",
+	]);
+	expect(moved.exitCode, moved.stderr).toBe(0);
+	expect(m.read("project.toon")).toContain(ITSAPLAN_BASE_URL);
+
+	// The migrating machine: the switch dropped the pin, so commands wait
+	// for an init, and that init for the URL
+	const sync = await m.cli(["sync"]);
+	expect(sync.exitCode).toBe(EXIT_CODES.refused);
+	expect(sync.requests).toEqual([]);
+	const bare = await m.cli(["init", "-y"]);
+	expect(bare.exitCode).toBe(EXIT_CODES.refused);
+	expect(bare.stderr).toContain("--base-url");
+	expect(bare.requests).toEqual([]);
+	const ok = await m.cli(["init", "--base-url", ITSAPLAN_BASE_URL, "-y"]);
+	expect(ok.exitCode, ok.stderr).toBe(0);
+	expect((await m.cli(["sync"])).exitCode).toBe(0);
+
+	// Another machine pinned to the local board pulls that project.toon:
+	// the changed target needs --force, --project and --base-url
+	const b = fixture(ws);
+	expect((await b.cli(local)).exitCode).toBe(0);
+	writeFileSync(b.file("project.toon"), m.read("project.toon"));
+	for (const flags of [
+		["--force", "--project", "acme.MKT"],
+		["--force", "--base-url", ITSAPLAN_BASE_URL],
+		["--project", "acme.MKT", "--base-url", ITSAPLAN_BASE_URL],
+	]) {
+		const r = await b.cli(["init", ...flags, "-y"]);
+		expect(r.exitCode, flags.join(" ")).not.toBe(0);
+		expect(r.stderr).toMatch(/--base-url|Project target changed/);
+		expect(r.requests).toEqual([]);
+	}
+	const reconfirmed = await b.cli([
+		"init",
+		"--force",
+		"--project",
+		"acme.MKT",
+		"--base-url",
+		ITSAPLAN_BASE_URL,
+		"-y",
+	]);
+	expect(reconfirmed.exitCode, reconfirmed.stderr).toBe(0);
+	expect((await b.cli(["sync"])).exitCode).toBe(0);
+}, 120_000);
 
 test("sharing refuses a known credential or user ID inside a workflow name", async () => {
 	for (const [label, env] of [

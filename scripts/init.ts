@@ -220,9 +220,12 @@ async function init() {
 						? options.repo === p.source.github.repo
 						: p.source.gitlab
 							? options.project === p.source.gitlab.project
-							: p.source.type === "trello"
-								? options.teamId === p.teams[p.team].id
-								: options.team === p.teams[p.team].id) &&
+							: p.source.itsaplan
+								? options.project === p.source.itsaplan.project &&
+									options.baseUrl === p.source.itsaplan.base_url
+								: p.source.type === "trello"
+									? options.teamId === p.teams[p.team].id
+									: options.team === p.teams[p.team].id) &&
 					(!f ||
 						options.host === f.host ||
 						(!options.host &&
@@ -230,7 +233,7 @@ async function init() {
 			if (!ok)
 				throw new TttError(
 					options.interactive ? "refused" : "needs_confirmation",
-					"Confirm the legacy target with --repo, --project, --team or --source trello --team-id and, for a custom forge, a matching --host.",
+					"Confirm the legacy target with --repo, --project (It's a Plan: with --base-url), --team or --source trello --team-id and, for a custom forge, a matching --host.",
 					options.interactive
 						? undefined
 						: {

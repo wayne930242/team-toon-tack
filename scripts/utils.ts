@@ -113,6 +113,20 @@ export interface SourceConfig {
 	github?: GitHubSourceConfig;
 	// GitLab: the one project this workspace takes plain issues from
 	gitlab?: GitLabSourceConfig;
+	// It's a Plan: the one project this workspace takes issues from
+	itsaplan?: ItsaplanSourceConfig;
+}
+
+/** `source.itsaplan` in config.toon. The API key is never stored here. */
+export interface ItsaplanSourceConfig {
+	/** The REST API root, e.g. https://plan.example.com/api */
+	base_url: string;
+	/** The project ref routes take: `<team>.<KEY>` */
+	project: string;
+	/** The project key: tickets are KEY-<number> */
+	key?: string;
+	/** The web app's origin, for issue links (`<web_url>/issue/<id>`) */
+	web_url?: string;
 }
 
 /** `source.github` in config.toon. */
@@ -286,6 +300,7 @@ export interface LocalConfig {
 	linear_api_key_env?: string; // env var name holding the Linear API key for this workspace (default: LINEAR_API_KEY)
 	auth?: "cli" | "token"; // forges: the logged-in gh/glab (default) or a bearer token in token_env
 	token_env?: string; // forges, auth token: the env var (or .ttt/.env entry) holding the token, never the token
+	itsaplan_api_key_env?: string; // It's a Plan: the env var (or .ttt/.env entry) holding the API key (default: ITSAPLAN_API_KEY), never the key
 	// Legacy fields (for backwards compatibility)
 	teams?: string[]; // deprecated: use team (single dev team)
 	qa_pm_team?: string; // deprecated: use qa_pm_teams

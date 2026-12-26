@@ -5,6 +5,7 @@
 import { isTokenEnvName } from "../adapters/forge/auth.js";
 import { labelColor } from "../adapters/forge/labels.js";
 import { isValidSourceType } from "../adapters/index.js";
+import { itsaplanBaseUrl } from "../adapters/itsaplan-client.js";
 import {
 	DEFAULT_SOURCE_TYPE,
 	SOURCES,
@@ -106,6 +107,35 @@ function setForgeOption(
 		flag === "--label-color" ? labelColor(value) : value;
 }
 
+/** Options only the It's a Plan source reads (with --project). */
+const ITSAPLAN_FLAGS: Record<string, keyof InitOptions> = {
+	"--base-url": "baseUrl",
+	"--api-key-env": "apiKeyEnv",
+	"--web-url": "webUrl",
+};
+
+function setItsaplanOption(
+	options: InitOptions,
+	flag: string,
+	value: string | undefined,
+): void {
+	const field = ITSAPLAN_FLAGS[flag];
+	if (!field) return;
+	if (value === undefined || value.startsWith("-") || !value.trim()) {
+		throw new TttError("usage", `${flag} needs a value.`);
+	}
+	// Never echoed: a key pasted here by mistake must not reach any output
+	if (flag === "--api-key-env" && !isTokenEnvName(value)) {
+		throw new TttError(
+			"usage",
+			"--api-key-env takes the UPPER_CASE name of the variable holding the API key (e.g. ITSAPLAN_API_KEY), never the key.",
+		);
+	}
+	// URLs in the stored form, so a trailing slash still matches the target
+	(options as Record<string, unknown>)[field] =
+		flag === "--api-key-env" ? value.trim() : itsaplanBaseUrl(value);
+}
+
 function trelloId(value: string | undefined, flag: string): string {
 	if (!value || value.startsWith("--"))
 		throw new TttError("usage", `${flag} needs an ID.`);
@@ -159,6 +189,7 @@ export function parseArgs(args: string[]): InitOptions {
 				default:
 					setLocalOption(options, key, value);
 					setForgeOption(options, key, value);
+					setItsaplanOption(options, key, value);
 			}
 			continue;
 		}
@@ -219,6 +250,11 @@ export function parseArgs(args: string[]): InitOptions {
 			case "--token-env":
 			case "--app-slug":
 				setForgeOption(options, arg, args[++i]);
+				break;
+			case "--base-url":
+			case "--api-key-env":
+			case "--web-url":
+				setItsaplanOption(options, arg, args[++i]);
 				break;
 			case "--share-project":
 			case "--no-share-project":
@@ -345,6 +381,17 @@ GITLAB SOURCE (plain issues of one project, statuses from its labels):
   The token needs the api scope. Whether an issue keeps several assignees is
   read from the plan; edit source.gitlab.multi_assignee if it is wrong.
 
+IT'S A PLAN SOURCE (one project's issues; its columns are the statuses):
+  --base-url <url>      The REST API root, https (e.g. https://plan.example.com/api);
+                        with a shared project.toon, -y needs it to match there
+  --project <ref>       The project's ref, <team>.<KEY> (e.g. acme.MKT)
+  --api-key-env <NAME>  The variable holding your API key (default:
+                        ITSAPLAN_API_KEY), in the environment or .ttt/.env;
+                        ttt takes no key flag and never writes the key
+  --web-url <url>       The web app's origin, for issue links (optional)
+  -u, --user <email>    Your member email or username (default: the key's user)
+  Todo, In Progress, Done and testing come from the columns' state types.
+
 FORGE LABELS AND OUTPUT (GitHub, GitLab):
   --create-labels         Create missing in-progress and in-review labels; bind
                           existing ones. Defaults: status: in progress, status: in review.
@@ -372,6 +419,7 @@ EXAMPLES:
   ttt init --source local --team MP -y   # Local board, issues MP-1, MP-2, ...
   ttt init --source github --repo wayne930242/skald -y   # GitHub issues, SKALD-<n>
   ttt init --source gitlab --project group/sub/skald -y  # GitLab issues, SKALD-<n>
+  ttt init --source itsaplan --base-url https://plan.example.com/api --project acme.MKT -y
   ttt init --user alice@example.com --labels "Frontend,Backend"
   ttt init -k lin_api_xxx -y
 `);

@@ -22,16 +22,29 @@ export function assertPersonalTarget(o: InitOptions, p: ProjectSettings): void {
 			"refused",
 			"Confirm the forge in project.toon with a matching --host before authentication.",
 		);
+	// The API key goes to base_url, which anyone who can commit project.toon
+	// sets: like a custom forge host, it is confirmed before any request,
+	// by the prompt or, without one, by a matching --base-url
+	const plan = source.itsaplan;
+	if (
+		(o.baseUrl !== undefined && o.baseUrl !== plan?.base_url) ||
+		(plan && !o.interactive && o.baseUrl === undefined)
+	)
+		throw new TttError(
+			"refused",
+			`Confirm the It's a Plan instance in project.toon with a matching --base-url before authentication: the API key is sent there${plan ? ` (project.toon names ${plan.base_url})` : ""}.`,
+		);
 	if (
 		(o.repo !== undefined && o.repo !== source.github?.repo) ||
-		(o.project !== undefined && o.project !== source.gitlab?.project)
+		(o.project !== undefined &&
+			o.project !== (source.gitlab?.project ?? plan?.project))
 	)
 		throw new TttError(
 			"refused",
 			"Requested repository or project differs from project.toon.",
 		);
 	// Compare stable IDs (or the local board key), not editable display names.
-	const team = forge ? undefined : p.teams[p.team].id;
+	const team = forge || plan ? undefined : p.teams[p.team].id;
 	if (
 		(o.team !== undefined && o.team !== team) ||
 		(o.teamId !== undefined && (source.type !== "trello" || o.teamId !== team))

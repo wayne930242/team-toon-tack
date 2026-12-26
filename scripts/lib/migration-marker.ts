@@ -63,7 +63,8 @@ export interface SwitchPlan {
 }
 
 export interface MigrationMarker {
-	to: "linear";
+	/** The source the run moves the workspace to */
+	to: "linear" | "itsaplan";
 	/** When the run began */
 	marked_at: string;
 	/** The run's process, for messages: whether it still runs */
@@ -72,6 +73,11 @@ export interface MigrationMarker {
 	/** Absent until the run has planned its switch */
 	switch?: SwitchPlan; // Legacy repo-carried plans are not trusted.
 	plan_id?: string;
+	/**
+	 * It's a Plan: the switch is planned in the run's journal in the
+	 * personal directory; a rerun finishes it from there
+	 */
+	planned?: boolean;
 }
 
 /** The marker of the `.ttt` at `baseDir` (default: the one commands use). */
@@ -161,12 +167,15 @@ export const legacySwitchRecovery =
 export function migrationInProgressMessage(file: string): string {
 	const marker = readMarkerSync(file);
 	if (marker?.switch) return legacySwitchRecovery;
-	if (marker?.plan_id) {
-		return `A migration to Linear did not finish its switch (${file}): until it does, work orders, cycle.toon, and the local board may name one ticket by two ids, so nothing is written. If no 'ttt migrate' runs, run 'ttt migrate --to linear' to finish it; do not remove the file.`;
+	const itsaplan = marker?.to === "itsaplan";
+	const target = itsaplan ? "It's a Plan" : "Linear";
+	const command = `ttt migrate --to ${itsaplan ? "itsaplan" : "linear"}`;
+	if (marker?.plan_id || marker?.planned) {
+		return `A migration to ${target} did not finish its switch (${file}): until it does, work orders, cycle.toon, and the ${itsaplan ? "old source" : "local board"} may name one ticket by two ids, so nothing is written. If no 'ttt migrate' runs, run '${command}' to finish it; do not remove the file.`;
 	}
 	const here = marker?.pid !== undefined && marker.host === os.hostname();
 	if (here && processAlive(marker.pid as number)) {
-		return `A migration to Linear is running (${file}, pid ${marker.pid}), so nothing is written. Wait for it to finish.`;
+		return `A migration to ${target} is running (${file}, pid ${marker.pid}), so nothing is written. Wait for it to finish.`;
 	}
-	return `A migration to Linear ${here ? `(pid ${marker?.pid}) stopped` : "is running, or stopped,"} before it planned its switch (${file}): nothing of the switch was written, and nothing is written while the file exists. If no 'ttt migrate' runs, rerun 'ttt migrate --to linear' or remove that file: either is safe.`;
+	return `A migration to ${target} ${here ? `(pid ${marker?.pid}) stopped` : "is running, or stopped,"} before it planned its switch (${file}): nothing of the switch was written, and nothing is written while the file exists. If no 'ttt migrate' runs, rerun '${command}' or remove that file: either is safe.`;
 }
