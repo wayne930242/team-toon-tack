@@ -62,10 +62,15 @@ function webAddress(remoteUrl: string): string | null {
  * out: all up to its last "@", written as %40 or not, and its query.
  */
 export function withoutCredentials(text: string): string {
-	return text.replace(
-		/\b([a-z][a-z0-9+.-]*:\/\/)([^\s'"`]*)/gi,
-		(_url, scheme: string, rest: string) =>
-			scheme + rest.replace(/^.*(?:@|%40)/i, "").replace(/[?#].*$/, ""),
+	return (
+		text
+			// A quote may stand in a password, and ends the URL below
+			.replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/]*@/gi, "$1")
+			.replace(
+				/\b([a-z][a-z0-9+.-]*:\/\/)([^\s'"`]*)/gi,
+				(_url, scheme: string, rest: string) =>
+					scheme + rest.replace(/^.*(?:@|%40)/i, "").replace(/[?#].*$/, ""),
+			)
 	);
 }
 

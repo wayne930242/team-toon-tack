@@ -182,6 +182,8 @@ test("git's output loses every credential a remote URL can hold", async () => {
 		["https://oauth2:TOKEN@gitlab.com/o/r.git/", "https://gitlab.com/o/r.git/"],
 		["https://oauth2:TOKEN%40gitlab.com/o/r.git", "https://gitlab.com/o/r.git"],
 		["https://u:a/TOKEN@gitlab.com/o/r.git", "https://gitlab.com/o/r.git"],
+		["https://u:pa'TOKEN@gitlab.com/o/r.git", "https://gitlab.com/o/r.git"],
+		['https://u:pa"TOKEN@gitlab.com/o/r.git', "https://gitlab.com/o/r.git"],
 		["https://u:p@TOKEN@gitlab.com/o/r.git", "https://gitlab.com/o/r.git"],
 		[
 			"https://gitlab.com/o/r.git?private_token=TOKEN",
