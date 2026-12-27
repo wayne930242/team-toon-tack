@@ -934,3 +934,20 @@ test("sync (Linear): a full sync drops every copy of a ticket that left the filt
 		["MP-2"],
 	);
 });
+
+test("a status_source ttt does not know is local to every command, a sync included", async () => {
+	const ws = makeLinearWorkspace(
+		{ "MP-1": { state: "s-todo" } },
+		{ localConfig: { status_source: "Local" } },
+	);
+	const set = await runCli(ws, "status.ts", ["MP-1", "--set", "in-progress"]);
+	assert.equal(set.exitCode, 0, set.stderr);
+	assert.match(set.stdout, /Linear status not updated/);
+	const sync = await runCli(ws, "sync.ts", []);
+	assert.equal(sync.exitCode, 0, sync.stderr);
+	assert.equal(readCycle(ws).tasks[0].localStatus, "in-progress");
+	const done = await runCli(ws, "done-job.ts", ["MP-1"]);
+	assert.equal(done.exitCode, 0, done.stderr);
+	assert.match(done.stdout, /Linear status not updated/);
+	assert.equal(readRemote(ws)["MP-1"].status, "Todo");
+});

@@ -24,6 +24,7 @@ import {
 	getSyncStatuses,
 	isClosedStatus,
 	localStatusOf,
+	writesSource,
 } from "../ticket-state.js";
 import {
 	isLocalWork,
@@ -132,7 +133,7 @@ export async function syncThroughAdapter(
 	const isClosed = (issue: SourceIssue) =>
 		isClosedStatus(issue.status, issue.statusType, statusTransitions.done);
 	const syncStatuses = getSyncStatuses(statusTransitions);
-	const pullMode = localConfig.status_source === "local" ? "local" : "remote";
+	const pullMode = writesSource(localConfig) ? "remote" : "local";
 
 	// Load existing data
 	const existingData = await loadCycleData();

@@ -32,6 +32,7 @@ import {
 	getSyncStatuses,
 	isClosedStatus,
 	localStatusOf,
+	writesSource,
 } from "../ticket-state.js";
 import { readIssueBatches, readIssueContent } from "./linear-details.js";
 import {
@@ -349,7 +350,7 @@ export async function syncLinear(
 		};
 	};
 	const statusTransitions = getStatusTransitions(config);
-	const pullMode = localConfig.status_source === "local" ? "local" : "remote";
+	const pullMode = writesSource(localConfig) ? "remote" : "local";
 
 	// A single-ticket sync looks the ticket up before anything is pushed
 	const single = singleIssueId

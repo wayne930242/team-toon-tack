@@ -292,10 +292,7 @@ Examples:
 				needsSave = true;
 				console.log(`${sourceName}: ${task.id} → ${targetStateName}`);
 			}
-		} else if (
-			localConfig.status_source === "local" &&
-			(newLinearStatus || newLocalStatus)
-		) {
+		} else if (!writes && (newLinearStatus || newLocalStatus)) {
 			// Local mode: just note that remote wasn't updated
 			needsSave = true;
 		}
@@ -330,7 +327,7 @@ Examples:
 			if (newLocalStatus && newLocalStatus !== oldLocalStatus) {
 				console.log(`Local: ${task.id} ${oldLocalStatus} → ${newLocalStatus}`);
 			}
-			if (localConfig.status_source === "local") {
+			if (!writes) {
 				const sourceName = getSourceName(config);
 				console.log(
 					`(${sourceName} status not updated - use 'sync --update' to push)`,

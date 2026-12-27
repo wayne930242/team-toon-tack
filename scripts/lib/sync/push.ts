@@ -16,7 +16,7 @@ import {
 	markFailed,
 	writeErrorCode,
 } from "../machine/index.js";
-import { getReviewStatuses } from "../ticket-state.js";
+import { getReviewStatuses, writesSource } from "../ticket-state.js";
 
 /**
  * Where `sync --update` moves a ticket, the same on every source: a local
@@ -72,7 +72,7 @@ export function hasLocalIntent(
 	localConfig: LocalConfig,
 ): boolean {
 	return (
-		localConfig.status_source === "local" &&
+		!writesSource(localConfig) &&
 		updateTarget(task, transitions, localConfig) !== undefined
 	);
 }

@@ -99,15 +99,6 @@ const STATE_RULES: {
 	{
 		name: "this workspace writes the source: writesSource",
 		copy: /status_source\)?\s*(?:\|\||\?\?|[!=]==)/,
-		drift: [
-			'done-job.ts: } else if (localConfig.status_source === "local") {',
-			'done-job.ts: localOnly: localConfig.status_source === "local",',
-			'lib/sync/adapter.ts: const pullMode = localConfig.status_source === "local" ? "local" : "remote";',
-			'lib/sync/linear.ts: const pullMode = localConfig.status_source === "local" ? "local" : "remote";',
-			'lib/sync/push.ts: localConfig.status_source === "local" &&',
-			'status.ts: localConfig.status_source === "local" &&',
-			'status.ts: if (localConfig.status_source === "local") {',
-		],
 	},
 	{
 		name: "the default status names: getStatusTransitions",

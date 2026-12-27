@@ -424,7 +424,7 @@ async function completeTask(task: Task, run: DoneRun): Promise<DoneOutcome> {
 				...(completionResult.parent && { parent: completionResult.parent }),
 			};
 		}
-	} else if (localConfig.status_source === "local") {
+	} else if (!writes) {
 		const sourceName = getSourceName(config);
 		console.log(
 			`(${sourceName} status not updated - use 'sync --update' to push)`,
@@ -459,7 +459,7 @@ async function completeTask(task: Task, run: DoneRun): Promise<DoneOutcome> {
 		statusType: completionResult?.statusType,
 		parent: completionResult?.parent,
 		commented: completionResult?.commented,
-		localOnly: localConfig.status_source === "local",
+		localOnly: !writes,
 	};
 }
 
