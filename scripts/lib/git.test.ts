@@ -156,6 +156,11 @@ test("a commit link holds no credential of the remote, and still leads to the co
 			["https://gitlab.com/org/sub/repo.git", gitlab],
 			// A slash in the password leaves no host to trust: no link
 			[`https://wei:p/${secret}@github.com/org/repo.git`, null],
+			[`https://wei:1/${secret}%40github.com/org/repo.git`, null],
+			// An encoded "@" leaves the credential in the host
+			[`https://oauth2:${secret}%40gitlab.com/org/repo.git`, null],
+			[`https://${secret}%40gitlab.com/org/repo.git`, null],
+			[`https://gitlab.com/org/repo.git?private_token=${secret}`, null],
 		] as const) {
 			execSync(`git remote set-url origin '${remote}'`, { cwd: repo.dir });
 			const commit = getLatestCommit({ ref: "HEAD", cwd: repo.dir });
@@ -168,5 +173,29 @@ test("a commit link holds no credential of the remote, and still leads to the co
 		}
 	} finally {
 		rmSync(repo.dir, { recursive: true, force: true });
+	}
+});
+
+test("git's output loses every credential a remote URL can hold", async () => {
+	const { withoutCredentials } = await import("./git.js");
+	for (const [url, shown] of [
+		["https://oauth2:TOKEN@gitlab.com/o/r.git/", "https://gitlab.com/o/r.git/"],
+		["https://oauth2:TOKEN%40gitlab.com/o/r.git", "https://gitlab.com/o/r.git"],
+		["https://u:a/TOKEN@gitlab.com/o/r.git", "https://gitlab.com/o/r.git"],
+		["https://u:p@TOKEN@gitlab.com/o/r.git", "https://gitlab.com/o/r.git"],
+		[
+			"https://gitlab.com/o/r.git?private_token=TOKEN",
+			"https://gitlab.com/o/r.git",
+		],
+		["https://gitlab.com/o/r.git", "https://gitlab.com/o/r.git"],
+	]) {
+		for (const quote of ["'", '"', ""]) {
+			assert.equal(
+				withoutCredentials(
+					`fatal: unable to access ${quote}${url}${quote} : ask me@example.com`,
+				),
+				`fatal: unable to access ${quote}${shown}${quote} : ask me@example.com`,
+			);
+		}
 	}
 });

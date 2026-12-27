@@ -35,8 +35,9 @@ function getRemoteUrl(cwd?: string): string | null {
  * `host[:port]/path` of a remote, without its user, password or token.
  * git@gitlab.com:org/repo.git, ssh://git@gitlab.com:22/org/repo.git and
  * https://user:token@gitlab.com/org/repo.git are gitlab.com/org/repo; an
- * ssh port is not the web server's. Null when an "@" is left over (a "/" in
- * a password), since what stands before it may be a credential.
+ * ssh port is not the web server's. Null when what is left may still hold a
+ * credential: a host that is not `host` or `host:digits`, an "@" further on
+ * (a "/" in a password), written as %40 or not, or a query.
  */
 function webAddress(remoteUrl: string): string | null {
 	const url = remoteUrl.trim();
@@ -44,7 +45,8 @@ function webAddress(remoteUrl: string): string | null {
 		/^(https|ssh):\/\/(?:[^/]*@)?([^/]+)\/(.+)$/i.exec(url) ??
 		/^()(?:[^/]*@)?([^/:]+):(?!\/\/)(.+)$/.exec(url) ??
 		[];
-	if (!authority || !path || /[@?#]/.test(path)) return null;
+	if (!authority || !path || !/^[\w.-]+(?::\d+)?$/.test(authority)) return null;
+	if (/[@?#]|%40/i.test(path)) return null;
 	const host =
 		scheme.toLowerCase() === "https"
 			? authority
@@ -55,9 +57,16 @@ function webAddress(remoteUrl: string): string | null {
 	return `${host}/${path.replace(/^\/+|\/+$/g, "").replace(/\.git$/, "")}`;
 }
 
-/** `text` (git's output) with the user, password or token of every URL left out. */
+/**
+ * `text` (git's output) with the user, password or token of every URL left
+ * out: all up to its last "@", written as %40 or not, and its query.
+ */
 export function withoutCredentials(text: string): string {
-	return text.replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/]*@/gi, "$1");
+	return text.replace(
+		/\b([a-z][a-z0-9+.-]*:\/\/)([^\s'"`]*)/gi,
+		(_url, scheme: string, rest: string) =>
+			scheme + rest.replace(/^.*(?:@|%40)/i, "").replace(/[?#].*$/, ""),
+	);
 }
 
 function buildCommitUrl(remoteUrl: string, fullHash: string): string | null {
