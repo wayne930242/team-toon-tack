@@ -285,6 +285,13 @@ export class TrelloClient {
 		);
 	}
 
+	getCardClaim(cardId: string) {
+		return this.request<Pick<TrelloCard, "idList" | "idMembers">>(
+			"GET",
+			`/cards/${cardId}?fields=idList,idMembers`,
+		);
+	}
+
 	/**
 	 * Get a specific card by ID
 	 */

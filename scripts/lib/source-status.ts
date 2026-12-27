@@ -64,14 +64,14 @@ export async function resolveSourceTarget(
 export async function writeSourceStatus(
 	target: SourceTarget,
 	sourceId: string,
-	assigneeId?: string,
-): Promise<Outcome<void>> {
+	assigneeIds?: string[],
+): Promise<Outcome<undefined>> {
 	try {
-		const result = assigneeId
-			? await target.adapter.claimUnassigned?.(
+		const result = assigneeIds
+			? await target.adapter.moveWithAssignees?.(
 					sourceId,
 					target.status.id,
-					assigneeId,
+					assigneeIds,
 				)
 			: await target.adapter.updateIssueStatus(sourceId, target.status.id);
 		if (!result)

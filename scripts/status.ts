@@ -2,6 +2,7 @@
 
 import { createAdapter } from "./lib/adapters/index.js";
 import { recordBackToTodo, taskFacts } from "./lib/bound/commands.js";
+import { returnToTodo } from "./lib/claim-assignment.js";
 import { type TicketWrite, writeTickets } from "./lib/cycle-cache.js";
 import { displayTaskWithStatus, getStatusIcon } from "./lib/display.js";
 import {
@@ -230,6 +231,10 @@ Examples:
 		// Track if we need to save, and whether the source took a status
 		let needsSave = false;
 		let wroteStatus = false;
+		let returned = false;
+		let assignment:
+			| Pick<Task, "assignee" | "assignees" | "trelloMemberIds">
+			| undefined;
 		const oldLocalStatus = task.localStatus;
 
 		// Update local status
@@ -261,15 +266,30 @@ Examples:
 					localConfig,
 					targetStateName,
 				);
-				const moved = target.ok
-					? await writeSourceStatus(target.value, sourceId)
-					: target;
+				returned = normalizeTodoStatuses(
+					getStatusTransitions(config).todo,
+				).includes(targetStateName);
+				const moved = !target.ok
+					? target
+					: returned
+						? await returnToTodo(
+								target.value,
+								task,
+								sourceId,
+								config,
+								localConfig,
+							)
+						: await writeSourceStatus(target.value, sourceId);
 				if (!moved.ok) {
 					fail(
 						moved.errorCode ?? "refused",
-						`❌ ${sourceName}: ${task.id} not moved to ${targetStateName} (${moved.reason}). Nothing changed.`,
+						`❌ ${sourceName}: ${task.id} not moved to ${targetStateName} (${moved.reason}). ${returned ? "Local cache unchanged." : "Nothing changed."}`,
 						{ id: task.id, status: targetStateName },
 					);
+				}
+				if (moved.value) {
+					assignment = moved.value;
+					Object.assign(task, assignment);
 				}
 				task.status = targetStateName;
 				wroteStatus = true;
@@ -294,6 +314,7 @@ Examples:
 					? { localStatus: changed.localStatus }
 					: {}),
 				...(wroteStatus ? { status: changed.status } : {}),
+				...(returned ? { claimAssignment: undefined, ...assignment } : {}),
 			};
 			await writeTickets(
 				"status",
@@ -303,12 +324,7 @@ Examples:
 					},
 			);
 			// Back in todo at the source: the work store gives the user's claim back
-			if (
-				wroteStatus &&
-				normalizeTodoStatuses(getStatusTransitions(config).todo).includes(
-					task.status,
-				)
-			) {
+			if (returned) {
 				await recordBackToTodo(
 					config,
 					localConfig,

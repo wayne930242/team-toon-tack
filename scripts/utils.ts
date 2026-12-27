@@ -231,6 +231,12 @@ export interface Task {
 	 * it to them among others, else its first assignee
 	 */
 	assignee?: string;
+	/** Only a verified claim on this machine can add this assignment. */
+	claimAssignment?: {
+		source: TaskSourceType;
+		sourceId: string;
+		userId: string;
+	};
 	/** Trello board member ids from the last read, for the work store. */
 	trelloMemberIds?: string[];
 	/** Every assignee, by owner identity; kept only when there are several */

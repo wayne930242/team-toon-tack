@@ -9,13 +9,13 @@ arguments:
     description: Filter by label
     required: false
   - name: status
-    description: "Filter by status (e.g., 'In Progress', 'Todo')"
+    description: "Comma-separated statuses (e.g., 'Todo,In Progress')"
     required: false
   - name: user
-    description: "Filter by assignee (email, 'me', or 'unassigned')"
+    description: "Assignee: email, 'me', 'unassigned', or 'any' for all"
     required: false
   - name: priority
-    description: "Filter by priority (0=None, 1=Urgent, 2=High, 3=Medium, 4=Low)"
+    description: "Comma-separated priorities, e.g. 'urgent,high' or '1,2'"
     required: false
   - name: remote
     description: Read from the source; with one issue ID, show its details and comments
@@ -69,7 +69,7 @@ ttt show MP-624 --remote                    # Show fresh details and comments
 ttt show MP-624 --export                    # Export as markdown
 ttt show --label frontend                   # Filter by label
 ttt show --status "In Progress" --user me   # My in-progress issues
-ttt show --priority 1                       # All urgent issues
+ttt show --remote --user any --priority urgent,high  # Everyone's and unassigned issues
 ttt show --export                           # Export all as markdown
 ttt show --remote --status Backlog --creator me   # Backlog tickets I created
 ttt show --remote --status Backlog --user me      # Backlog tickets assigned to me
@@ -89,9 +89,9 @@ Options:
   --remote              Read from the source; with one issue ID, show its details and comments.
   --export              Output as markdown format
   --label <label>       Filter by label
-  --status <status>     Filter by status
-  --user <email>        Filter by assignee ("me", "unassigned", or email)
-  --priority <n>        Filter by priority (0=None, 1=Urgent, 2=High, 3=Medium, 4=Low)
+  --status <names>      Comma-separated status names
+  --user <who>          me, unassigned, any (all), or an email substring
+  --priority <values>   Comma-separated: 0/none, 1/urgent, 2/high, 3/medium, 4/low
   --creator <who>       Filter by creator ("me", email, or name). Needs --remote,
                         Linear only. Without --user, the assignee scope is lifted
   --any-cycle           Search outside the current cycle. Needs --remote

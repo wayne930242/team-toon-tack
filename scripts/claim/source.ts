@@ -1,6 +1,7 @@
 /** A remote-mode claim at the source: read it first, then move it, then store it. */
 
 import { NO_CLAIMER, type SourceIssue } from "../lib/adapters/types.js";
+import { claimUser } from "../lib/claim-assignment.js";
 import { type TicketWrite, writeTickets } from "../lib/cycle-cache.js";
 import { applyLocalStatus } from "../lib/local-status.js";
 import { classify, type ErrorCode, fail } from "../lib/machine/index.js";
@@ -17,7 +18,6 @@ import {
 } from "../lib/status-helpers.js";
 import {
 	type Config,
-	getCurrentUserKeys,
 	getSourceName,
 	getUserIdentities,
 	type LocalConfig,
@@ -25,25 +25,12 @@ import {
 } from "../utils.js";
 import { localStatusOfType } from "./resolve.js";
 
-/** The first configured user, or the person named by a Linear app actor. */
-export function claimUser(config: Config, local: LocalConfig) {
-	const [identity] = getUserIdentities(config, local);
-	const [configured] = getCurrentUserKeys(local);
-	const key =
-		configured ??
-		(identity &&
-			Object.keys(config.users).find(
-				(k) => config.users[k].email?.toLowerCase() === identity.toLowerCase(),
-			));
-	return { identity, key, id: key ? config.users[key]?.id?.trim() : undefined };
-}
-
 /** Local records beside a remote source keep their own claim rules. */
 export function needsAssignment(
 	remote: SourceTarget | null,
 	ticket: Task | SourceIssue,
 ): boolean {
-	if (!remote?.adapter.claimUnassigned || ticket.link?.startsWith("item:"))
+	if (!remote?.adapter.moveWithAssignees || ticket.link?.startsWith("item:"))
 		return false;
 	if (ticket.assignees?.length || ticket.trelloMemberIds?.length) return false;
 	return "localStatus" in ticket
@@ -92,10 +79,41 @@ async function pushRemoteStatus(
 		return false;
 	}
 	const assigneeId = assign ? user.id : undefined;
+	if (!assign && needsAssignment(remote, task)) {
+		contested.add(task.id);
+		console.error(
+			`${sourceName}: ${task.id} now assigned to ${current.assigneeEmail ?? current.trelloMemberIds?.join(", ") ?? current.assigneeId}; nothing written.`,
+		);
+		return false;
+	}
+	if (assigneeId) {
+		// The full read can still be fetching labels and comments long after
+		// it saw the assignee. Leave only the write after this last check.
+		try {
+			const latest = await remote.adapter.readClaimState?.(sourceId);
+			if (!latest) throw new Error("cannot verify the claim at the source");
+			if (latest.statusId !== current.statusId || latest.assigneeIds.length) {
+				contested.add(task.id);
+				const why = latest.assigneeIds.length
+					? `assigned to ${latest.assigneeIds.join(", ")}`
+					: "status changed";
+				console.error(
+					`${sourceName}: ${task.id} contested (${why}); nothing written.`,
+				);
+				return false;
+			}
+		} catch (error) {
+			failedCodes.set(task.id, classify(error).code);
+			console.error(
+				`${sourceName}: ${task.id} not claimed (${error instanceof Error ? error.message : String(error)}).`,
+			);
+			return false;
+		}
+	}
 	const moved: Outcome<void> = await writeSourceStatus(
 		remote,
 		sourceId,
-		assigneeId,
+		assigneeId ? [assigneeId] : undefined,
 	);
 	if (!moved.ok) {
 		if (moved.errorCode) failedCodes.set(task.id, moved.errorCode);
@@ -110,6 +128,9 @@ async function pushRemoteStatus(
 		);
 		return false;
 	}
+	task.claimAssignment = assigneeId
+		? { source: remote.adapter.type, sourceId, userId: assigneeId }
+		: undefined;
 	const assigned = assigneeFields(shown);
 	task.assignee = assigned.assignee;
 	task.assignees = assigned.assignees;
@@ -130,6 +151,15 @@ async function readBackClaim(
 		if (attempt > 1)
 			await new Promise((resolve) => setTimeout(resolve, 300 * (attempt - 1)));
 		shown = await remote.adapter.searchIssue(task.id).catch(() => null);
+		if (shown && assigneeId) {
+			const others = (
+				shown.trelloMemberIds ?? (shown.assigneeId ? [shown.assigneeId] : [])
+			).filter((id) => id !== assigneeId);
+			if (others.length) {
+				contested.add(task.id);
+				return `contested by ${shown.trelloMemberIds ? others.join(", ") : (shown.assigneeEmail ?? others.join(", "))}`;
+			}
+		}
 		if (
 			shown?.status === remote.status.name &&
 			(!assigneeId ||
@@ -298,6 +328,7 @@ export async function readAtSource(
 	);
 	const view: Task = {
 		...task,
+		link: issue.link ?? task.link,
 		status: issue.status,
 		...(assigned.trelloMemberIds
 			? { trelloMemberIds: assigned.trelloMemberIds }
@@ -335,6 +366,9 @@ export function claimWrite(task: Task, read: boolean): TicketWrite<"claim"> {
 			? {
 					localStatus: task.localStatus,
 					status: task.status,
+					...("claimAssignment" in task
+						? { claimAssignment: task.claimAssignment }
+						: {}),
 					...(task.trelloMemberIds
 						? { trelloMemberIds: task.trelloMemberIds }
 						: {}),

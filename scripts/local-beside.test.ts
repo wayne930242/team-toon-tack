@@ -80,6 +80,18 @@ describe("local records in a Linear workspace", () => {
 		).toBe(true);
 	}, 60_000);
 
+	test("assignment: a local record never takes a Linear assignment", async () => {
+		const ws = makeLinearWorkspace({}, { localConfig: { current_user: [] } });
+		const item = poolPost(ws, "Local");
+		const r = await runCli(ws, "claim.ts", [item.alias]);
+		expect(r.stderr).not.toContain("current_user");
+		expect(
+			r.requests.some(
+				(q) => q.name === "updateIssue" || q.name === "claimState",
+			),
+		).toBe(false);
+	});
+
 	test("a GitHub workspace reaches a local record that its key-checking parser would refuse", async () => {
 		const ws = makeGitHubWorkspace({
 			3: { title: "Three", state: "open", labels: [] },

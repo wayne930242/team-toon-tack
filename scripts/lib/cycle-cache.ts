@@ -133,6 +133,7 @@ export const FIELD_GROUP = {
 	relations: "source",
 	subIssues: "source",
 	localStatus: "intent",
+	claimAssignment: "intent",
 	reviewPushedAt: "intent",
 	estimate: "local",
 	branch: "local",
@@ -238,6 +239,17 @@ function withFields(task: Task, fields: Partial<Task>): Task {
 	const next = { ...task, ...fields } as Record<string, unknown>;
 	for (const [field, value] of Object.entries(fields)) {
 		if (value === undefined || value === null) delete next[field];
+	}
+	// An ended or superseded claim cannot authorize a later unassignment.
+	if (
+		next.claimAssignment &&
+		(next.localStatus === "pending" ||
+			next.localStatus === "completed" ||
+			(!("claimAssignment" in fields) &&
+				"assignee" in fields &&
+				task.assignee !== fields.assignee))
+	) {
+		delete next.claimAssignment;
 	}
 	return next as unknown as Task;
 }

@@ -210,7 +210,8 @@ GitHub、GitLab 與 Trello `--resolve` 印的是 [3.22 以前的文件](#322-以
 |------|------|
 | `dryRun` | boolean |
 | `claimed` | Ticket[]：這次領到的票（加 `--dry-run` 時為會領的票） |
-| `alreadyInProgress` | string[] |
+| `alreadyInProgress` | string[]：已在進行中的票號，與新領的票分開列出 |
+| `reclaimed` | 本次記錄的票中，至少有一張原本已在進行中且指派給你時，值為 `true`；其他情況（含 `--dry-run`）省略此欄位 |
 | `skipped` | `[{ "id", "status", "localStatus" }]`：已完成、審查中或被阻擋 |
 | `notClaimed` | string[]：來源拒絕的票 |
 | `order` | 加 `--order` 時為 `{ "id", "created", "added", "tickets", "withdrawn"? }`；加 `--dry-run` 時為 `{ "id", "wouldTake" }` |

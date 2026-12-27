@@ -210,7 +210,8 @@ A ticket the source refused to take from `--update` exits 3; `error.details.notP
 |-------|------|
 | `dryRun` | boolean |
 | `claimed` | Ticket[]: claimed by this run (with `--dry-run`, the ones it would claim) |
-| `alreadyInProgress` | string[] |
+| `alreadyInProgress` | string[]: IDs already in progress, separate from new claims |
+| `reclaimed` | `true` when this run recorded at least one ticket already in progress and assigned to you; omitted otherwise, including on `--dry-run` |
 | `skipped` | `[{ "id", "status", "localStatus" }]`: done, in review, or blocked |
 | `notClaimed` | string[]: the source refused them |
 | `order` | `{ "id", "created", "added", "tickets", "withdrawn"? }` with `--order`; `{ "id", "wouldTake" }` with `--dry-run` |

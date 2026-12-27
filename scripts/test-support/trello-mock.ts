@@ -174,6 +174,13 @@ function respond(
 			if (envList("MOCK_TRELLO_FAIL_GET").includes(shortLink)) {
 				return fail(500, "Internal server error");
 			}
+			if (
+				query.get("fields") === "idList,idMembers" &&
+				envList("MOCK_TRELLO_ASSIGN_BEFORE_WRITE").includes(shortLink)
+			) {
+				card.idMembers = ["m2"];
+				save(board);
+			}
 			return json(cardNode(shortLink, card));
 		}
 		if (method === "GET" && rest === "/attachments")
@@ -201,6 +208,8 @@ function respond(
 				!envList("MOCK_TRELLO_LOSE_MEMBER").includes(shortLink)
 			)
 				card.idMembers = body.idMembers;
+			if (envList("MOCK_TRELLO_ASSIGN_AFTER_WRITE").includes(shortLink))
+				card.idMembers = ["m2"];
 			save(board);
 			return json(cardNode(shortLink, card));
 		}

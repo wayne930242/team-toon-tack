@@ -216,17 +216,40 @@ export class LinearAdapter implements TaskSourceAdapter {
 		return this.getIssue(identifier);
 	}
 
-	claimUnassigned(sourceId: string, statusId: string, assigneeId: string) {
-		return this.updateIssue(sourceId, { statusId, assigneeId });
+	async readClaimState(sourceId: string) {
+		const { data } = await this.client.client.rawRequest<
+			{
+				issue: { state: { id: string }; assignee: { id: string } | null };
+			},
+			{ id: string }
+		>(
+			`query claimState($id: String!) {
+			issue(id: $id) { state { id } assignee { id } }
+		}`,
+			{ id: sourceId },
+		);
+		const issue = data?.issue;
+		if (!issue?.state?.id || issue.assignee === undefined)
+			throw new Error(`Could not read the claim on ${sourceId}.`);
+		return {
+			statusId: issue.state.id,
+			assigneeIds: issue.assignee ? [issue.assignee.id] : [],
+		};
+	}
+
+	moveWithAssignees(sourceId: string, statusId: string, ids: string[]) {
+		return this.updateIssueStatus(sourceId, statusId, ids[0] ?? null);
 	}
 
 	async updateIssueStatus(
 		sourceId: string,
 		statusId: string,
+		assigneeId?: string | null,
 	): Promise<SourceWrite> {
 		try {
 			const payload = await this.client.updateIssue(sourceId, {
 				stateId: statusId,
+				assigneeId,
 			});
 			if (!payload.success) {
 				return {

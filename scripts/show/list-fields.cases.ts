@@ -1,6 +1,7 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
+import { makeGitLabWorkspace } from "../test-support/gitlab-workspace.js";
 import {
 	makeLinearWorkspace,
 	runCli,
@@ -236,6 +237,118 @@ test("show: a local board derives children and blockers from the whole board bef
 	assert.ok(data.tickets[0].createdAt);
 	assert.equal(data.tickets[0].dueDate, undefined);
 });
+
+test("list repair: warn about a miss among several status names, not a lone miss", async () => {
+	const ws = makeLinearWorkspace(rows(2));
+	for (const arg of ["Todo,Typo", "Typo", "Typo,Wrong"]) {
+		const r = await runCli(ws, "../bin/cli.ts", [
+			"show",
+			"--remote",
+			"--user",
+			"any",
+			"--status",
+			arg,
+			"--json",
+		]);
+		assert.equal(r.exitCode, 0, r.stderr);
+		assert.equal(
+			JSON.parse(r.stdout).data.count,
+			arg.startsWith("Todo") ? 2 : 0,
+		);
+		if (arg.includes(",")) assert.match(r.stderr, /Typo/);
+		else assert.doesNotMatch(r.stderr, /Typo/);
+		if (arg.includes("Wrong")) assert.match(r.stderr, /Wrong/);
+	}
+});
+
+test("list repair: text search sends every status and reports a cut", async () => {
+	const ws = makeLinearWorkspace(rows(501), { localIds: [] });
+	const r = await runCli(ws, "../bin/cli.ts", [
+		"show",
+		"--remote",
+		"--query",
+		"Task",
+		"--status",
+		"Todo,In Progress",
+		"--json",
+	]);
+	assert.equal(r.exitCode, 0, r.stderr);
+	const { data } = JSON.parse(r.stdout);
+	assert.equal(data.count, 500);
+	assert.equal(data.truncated, true);
+	assert.match(r.stderr, /truncated.*500/i);
+	assert.deepEqual(
+		(r.requests[0].variables.filter as { state: unknown }).state,
+		{
+			or: [
+				{ name: { containsIgnoreCase: "Todo" } },
+				{ name: { containsIgnoreCase: "In Progress" } },
+			],
+		},
+	);
+});
+
+test("list repair: a 21st label is not lost to the first page", async () => {
+	const ws = makeLinearWorkspace(rows(1));
+	const state = JSON.parse(readFileSync(ws.statePath, "utf8"));
+	const labels = Array.from({ length: 21 }, (_, i) => ({
+		id: `l-${i}`,
+		name: `Label ${i}`,
+	}));
+	state.labels = labels;
+	state.issues["MP-1"].labelIds = labels.map((l) => l.id);
+	writeFileSync(ws.statePath, JSON.stringify(state));
+	const r = await runCli(ws, "../bin/cli.ts", list);
+	assert.equal(r.exitCode, 0, r.stderr);
+	assert.deepEqual(
+		JSON.parse(r.stdout).data.tickets[0].labels,
+		labels.map((l) => l.name),
+	);
+});
+
+test("list repair: Trello member ids count even without an email; GitLab supplies due dates", async () => {
+	const ws = makeTrelloWorkspace({
+		abcdEFGH: { list: "list-todo" },
+		otherXYZ: { list: "list-todo", idMembers: ["m2"] },
+	});
+	const r = await runCli(ws, "../bin/cli.ts", [
+		"show",
+		"--remote",
+		"--user",
+		"unassigned",
+		"--json",
+	]);
+	assert.equal(r.exitCode, 0, r.stderr);
+	assert.deepEqual(
+		JSON.parse(r.stdout).data.tickets.map((t: { id: string }) => t.id),
+		["abcdEFGH"],
+	);
+	const gl = makeGitLabWorkspace({ 3: { dueDate: "2027-01-03" } });
+	const g = await runCli(gl, "../bin/cli.ts", [
+		"show",
+		"--remote",
+		"--user",
+		"any",
+		"--json",
+	]);
+	assert.equal(g.exitCode, 0, g.stderr);
+	assert.equal(JSON.parse(g.stdout).data.tickets[0].dueDate, "2027-01-03");
+});
+
+test("list repair: a local wait outside the board is not a known empty blocker list", async () => {
+	const ws = await makeLocalWorkspace();
+	workStore(ws).create("ttt", {
+		local: {
+			state: "open",
+			title: "Parent",
+			priority: "urgent",
+			waits: ["item:p_abcdefghij"],
+		},
+	});
+	const r = await runLocal(ws, "../bin/cli.ts", list);
+	assert.equal(r.exitCode, 0, r.stderr);
+	assert.equal(JSON.parse(r.stdout).data.tickets[0].blockers, undefined);
+}, 30000);
 
 test("show: Trello supplies a due date but no invented child or blocker lists", async () => {
 	const due = "2026-11-01T00:00:00.000Z";

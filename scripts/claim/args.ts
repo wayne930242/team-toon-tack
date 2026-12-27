@@ -21,6 +21,9 @@ any ticket changes; one in review, done, or canceled there is not claimed,
 and claim exits 3 after claiming the others. This narrows, but cannot
 close, the window in which two machines both claim a ticket. Then the
 source moves first: a ticket it refuses stays as it was, and claim exits 3.
+On an unassigned Linear ticket or Trello card, claim sets the status and
+assignee together. The first current_user needs a source user ID.
+A re-claim reports "already yours" and --json sets data.reclaimed to true.
 Alias: ttt work-on
 
 Arguments:

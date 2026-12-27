@@ -375,11 +375,16 @@ export interface TaskSourceAdapter {
 	 */
 	updateIssueStatus(sourceId: string, statusId: string): Promise<SourceWrite>;
 
-	/** Move an unassigned ticket and assign it in the same source write. */
-	claimUnassigned?(
+	/** Read just the fields a combined move can overwrite, in one request. */
+	readClaimState?(
+		sourceId: string,
+	): Promise<{ statusId: string; assigneeIds: string[] }>;
+
+	/** Set status and the complete assignee list together, including an empty list on release. */
+	moveWithAssignees?(
 		sourceId: string,
 		statusId: string,
-		assigneeId: string,
+		assigneeIds: string[],
 	): Promise<SourceWrite>;
 
 	/**

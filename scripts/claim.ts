@@ -9,7 +9,6 @@ import {
 import {
 	applyClaims,
 	boardOf,
-	claimUser,
 	connectSource,
 	contested,
 	createdAt,
@@ -20,6 +19,7 @@ import {
 } from "./claim/source.js";
 import { sourceCapabilities } from "./lib/adapters/index.js";
 import { recordClaims, taskFacts } from "./lib/bound/commands.js";
+import { claimUser } from "./lib/claim-assignment.js";
 import { displayTaskFull } from "./lib/display.js";
 import { ticketData } from "./lib/machine/data.js";
 import {
@@ -116,10 +116,12 @@ async function claim() {
 			);
 		}
 	};
+	let reclaimed = false;
 	// What the run did, for --json: claimed, already in progress, skipped
 	const report = (claimed: Task[], refused: Task[], order?: unknown) => ({
 		dryRun,
 		claimed: claimed.map(ticketData),
+		...(reclaimed ? { reclaimed } : {}),
 		alreadyInProgress: outcomes
 			.filter((o) => o.action === "already-in-progress")
 			.map((o) => o.task.id),
@@ -233,7 +235,14 @@ async function claim() {
 		}
 
 		const wasRead = (task: Task) => sourceRead.has(task);
-		if (toStore.length > 0) await storeClaims(toStore, wasRead);
+		if (toStore.length > 0) {
+			await storeClaims(toStore, wasRead);
+			reclaimed = true;
+			for (const task of toStore)
+				console.log(
+					`${task.id} is already yours at the source; re-claimed without a new write.`,
+				);
+		}
 		const claimed =
 			toClaim.length > 0
 				? await applyClaims(toClaim, config, localConfig, remote, wasRead)

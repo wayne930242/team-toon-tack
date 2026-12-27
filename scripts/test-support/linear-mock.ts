@@ -272,6 +272,7 @@ function idTaken(state: MockState, id: string | undefined): boolean {
 	);
 }
 
+let issueReads = 0;
 function respond(
 	query: string,
 	variables: Variables = {},
@@ -667,8 +668,33 @@ function respond(
 			},
 		};
 	}
+	if (query.includes("query claimState(")) {
+		const found = findByUuid(state, variables.id);
+		if (!found) return { issue: null };
+		const [key, issue] = found;
+		if (envList("MOCK_LINEAR_ASSIGN_BEFORE_WRITE").includes(key))
+			issue.assigneeId = "u-alice";
+		if (envList("MOCK_LINEAR_MOVE_BEFORE_WRITE").includes(key))
+			issue.state = "s-review";
+		saveState(state);
+		return {
+			issue: {
+				state: { id: issue.state },
+				assignee: issue.assigneeId ? { id: issue.assigneeId } : null,
+			},
+		};
+	}
 	if (query.includes("query issue(")) {
 		const found = findByUuid(state, variables.id);
+		if (found && ++issueReads === 2) {
+			if (envList("MOCK_LINEAR_UNASSIGN_SECOND_READ").includes(found[0])) {
+				delete found[1].assigneeId;
+				saveState(state);
+			} else if (envList("MOCK_LINEAR_ASSIGN_SECOND_READ").includes(found[0])) {
+				found[1].assigneeId = "u-alice";
+				saveState(state);
+			}
+		}
 		if (!found) {
 			throw new NotFound(
 				`Entity not found: Issue - Unknown mock issue: ${variables.id}`,
@@ -751,6 +777,8 @@ function respond(
 						input[field] ?? undefined;
 				}
 			}
+			if (envList("MOCK_LINEAR_ASSIGN_AFTER_WRITE").includes(identifier))
+				issue.assigneeId = "u-alice";
 			saveState(state);
 		}
 		return {

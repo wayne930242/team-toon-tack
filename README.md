@@ -395,11 +395,14 @@ Completed, canceled, in-review, and blocked tickets are reported and skipped.
 In remote mode, claim reads each ticket at the source first, and the source decides, whatever the cache says.
 For an unassigned Linear ticket or Trello card, `claim` sets the status and assignee in one write and reads both back before recording the claim.
 It uses the first configured current user, refuses to write without that user’s source ID, and leaves existing assignees in place.
-A ticket in progress there and assigned to the current user is a re-claim: it is stored as in progress, the source is not written, and claim exits 0.
+A ticket already in progress and assigned to you is a re-claim, even on a second machine using the same login.
+`claim` reports “already yours”, sets `data.reclaimed` to `true` in `--json`, records the ticket locally, and exits 0 without writing to the source.
 A ticket in progress there and not assigned to the current user, including an unassigned one, is refused, and nothing is claimed.
 If an unassigned ticket in progress is yours, run `ttt assign <id> -a <your-user-key>` on Linear or join the card on Trello, then claim again.
 A ticket in review, done, or canceled there is reported and not claimed, and claim exits 3 after claiming the others.
-This narrows the window in which two machines both claim a ticket, but cannot close it, because the source offers no compare-and-set on status.
+Before assigning a Linear ticket or Trello card, `claim` checks its status and assignees again and exits 8 without writing if either changed.
+Someone can still change the ticket between that check and the write: neither source can make the write conditional on what `claim` read.
+If the read-back shows another assignee, `claim` reports a conflict and exits 8.
 A ticket the source refuses to move is left as it was, and claim exits 3.
 An ID missing from the cache is fetched from the source and stored unless previewing; if an ID cannot be found at all, nothing is claimed.
 In local mode a cached ticket is decided from the cache, and one fetched from the source follows the remote-mode rule above.
@@ -461,6 +464,8 @@ ttt status MP-123 --set blocked    # Mark it as blocked
 Use `todo` or `done` to target the corresponding source status; `blocked` syncs to Linear if a blocked status is configured.
 In remote mode a change the source refuses leaves the ticket as it was and exits 3.
 Once the source takes a move back to a todo status, your claim on the ticket's [work-store record](#local-board) is given back; a record someone else holds keeps its holder.
+On Linear and Trello, `ttt status <id> --set todo` also removes your assignment if `cycle.toon` on this machine records that `claim` added it.
+Without that record, `ttt` keeps the assignees and tells you so.
 
 ### `ttt show`
 

@@ -1,3 +1,4 @@
+import "./claim/assignment.cases.js";
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -534,7 +535,7 @@ test("claim: a configured email without a source id cannot create an order or mo
 		run.requests.some((q) => q.name === "updateIssue"),
 		false,
 	);
-	assert.doesNotMatch(run.stdout, /new order/);
+	assert.doesNotMatch(run.stdout, /^Order /m);
 });
 
 test("claim: Trello moves and assigns once, reclaims by member id, and keeps other members", async () => {

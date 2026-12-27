@@ -51,6 +51,7 @@ function issueNode(state: ForgeState, iid: string, seed: ForgeIssueSeed) {
 		project_id: state.projectId ?? 4242,
 		title: seed.title ?? `Issue ${iid}`,
 		description: seed.body ?? null,
+		due_date: seed.dueDate ?? null,
 		state: seed.state === "closed" ? "closed" : "opened",
 		labels: seed.labels ?? [],
 		assignees: (seed.assignees ?? []).map(userOf),

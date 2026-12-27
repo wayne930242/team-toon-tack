@@ -268,9 +268,13 @@ async function remoteMatches(
 	if (filters.statuses) {
 		const statuses = await adapter.getStatuses(teamId);
 		const names = statuses.map((s) => s.name);
-		const expanded = new Set(
-			filters.statuses.flatMap((s) => expandNames(s, names) ?? []),
-		);
+		const expanded = new Set<string>();
+		for (const name of filters.statuses) {
+			const matches = expandNames(name, names);
+			if (!matches && filters.statuses.length > 1)
+				console.warn(`Warning: no status matches "${name}".`);
+			for (const match of matches ?? []) expanded.add(match);
+		}
 		if (!expanded.size) return [];
 		statusNames = [...expanded];
 		if (statusImpliesNoCycle(statuses.filter((s) => expanded.has(s.name))))

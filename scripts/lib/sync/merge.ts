@@ -83,7 +83,12 @@ export interface MergeContext {
 }
 
 /** The local status and its intent: one unit, decided together. */
-const STATUS_UNIT = ["localStatus", "status", "reviewPushedAt"] as const;
+const STATUS_UNIT = [
+	"localStatus",
+	"status",
+	"reviewPushedAt",
+	"claimAssignment",
+] as const;
 /** Fields the source never has: always the cache's. */
 const LOCAL_ONLY = ["estimate", "branch"] as const;
 
@@ -191,6 +196,17 @@ export function mergeTicket(
 		next.status = read.task.status;
 		next.reviewPushedAt = reviewPushedAt ?? local.reviewPushedAt;
 		applyLocalStatus(next, "pull", pullLocalStatus(local, read, ctx));
+	}
+	const assigned = local.claimAssignment;
+	if (
+		assigned &&
+		next.localStatus !== "pending" &&
+		next.localStatus !== "completed" &&
+		(next.trelloMemberIds
+			? next.trelloMemberIds.includes(assigned.userId)
+			: next.assignee === local.assignee)
+	) {
+		next.claimAssignment = assigned;
 	}
 	if (!reviewPushed(next)) delete next.reviewPushedAt;
 	for (const key of Object.keys(fields)) {

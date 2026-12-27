@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- On a second machine with the same login, `ttt claim` reports “already yours” and sets `data.reclaimed: true` rather than counting the ticket as a new claim.
+- 在另一台機器用同一帳號重新領票時，`ttt claim` 會顯示「already yours」並回傳 `data.reclaimed: true`，不計入新領的票。
+- On Linear and Trello, `claim` checks for a competing assignment just before writing and reports conflicts with exit 8. Returning a ticket to Todo removes only the assignment that this machine recorded adding at claim time.
+- 在 Linear 和 Trello 上，`claim` 會在寫入前再查一次負責人，發現衝突時結束代碼為 8。退回待辦時，只會解除這台機器記錄為領票時新增的指派。
 - `ttt show` accepts `--user any`, multiple statuses, and priorities by name or number (`--priority urgent,high`). Linear filters and returns tickets by page, including child statuses, open blockers and due dates in `--json`. A partial result warns and sets `data.truncated`. Check `ttt capabilities` for `list-fields`.
 - `ttt show` 支援 `--user any`、多個狀態，以及用名稱或數字指定的優先度（例如 `--priority urgent,high`）。Linear 會先篩選再分頁回傳，`--json` 包含子票狀態、未結的阻擋票號及到期日。資料不完整時會顯示警告，並將 `data.truncated` 設為 `true`。可用 `ttt capabilities` 確認是否支援 `list-fields`。
 - `ttt claim` now assigns unassigned Linear tickets and Trello cards in the same write that moves them to In Progress, then verifies both changes. It never takes over an unassigned ticket already in progress.

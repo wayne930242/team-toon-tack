@@ -7,6 +7,7 @@
 
 export interface ForgeIssueSeed {
 	title?: string;
+	dueDate?: string;
 	body?: string;
 	/** Default open */
 	state?: "open" | "closed";

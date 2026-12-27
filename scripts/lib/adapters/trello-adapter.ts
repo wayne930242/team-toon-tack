@@ -319,15 +319,22 @@ export class TrelloAdapter implements TaskSourceAdapter {
 		return matchingCard ? this.getIssue(matchingCard.id) : null;
 	}
 
-	async claimUnassigned(
+	async readClaimState(sourceId: string) {
+		const { idList, idMembers } = await this.client.getCardClaim(sourceId);
+		if (!idList || !Array.isArray(idMembers))
+			throw new Error(`Could not read the claim on ${sourceId}.`);
+		return { statusId: idList, assigneeIds: idMembers };
+	}
+
+	async moveWithAssignees(
 		sourceId: string,
 		statusId: string,
-		assigneeId: string,
+		assigneeIds: string[],
 	): Promise<SourceWrite> {
 		try {
 			await this.client.updateCard(sourceId, {
 				idList: statusId,
-				idMembers: [assigneeId],
+				idMembers: assigneeIds,
 			});
 			return { success: true };
 		} catch (e) {
