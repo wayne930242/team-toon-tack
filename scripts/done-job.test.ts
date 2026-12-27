@@ -647,3 +647,29 @@ test("ttt done says a parent Linear refused to move did not move", async () => {
 		assert.equal(readRemote(ws)["MP-1"].status, ends);
 	}
 });
+
+test("ttt done keeps every comment and attachment of a ticket with more than a page", async () => {
+	const many = Array.from({ length: 60 }, (_, i) => i);
+	const ws = makeLinearWorkspace({
+		"MP-1": {
+			state: "s-progress",
+			comments: many.map((i) => `Note ${i}`),
+			attachments: many.map((i) => ({
+				id: `a${i}`,
+				title: `File ${i}`,
+				url: `https://example.com/${i}`,
+			})),
+		},
+	});
+	const run = await runCli(ws, "done-job.ts", ["MP-1", "-m", "Shipped"]);
+	assert.equal(run.exitCode, 0, run.stderr);
+	const [cached] = (
+		decode(readFileSync(path.join(ws.dir, "cycle.toon"), "utf8"), {
+			strict: false,
+		}) as { tasks: { comments: unknown[]; attachments: unknown[] }[] }
+	).tasks;
+	assert.deepEqual(
+		[cached.comments.length, cached.attachments.length],
+		[61, 60],
+	);
+});

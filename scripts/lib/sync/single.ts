@@ -48,8 +48,12 @@ export async function fetchIssueDetail(
 
 	const state = await issue.state;
 	const parent = await issue.parent;
-	const attachmentsData = await issue.attachments();
-	const commentsData = await issue.comments();
+	const attachmentsData = await issue.attachments({ first: 100 });
+	while (attachmentsData.pageInfo.hasNextPage) {
+		await attachmentsData.fetchNext();
+	}
+	const commentsData = await issue.comments({ first: 100 });
+	while (commentsData.pageInfo.hasNextPage) await commentsData.fetchNext();
 
 	// Build attachments list
 	const attachments: Attachment[] = attachmentsData.nodes.map(
