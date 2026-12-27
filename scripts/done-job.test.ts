@@ -622,3 +622,28 @@ test("ttt done leaves a ticket in any completed status there, in every completio
 		}
 	}
 });
+
+test("ttt done says a parent Linear refused to move did not move", async () => {
+	const qa = { qa_pm_teams: [{ team: "dev", testing_status: "Code Review" }] };
+	for (const [localConfig, ends] of [
+		[{}, "Done"],
+		// Strict falls back to testing when the parent cannot take it
+		[{ completion_mode: "upstream_strict", ...qa }, "In Review"],
+	] as const) {
+		const ws = makeLinearWorkspace(
+			{
+				"PM-9": { state: "s-progress" },
+				"MP-1": { state: "s-progress", parent: "PM-9" },
+			},
+			{ localIds: [], localConfig },
+		);
+		const run = await runCli(ws, "done-job.ts", ["MP-1", "--from-remote"], {
+			MOCK_LINEAR_FAIL_UPDATE: "PM-9",
+		});
+		assert.equal(run.exitCode, 0, run.stderr);
+		assert.doesNotMatch(run.stdout, /Parent PM-9 →/);
+		assert.match(run.stderr, /Failed to update parent issue: .*uuid-PM-9/);
+		assert.equal(readRemote(ws)["PM-9"].status, "In Progress");
+		assert.equal(readRemote(ws)["MP-1"].status, ends);
+	}
+});

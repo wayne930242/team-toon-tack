@@ -73,6 +73,14 @@ async function parentDropped(
 	return true;
 }
 
+/** Linear answers a move it did not make with success=false. */
+async function moveParent(client: LinearClient, id: string, stateId: string) {
+	const { success } = await client.updateIssue(id, { stateId });
+	if (!success) {
+		throw new Error(`Linear mutation returned success=false for ${id}`);
+	}
+}
+
 /**
  * Update parent issue to a specific status once all its sub-issues are finished
  */
@@ -127,9 +135,7 @@ export async function updateParentStatus(
 		}
 
 		// Update the parent issue
-		await client.updateIssue(parentIssue.id, {
-			stateId: targetState.id,
-		});
+		await moveParent(client, parentIssue.id, targetState.id);
 
 		return { success: true, status: targetStatus };
 	} catch (error) {
@@ -207,9 +213,7 @@ export async function updateParentToTesting(
 		}
 
 		// Update the parent issue
-		await client.updateIssue(parentIssue.id, {
-			stateId: testingState.id,
-		});
+		await moveParent(client, parentIssue.id, testingState.id);
 
 		return { success: true, testingStatus: qaPmConfig.testing_status };
 	} catch (error) {
