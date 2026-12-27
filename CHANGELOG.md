@@ -1,5 +1,22 @@
 # Changelog
 
+## 4.5.0
+
+- `ttt done` and `ttt handoff --release` refuse while a work order file on this machine cannot be read, name the file and change nothing. Before, they went on as if no order held the ticket, and could close or release one a train still carried. `ttt done --force` still completes it, with a warning.
+- 本機有工單檔讀不出來時，`ttt done` 和 `ttt handoff --release` 會拒絕，指出是哪個檔案，並且什麼都不改。先前會當成沒有工單持有這張票而繼續執行，可能把還在列車上的票結案或釋出。`ttt done --force` 仍可完成，並印出警告。
+- On Linear, `ttt done` reports a parent as moved only when Linear moved it. When Linear refuses, `upstream_strict` now falls back to the testing status, as it does for any parent that cannot move.
+- 在 Linear 上，母票真的移動了，`ttt done` 才會說它已移動。Linear 拒絕移動時，`upstream_strict` 現在會改用測試狀態，和其他無法移動母票的情況相同。
+- `ttt done` keeps every comment and attachment of a Linear ticket in `cycle.toon`, not only the first 50 of each.
+- `ttt done` 會在 `cycle.toon` 保留 Linear 票的所有留言和附件，不再各只留前 50 筆。
+- `ttt order close` records a Linear ticket already in another status of type completed, such as “Released”, as `completed` here instead of `pending`.
+- Linear 上的票若已處於其他「completed」類型的狀態（例如「Released」），`ttt order close` 現在會在本機記為 `completed`，不再記成 `pending`。
+- On Linear, `ttt show --remote --toon` reports a ticket marked Duplicate as `closed`, and in `ttt show --remote` lists such a ticket no longer counts as an open blocker.
+- 在 Linear 上，`ttt show --remote --toon` 會把標為 Duplicate 的票列為 `closed`；`ttt show --remote` 的清單也不再把這種票算成未結的阻擋票。
+- Without `status_transitions` in the config, a Trello card in a “Testing” list now syncs as `in-review`. `ttt sync --update` sends a review to “Testing” only where the source has that status, and otherwise to `dev_testing_status`; with neither, the review stays local.
+- 設定檔沒有 `status_transitions` 時，Trello 上位於「Testing」清單的卡片，同步後現在是 `in-review`。`ttt sync --update` 只有在來源有「Testing」這個狀態時才會把審查中的票送過去，否則改用 `dev_testing_status`；兩者都沒有時，審查狀態只留在本機。
+- A `status_source` that ttt does not know, such as `Local`, now means `local` to `ttt sync` as well. `claim`, `status` and `done` already read it that way, and the next sync undid their change.
+- `status_source` 若是 ttt 不認得的值（例如 `Local`），`ttt sync` 現在也視為 `local`。`claim`、`status` 和 `done` 原本就這樣解讀，但下一次同步會把它們的變更還原。
+
 ## 4.4.1
 
 - `ttt sync` ends local work on a ticket the source closed, on every source. A GitHub or GitLab issue closed as not planned no longer keeps its local claim and fails each `ttt sync --update` with exit 3, and `--update` no longer reopens a Linear ticket marked Duplicate. The run says “closed there; not pushed” and exits 0. The ticket's work-store record ends at that sync too.
