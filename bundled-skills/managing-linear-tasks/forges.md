@@ -98,6 +98,7 @@ What differs from GitHub:
 - A ticket is `<KEY>-<IID>`: the number GitLab shows, never the issue's global id. `group/sub/skald#42` and `https://gitlab.com/group/sub/skald/-/issues/42` resolve too.
 - Refused as tickets: a merge request (`!42`, `.../-/merge_requests/42`): "is a merge request"; an incident or a work item: "ttt tickets are plain issues".
 - A closed GitLab issue has no close reason, so canceled is a label: `ttt cancel` needs `source.gitlab.labels.canceled` (refused naming it otherwise) and adds that label and closes the issue. `ttt done` never reopens a canceled one.
+- Text with a line that starts with a quick action (`/close`, `/assign @x`) is refused before any write, since GitLab would run it: indent the line, or put it in backticks or a code fence.
 - `--parent` is refused: GitLab child items need the work-items API.
 - A login who is not a member is refused by `create -a`, `assign`, and `claim`, before any write.
 - A token without the `api` scope fails every write saying "lacks the api scope"; reads still work.

@@ -6,6 +6,7 @@
  * never posted as "reported". Git runs in `cwd`, the checkout of the branch.
  */
 import { spawnSync } from "node:child_process";
+import { withoutCredentials } from "../git.js";
 import type { ErrorCode } from "../machine/index.js";
 import type { HandoffTest } from "./block.js";
 
@@ -74,7 +75,7 @@ export function verifyHead(branch: string, head: string, cwd: string): string {
 	);
 	if (!fetched.ok) {
 		throw new HandoffRefusal(
-			`cannot fetch ${branch} from origin (${fetched.err.split("\n")[0] || "git fetch failed"}): push the branch first.`,
+			`cannot fetch ${branch} from origin (${withoutCredentials(fetched.err.split("\n")[0]) || "git fetch failed"}): push the branch first.`,
 		);
 	}
 	const tip = git(

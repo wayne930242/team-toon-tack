@@ -31,26 +31,43 @@ function getRemoteUrl(cwd?: string): string | null {
 	}
 }
 
+/**
+ * `host[:port]/path` of a remote, without its user, password or token.
+ * git@gitlab.com:org/repo.git, ssh://git@gitlab.com:22/org/repo.git and
+ * https://user:token@gitlab.com/org/repo.git are gitlab.com/org/repo; an
+ * ssh port is not the web server's. Null when an "@" is left over (a "/" in
+ * a password), since what stands before it may be a credential.
+ */
+function webAddress(remoteUrl: string): string | null {
+	const url = remoteUrl.trim();
+	const [, scheme, authority, path] =
+		/^(https|ssh):\/\/(?:[^/]*@)?([^/]+)\/(.+)$/i.exec(url) ??
+		/^()(?:[^/]*@)?([^/:]+):(?!\/\/)(.+)$/.exec(url) ??
+		[];
+	if (!authority || !path || /[@?#]/.test(path)) return null;
+	const host =
+		scheme.toLowerCase() === "https"
+			? authority
+			: authority
+					.replace(/:\d+$/, "")
+					// Their ssh-over-443 hosts
+					.replace(/^(?:alt)?ssh\.(?=git(?:hub|lab)\.com$)/i, "");
+	return `${host}/${path.replace(/^\/+|\/+$/g, "").replace(/\.git$/, "")}`;
+}
+
+/** `text` (git's output) with the user, password or token of every URL left out. */
+export function withoutCredentials(text: string): string {
+	return text.replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/]*@/gi, "$1");
+}
+
 function buildCommitUrl(remoteUrl: string, fullHash: string): string | null {
-	// Handle SSH or HTTPS URLs
-	// git@gitlab.com:org/repo.git -> https://gitlab.com/org/repo/-/commit/hash
-	// https://gitlab.com/org/repo.git -> https://gitlab.com/org/repo/-/commit/hash
-	if (remoteUrl.includes("gitlab")) {
-		const match = remoteUrl.match(
-			/(?:git@|https:\/\/)([^:/]+)[:\\/](.+?)(?:\.git)?$/,
-		);
-		if (match) {
-			return `https://${match[1]}/${match[2]}/-/commit/${fullHash}`;
-		}
-	} else if (remoteUrl.includes("github")) {
-		const match = remoteUrl.match(
-			/(?:git@|https:\/\/)([^:/]+)[:\\/](.+?)(?:\.git)?$/,
-		);
-		if (match) {
-			return `https://${match[1]}/${match[2]}/commit/${fullHash}`;
-		}
-	}
-	return null;
+	const repo = webAddress(remoteUrl);
+	if (!repo) return null;
+	const forge = /gitlab|github/i;
+	// The host decides: github.com/org/gitlab-tools is GitHub's
+	const kind = (forge.exec(repo.split("/")[0]) ?? forge.exec(repo))?.[0];
+	if (!kind) return null;
+	return `https://${repo}${kind.toLowerCase() === "gitlab" ? "/-" : ""}/commit/${fullHash}`;
 }
 
 /**

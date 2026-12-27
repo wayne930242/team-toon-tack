@@ -214,6 +214,7 @@ Statuses come from the issue as on GitHub, with one difference: a closed GitLab 
 `ttt cancel` adds that label and closes the issue, and needs `source.gitlab.labels.canceled`; without it cancel refuses before any request. `ttt done` closes an issue and removes the mapped labels, and never reopens a canceled one.
 `--priority`, `--estimate`, `--parent` (child items need GitLab's work-items API), and relations are refused.
 `create -a <login>` and `assign` take a configured username and refuse one who is not a member of the project, whom GitLab would drop silently.
+GitLab runs a line that starts with a [quick action](https://docs.gitlab.com/user/project/quick_actions/), such as `/close`, instead of posting it. A comment, description, or completion message with such a line is refused before anything changes: indent the line, or put it in backticks or a code fence.
 
 The claim is the GitHub claim, with one change: GitLab's write sets the whole assignee list, so the claim reads the assignees just before it writes them with you added last.
 On GitLab Free an issue keeps one assignee. Init reads the plan of the project's namespace and writes `source.gitlab.multi_assignee`; when GitLab does not show the plan, it writes `false`.
@@ -449,6 +450,7 @@ Each ticket gets a result line; after validation, a failing ticket does not stop
 With `--message`, exit 0 means the completion comment exists at the source; if the status moved but the comment failed, `done` reports `the completion comment is missing` and exits 3, and a rerun posts the comment once.
 Use [`ttt order`](#ttt-order) to close an entire train batch after merge.
 On Linear, a parent that moves because its last open child closed is named on that child's result line.
+If the source took the completion but reading it back failed, the ticket is reported as failed and the reason says it is done; run the same command again to finish.
 A ticket canceled at Linear or on the local board is refused, as on GitHub and GitLab. If its work did land, reopen it with `ttt status <id> --set todo`, then close it.
 
 `--list <file|->` reads a JSON array from a file or stdin, for tickets that each have their own commit, repository, or message:
@@ -779,7 +781,7 @@ ttt capabilities --toon   # The same as one TOON document
 ```
 
 It reads the installed version and workspace settings without contacting the source or writing files.
-`--toon` prints `ttt` (the version), `features` (`capabilities`, `show-toon`, `comment-file`, `comment-read`, `attachments`, `handoff`, `json`, `risk-declaration`, `work-store`, `create-item`, `list-fields`, `source-search`, `done-list`, `strict-labels`), `sources`, and `workspace`: the source, its project, key, and `auth` on a forge, and its capabilities (`claims`, `reviews`, `cancels`, and the rest). Outside a workspace, `workspace` is `null`.
+`--toon` prints `ttt` (the version), `features` (`capabilities`, `show-toon`, `comment-file`, `comment-read`, `attachments`, `handoff`, `json`, `risk-declaration`, `work-store`, `create-item`, `list-fields`, `source-search`, `done-list`, `strict-labels`, `quick-action-guard`), `sources`, and `workspace`: the source, its project, key, and `auth` on a forge, and its capabilities (`claims`, `reviews`, `cancels`, and the rest). Outside a workspace, `workspace` is `null`.
 
 ## Configuration
 

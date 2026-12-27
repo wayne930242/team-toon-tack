@@ -236,7 +236,7 @@ GitHub、GitLab 與 Trello `--resolve` 印的是 [3.22 以前的文件](#322-以
 | `message` | string 或 null |
 | `inProgress` | `0`，只在沒有進行中的票時出現 |
 
-`parent` 是因最後一張未結子票結案而連帶移動的母票。若票的狀態已移動、留言才失敗，`failed` 的票也可能有這個欄位。
+`parent` 是因最後一張未結子票結案而連帶移動的母票。若票的狀態已移動，之後留言或讀回才失敗，`failed` 的票也可能有這個欄位；`commented` 也是，這時 `reason` 會寫明票已結案。
 `commented` 表示這次執行貼出了完成留言；`already-done` 的票若缺這則留言，也會補貼。
 `localOnly` 表示 `status_source` 是 `local`：完成只記在這台機器，來源沒有變更，說明也沒有貼出。
 
@@ -343,6 +343,7 @@ digest 與預覽不符時，結束碼為 8。
 `{ "id", "title", "changed": string[], "fields", "relations", "cached", "ticket"? }`；`title` 是修改前的標題。
 
 傳入 `--strict-labels` 前，先確認 `features` 列有 `strict-labels`：加上後，`-l` 的名稱若在設定和來源都找不到，就拒絕修改（結束碼 7），票不會有任何變更。
+`features` 列有 `quick-action-guard` 時，GitLab 的文字若有以 `/close` 這類快速操作開頭的行，`create`、`edit`、`comment` 和 `done` 會在寫入前拒絕（結束碼 3）。
 
 ### `cancel`
 

@@ -896,9 +896,13 @@ async function holdFor(name: string | undefined): Promise<void> {
 	}
 }
 
+let down = false;
+
 globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
 	const body = JSON.parse(String(init?.body));
 	const name = /(?:query|mutation)\s+(\w+)/.exec(body.query)?.[1];
+	if (down)
+		throw Object.assign(new Error("socket hang up"), { code: "ECONNRESET" });
 	await holdFor(name);
 	const delay = delayFor(name);
 	if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
@@ -943,6 +947,8 @@ globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
 			],
 		};
 	}
+	// MOCK_LINEAR_DOWN_AFTER="<operation>": Linear takes it, then is gone
+	if (name && name === process.env.MOCK_LINEAR_DOWN_AFTER) down = true;
 	return new Response(JSON.stringify(payload), {
 		status: 200,
 		headers: { "Content-Type": "application/json" },

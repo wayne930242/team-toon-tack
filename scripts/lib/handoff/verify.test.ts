@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
 import { makeGitRemote } from "../../test-support/git-remote.js";
 import {
 	HandoffRefusal,
@@ -102,4 +103,45 @@ test("the PR is open on the branch; the order is here and holds the ticket", () 
 			tickets: [{ id: "SKALD-3", state: "dropped" }],
 		}),
 	).toThrow(/does not hold/);
+});
+
+test("a failed fetch does not print the credential in origin's URL (R2-F001)", async () => {
+	// git names the user of a URL it cannot get a password for: with a
+	// token-only remote that is the token
+	process.env.GIT_TERMINAL_PROMPT = "0";
+	const server = Bun.spawn(
+		[
+			"bun",
+			"-e",
+			`const s = Bun.serve({ port: 0, fetch: () => new Response("", { status: 401, headers: { "www-authenticate": "Basic realm=x" } }) });
+			console.log(s.port);`,
+		],
+		{ stdout: "pipe" },
+	);
+	try {
+		const { value } = await server.stdout.getReader().read();
+		const port = new TextDecoder().decode(value).trim();
+		const { checkout } = makeGitRemote();
+		const git = (...args: string[]) =>
+			execFileSync("git", args, { cwd: checkout });
+		git(
+			"remote",
+			"set-url",
+			"origin",
+			`http://FAKE-TOKEN@127.0.0.1:${port}/a/b.git`,
+		);
+		git("config", "credential.helper", "");
+		git("config", "core.askPass", "");
+		let message = "";
+		try {
+			verifyHead(branch, repo.pushed, checkout);
+		} catch (error) {
+			message = (error as Error).message;
+		}
+		expect(message).toContain("cannot fetch");
+		expect(message).not.toContain("FAKE-TOKEN");
+	} finally {
+		server.kill();
+		delete process.env.GIT_TERMINAL_PROMPT;
+	}
 });

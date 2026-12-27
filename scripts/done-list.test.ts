@@ -322,3 +322,49 @@ test("a Linear ticket marked a duplicate is refused like a canceled one", async 
 	);
 	expect(readRemote(ws)["MP-1"]).toEqual({ status: "Duplicate", comments: [] });
 });
+
+for (const route of ["--list", "several ids"] as const) {
+	test(`${route}: a ticket that closed before Linear went away is reported as Done (R2-F002)`, async () => {
+		const ws = makeLinearWorkspace({
+			"MP-1": { state: "s-progress", parent: "MP-9" },
+			"MP-2": { state: "s-progress" },
+			"MP-9": { state: "s-progress" },
+		});
+		const env = { MOCK_LINEAR_DOWN_AFTER: "createComment" };
+		const list = route === "--list";
+		const run = await runCli(
+			ws,
+			"../bin/cli.ts",
+			list
+				? ["done", "--list", "-", "--json"]
+				: ["done", "MP-1", "MP-2", "--from-remote", "-m", "shipped", "--json"],
+			env,
+			list
+				? JSON.stringify([
+						{ id: "MP-1", message: "shipped" },
+						{ id: "MP-2", message: "shipped" },
+					])
+				: undefined,
+		);
+		expect(run.exitCode).not.toBe(0);
+		const [closed, untouched] = JSON.parse(run.stdout).error.details.result
+			.tickets;
+		expect(closed).toMatchObject({
+			id: "MP-1",
+			outcome: "failed",
+			code: "network",
+			title: "Task MP-1",
+			commented: true,
+			parent: { id: "MP-9", status: "Done" },
+		});
+		expect(closed.reason).toMatch(
+			/^MP-1 is Done and its completion comment is posted; reading it back failed \(.*hang up/i,
+		);
+		expect(untouched.outcome).toBe("failed");
+		expect(untouched.reason).not.toContain("is Done");
+		const remote = readRemote(ws);
+		expect(remote["MP-1"].status).toBe("Done");
+		expect(remote["MP-1"].comments.length).toBe(1);
+		expect(remote["MP-2"]).toEqual({ status: "In Progress", comments: [] });
+	});
+}

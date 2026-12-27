@@ -214,6 +214,7 @@ ttt init --source gitlab --project group/skald --in-progress-label "status: in p
 `ttt cancel` 加上這個標籤並關閉 issue，需要 `source.gitlab.labels.canceled`；沒有設定時，cancel 在任何請求之前就拒絕。`ttt done` 關閉 issue 並拿掉對應的標籤，絕不重新開啟已取消的 issue。
 `--priority`、`--estimate`、`--parent`（子項目要用 GitLab 的 work items API）和關聯都會被拒絕。
 `create -a <帳號>` 和 `assign` 接受設定檔裡的帳號；不是專案成員的帳號會被拒絕，否則 GitLab 會默默丟掉它。
+行首若是 `/close` 這類[快速操作](https://docs.gitlab.com/user/project/quick_actions/)，GitLab 會直接執行，不會貼出那一行。留言、描述或完成說明若有這種行，ttt 會在任何變更前拒絕；請把該行縮排，或放進反引號或程式碼區塊。
 
 領票與 GitHub 相同，只改了一處：GitLab 的寫入會整份換掉負責人清單，所以 ttt 在寫入前一刻先讀負責人，再把你加在最後一起寫回。
 GitLab Free 的 issue 只能有一位負責人。init 讀取專案所屬命名空間的方案，寫入 `source.gitlab.multi_assignee`；GitLab 不顯示方案時寫入 `false`。
@@ -450,6 +451,7 @@ ttt done --list closes.json                   # 多張票，各附自己的 comm
 加上 `--message` 時，結束代碼為 0 代表來源上已有完成留言；若狀態已移動但留言失敗，`done` 會回報 `the completion comment is missing` 並以 3 結束，重跑時只會補貼一次留言。
 列車合併後若要整批結案，請用 [`ttt order`](#ttt-order)。
 在 Linear 上，最後一張未結的子票結案時若連帶移動了母票，該子票的結果行會寫出母票。
+來源已完成結案、但讀回時失敗的票會列為失敗，原因會寫明票已結案；重跑同一個指令即可收尾。
 在 Linear 或本機看板上已取消的票會被拒絕，與 GitHub、GitLab 相同。如果工作其實已經完成，先用 `ttt status <id> --set todo` 重新開啟，再結案。
 
 `--list <file|->` 從檔案或 stdin 讀取 JSON 陣列，適合每張票各有 commit、儲存庫或說明的情況：
@@ -780,7 +782,7 @@ ttt capabilities --toon   # 同樣內容，輸出為一份 TOON 文件
 ```
 
 它只讀已安裝的版本與工作區設定，不連到任務來源，也不寫入檔案。
-`--toon` 印出 `ttt`（版本）、`features`（`capabilities`、`show-toon`、`comment-file`、`comment-read`、`attachments`、`handoff`、`json`、`risk-declaration`、`work-store`、`create-item`、`list-fields`、`source-search`、`done-list`、`strict-labels`）、`sources`，以及 `workspace`：來源、forge 上的專案、代碼與 `auth`，還有來源的能力（`claims`、`reviews`、`cancels` 等）。不在工作區內時，`workspace` 為 `null`。
+`--toon` 印出 `ttt`（版本）、`features`（`capabilities`、`show-toon`、`comment-file`、`comment-read`、`attachments`、`handoff`、`json`、`risk-declaration`、`work-store`、`create-item`、`list-fields`、`source-search`、`done-list`、`strict-labels`、`quick-action-guard`）、`sources`，以及 `workspace`：來源、forge 上的專案、代碼與 `auth`，還有來源的能力（`claims`、`reviews`、`cancels` 等）。不在工作區內時，`workspace` 為 `null`。
 
 ## 設定
 

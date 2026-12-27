@@ -58,6 +58,7 @@ test("ttt capabilities --toon names the version, features, sources, and the work
 			"source-search",
 			"done-list",
 			"strict-labels",
+			"quick-action-guard",
 		],
 		sources: ["linear", "trello", "local", "github", "gitlab"],
 		workspace: {

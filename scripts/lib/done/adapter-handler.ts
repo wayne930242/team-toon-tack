@@ -6,6 +6,7 @@
 
 import { getSourceName } from "../../utils.js";
 import { createAdapter } from "../adapters/index.js";
+import { buildCompletionComment } from "../git.js";
 import { classify, describeError, writeErrorCode } from "../machine/index.js";
 import { getStatusTransitions } from "../status-helpers.js";
 import { commentMissing, postCompletionComment } from "./comment.js";
@@ -49,6 +50,14 @@ export async function handleAdapterCompletion(
 				message: "Done status not found",
 				errorCode: "not_found",
 			};
+		}
+
+		// Text the source would not post is refused before the status moves
+		const refusal =
+			promptMessage &&
+			adapter.refuseText?.(buildCompletionComment(commit, promptMessage));
+		if (refusal) {
+			return { success: false, message: refusal, errorCode: "refused" };
 		}
 
 		// Update status

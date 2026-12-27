@@ -236,7 +236,7 @@ Exit 3 when a ticket moved on at the source or the source refused it; exit 8 whe
 | `message` | string or null |
 | `inProgress` | `0`, only when no ticket was in progress |
 
-`parent` is the parent ticket that moved because this was its last open child. It can be present on a `failed` ticket whose status moved before its comment failed.
+`parent` is the parent ticket that moved because this was its last open child. It can be present on a `failed` ticket whose status moved before its comment or the read-back failed; `commented` can too, and `reason` then says the ticket is done.
 `commented` means this run posted the completion comment, which it also does for an `already-done` ticket that lacks it.
 `localOnly` means `status_source` is `local`: the completion is recorded on this machine, the source is unchanged, and the message was not posted.
 
@@ -343,6 +343,7 @@ Preview `ttt declare <id> --risk "<line>" --dry-run`, then repeat the same decla
 `{ "id", "title", "changed": string[], "fields", "relations", "cached", "ticket"? }`; `title` is the title before the edit.
 
 Check `features` for `strict-labels` before passing `--strict-labels`: with it, an `-l` name found neither in the config nor at the source refuses the edit (exit 7) and changes nothing.
+With `quick-action-guard`, GitLab text with a line that starts with a quick action such as `/close` is refused (exit 3) by `create`, `edit`, `comment` and `done` before any write.
 
 ### `cancel`
 

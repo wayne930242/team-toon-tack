@@ -27,7 +27,8 @@ import type { Config } from "./utils.js";
  * exit-code table, docs/machine-interface.md), `source-search` (`ttt show
  * --remote` with `--query` on a source whose `textSearch` is on, and
  * `--limit`), `done-list` (`ttt done --list <file|->`), `strict-labels`
- * (`ttt edit --strict-labels`).
+ * (`ttt edit --strict-labels`), `quick-action-guard` (on GitLab, text with
+ * a line it would run as a quick action is refused before any write).
  */
 export const FEATURES = [
 	"capabilities",
@@ -44,6 +45,7 @@ export const FEATURES = [
 	"source-search",
 	"done-list",
 	"strict-labels",
+	"quick-action-guard",
 ];
 
 const HELP = `ttt capabilities - what this ttt and the workspace's source can do

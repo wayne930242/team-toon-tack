@@ -298,50 +298,17 @@ async function resolveTask(
 	return { task: localTask };
 }
 
-async function completeTask(task: Task, run: DoneRun): Promise<DoneOutcome> {
-	const { config, localConfig, commit, promptMessage } = run;
-
-	// Update remote (only if status_source is 'remote' or not set)
-	const statusSource = localConfig.status_source || "remote";
-	const sourceId = task.sourceId ?? task.linearId;
-	let completionResult: CompletionResult | null = null;
-
-	// Where the source is this run's to read, a ticket canceled there stays so
-	if (sourceId && (statusSource === "remote" || run.fromRemote)) {
-		const refusal = await createAdapter(config).refuseCompletion?.(sourceId);
-		if (refusal) return { ...failed(task.id, refusal), title: task.title };
-	}
-
-	if (sourceId && statusSource === "remote") {
-		completionResult = await handleCompletion({
-			task,
-			config,
-			localConfig,
-			commit,
-			promptMessage,
-		});
-
-		if (!completionResult.success) {
-			// Failed before the status moved: by its cause; after it, with
-			// the comment missing: a refusal (the handler says which)
-			return {
-				...failed(
-					task.id,
-					completionResult.message ||
-						`Failed to update remote status for ${task.id}.`,
-					completionResult.errorCode,
-				),
-				title: task.title,
-				...(completionResult.parent && { parent: completionResult.parent }),
-			};
-		}
-	} else if (statusSource === "local") {
-		const sourceName = getSourceName(config);
-		console.log(
-			`(${sourceName} status not updated - use 'sync --update' to push)`,
-		);
-	}
-
+/**
+ * Bring the local copy in line with a completion: read back from the source,
+ * or, in local mode and for a source without the full read-back, recorded
+ * here. Returns the failure when the source or cycle.toon does not hold it.
+ */
+async function recordCompletion(
+	task: Task,
+	run: DoneRun,
+	completionResult: CompletionResult | null,
+): Promise<DoneOutcome | undefined> {
+	const { config, localConfig } = run;
 	// Sync full issue data from remote (including new comment). In local
 	// mode the source was not written: its status would undo the completion
 	if (completionResult && sourceCapabilities(config).fullReadBack) {
@@ -399,6 +366,72 @@ async function completeTask(task: Task, run: DoneRun): Promise<DoneOutcome> {
 				"not_found",
 			);
 		}
+	}
+	return undefined;
+}
+
+async function completeTask(task: Task, run: DoneRun): Promise<DoneOutcome> {
+	const { config, localConfig, commit, promptMessage } = run;
+
+	// Update remote (only if status_source is 'remote' or not set)
+	const statusSource = localConfig.status_source || "remote";
+	const sourceId = task.sourceId ?? task.linearId;
+	let completionResult: CompletionResult | null = null;
+
+	// Where the source is this run's to read, a ticket canceled there stays so
+	if (sourceId && (statusSource === "remote" || run.fromRemote)) {
+		const refusal = await createAdapter(config).refuseCompletion?.(sourceId);
+		if (refusal) return { ...failed(task.id, refusal), title: task.title };
+	}
+
+	if (sourceId && statusSource === "remote") {
+		completionResult = await handleCompletion({
+			task,
+			config,
+			localConfig,
+			commit,
+			promptMessage,
+		});
+
+		if (!completionResult.success) {
+			// Failed before the status moved: by its cause; after it, with
+			// the comment missing: a refusal (the handler says which)
+			return {
+				...failed(
+					task.id,
+					completionResult.message ||
+						`Failed to update remote status for ${task.id}.`,
+					completionResult.errorCode,
+				),
+				title: task.title,
+				...(completionResult.parent && { parent: completionResult.parent }),
+			};
+		}
+	} else if (statusSource === "local") {
+		const sourceName = getSourceName(config);
+		console.log(
+			`(${sourceName} status not updated - use 'sync --update' to push)`,
+		);
+	}
+
+	try {
+		const failure = await recordCompletion(task, run, completionResult);
+		if (failure) return failure;
+	} catch (error) {
+		if (!completionResult) throw error;
+		// The source already took the completion: the result must say so
+		const { code, message } = classify(error);
+		const { status, parent, commented } = completionResult;
+		return {
+			...failed(
+				task.id,
+				`${task.id} is ${status ?? "completed"}${commented ? " and its completion comment is posted" : ""}; reading it back failed (${message}). Run the same command again to finish; nothing is posted twice.`,
+				code,
+			),
+			title: task.title,
+			parent,
+			commented,
+		};
 	}
 
 	return {

@@ -127,3 +127,46 @@ test("getLatestCommit returns null for an unknown ref and keeps a root commit", 
 		rmSync(repo.dir, { recursive: true, force: true });
 	}
 });
+
+test("a commit link holds no credential of the remote, and still leads to the commit (R2-F001)", async () => {
+	const { buildCompletionComment, getLatestCommit } = await import("./git.js");
+	const repo = makeGitRepo("remote");
+	const secret = "FAKE-TOKEN-123";
+	const gitlab = "https://gitlab.com/org/sub/repo/-/commit/";
+	const github = "https://github.com/org/repo/commit/";
+	try {
+		execSync("git remote add origin x", { cwd: repo.dir });
+		for (const [remote, link] of [
+			[`https://oauth2:${secret}@gitlab.com/org/sub/repo.git`, gitlab],
+			[`https://wei:${secret}@github.com/org/repo.git`, github],
+			[`https://${secret}@github.com/org/repo`, github],
+			[`https://wei:p@${secret}@github.com/org/repo.git`, github],
+			[
+				`https://${secret}@gitlab.example.com:8443/org/repo.git/`,
+				"https://gitlab.example.com:8443/org/repo/-/commit/",
+			],
+			[`ssh://git:${secret}@gitlab.com:2222/org/sub/repo.git`, gitlab],
+			["ssh://git@github.com/org/repo.git", github],
+			["git@github.com:org/repo.git", github],
+			["ssh://git@ssh.github.com:443/org/repo.git", github],
+			[
+				"https://github.com/org/gitlab-tools.git",
+				"https://github.com/org/gitlab-tools/commit/",
+			],
+			["https://gitlab.com/org/sub/repo.git", gitlab],
+			// A slash in the password leaves no host to trust: no link
+			[`https://wei:p/${secret}@github.com/org/repo.git`, null],
+		] as const) {
+			execSync(`git remote set-url origin '${remote}'`, { cwd: repo.dir });
+			const commit = getLatestCommit({ ref: "HEAD", cwd: repo.dir });
+			assert.equal(
+				commit?.commitUrl,
+				link && `${link}${repo.headHash}`,
+				remote,
+			);
+			assert.ok(!buildCompletionComment(commit, "m").includes(secret), remote);
+		}
+	} finally {
+		rmSync(repo.dir, { recursive: true, force: true });
+	}
+});

@@ -4,8 +4,9 @@
  * project lacks (ttt never creates one, though GitLab would on an add), a
  * status without a mapped label (canceled too: a closed GitLab issue has no
  * close reason), a priority or an estimate (no field), a login that is not
- * a member (GitLab would drop it silently), and a parent (child items need
- * the work-items API). An issue closed as canceled is never reopened.
+ * a member (GitLab would drop it silently), a parent (child items need the
+ * work-items API), and text with a line GitLab would run as a quick action
+ * (forge/quick-actions.ts). An issue closed as canceled is never reopened.
  *
  * `assignee_ids` replaces the assignees, so the claim writes the assignees
  * it read just before, plus the claimer, last: a single-assignee plan keeps
@@ -16,6 +17,7 @@
 
 import { classify, TttError } from "../machine/index.js";
 import { claimOnForge, type ForgeClaimIssue } from "./forge/claim.js";
+import { quickActionRefusal } from "./forge/quick-actions.js";
 import { NOT_PLANNED } from "./forge/status-map.js";
 import { type ForgeTransport, fetchAllPages } from "./forge/transport.js";
 import {
@@ -125,6 +127,8 @@ export function createIssue(
 			return { success: false, error: noEstimate(ctx.repo) };
 		}
 		if (options.parentIssueId) return { success: false, error: NO_PARENT };
+		const action = quickActionRefusal(options.description);
+		if (action) return { success: false, error: action };
 		const labels = options.labelIds
 			? await labelNamesOf(ctx, options.labelIds)
 			: [];
@@ -165,6 +169,8 @@ export function addComment(
 	body: string,
 ): Promise<WriteResult> {
 	return guarded(async () => {
+		const action = quickActionRefusal(body);
+		if (action) return { success: false, error: action };
 		const iid = Number(sourceId);
 		gitlabOk(
 			await ctx.transport.request("POST", `${issuePath(ctx, iid)}/notes`, {
@@ -269,6 +275,8 @@ export function updateIssue(
 		if (fields.parentIssueId !== undefined) {
 			return { success: false, error: NO_PARENT };
 		}
+		const action = quickActionRefusal(fields.description);
+		if (action) return { success: false, error: action };
 		const iid = Number(sourceId);
 		// A status it cannot reach is refused before any field is written
 		if (fields.statusId !== undefined) {

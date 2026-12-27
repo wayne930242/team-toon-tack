@@ -405,6 +405,13 @@ export interface TaskSourceAdapter {
 	refuseCompletion?(sourceId: string): Promise<string | undefined>;
 
 	/**
+	 * Why the source would not post `body` as it is written (GitLab runs a
+	 * quick action). For a caller that writes something else first; the
+	 * writes refuse it themselves. Absent where every text is only text.
+	 */
+	refuseText?(body: string): string | undefined;
+
+	/**
 	 * Add a comment to an issue
 	 */
 	addComment(sourceId: string, body: string): Promise<SourceWrite>;

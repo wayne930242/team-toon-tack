@@ -18,6 +18,12 @@
 - 最後一張子票結案時若連帶移動了 Linear 母票，`ttt done` 會寫出該母票（`--json` 的 `tickets[].parent`）。
 - `ttt edit --strict-labels` refuses an edit whose `-l` names an unknown label. Without it, the label is still skipped with a warning.
 - `ttt edit --strict-labels` 遇到 `-l` 指定不存在的標籤時會拒絕修改；不加時仍會略過該標籤並警告。
+- The commit link in a completion comment no longer carries the user, password or token of the `origin` URL, and it now works for remotes with credentials and for `ssh://` ones. An error from `git fetch` leaves them out too. If you ran `ttt done --commit` from a checkout whose HTTPS remote holds a token, check those comments and replace the token.
+- 完成留言裡的 commit 連結不再帶有 `origin` 網址中的帳號、密碼或權杖；遠端網址含憑證或使用 `ssh://` 時，連結現在也能開啟。`git fetch` 的錯誤訊息同樣會去掉憑證。若你曾在 HTTPS 遠端含權杖的 checkout 執行 `ttt done --commit`，請檢查那些留言並更換權杖。
+- On GitLab, `create`, `edit`, `comment` and `done` refuse text with a line that starts with a quick action such as `/close`, which GitLab would run. Indent the line, or put it in backticks or a code fence. Check for `quick-action-guard`.
+- 在 GitLab 上，文字若有以 `/close` 這類快速操作開頭的行，GitLab 會直接執行，因此 `create`、`edit`、`comment` 和 `done` 會拒絕；請把該行縮排，或放進反引號或程式碼區塊。可確認是否支援 `quick-action-guard`。
+- When the source closed a ticket but reading it back failed, `ttt done` says the ticket is done and keeps its title, parent and `commented` in the result.
+- 來源已結案、但讀回失敗時，`ttt done` 會寫明票已結案，結果也會保留標題、母票和 `commented`。
 
 ## 4.3.0
 

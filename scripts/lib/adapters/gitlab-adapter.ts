@@ -12,6 +12,7 @@ import type { UserConfig } from "../../utils.js";
 import type { ForgeClaimIssue } from "./forge/claim.js";
 import { ForgeLabelApi } from "./forge/labels.js";
 import { forgeIssueFilter } from "./forge/list.js";
+import { quickActionRefusal } from "./forge/quick-actions.js";
 import {
 	type ForgeLabels,
 	forgeStatuses,
@@ -257,6 +258,10 @@ export class GitLabAdapter implements TaskSourceAdapter {
 
 	updateIssueStatus(sourceId: string, statusId: string): Promise<SourceWrite> {
 		return writes.updateIssueStatus(this.writeContext, sourceId, statusId);
+	}
+
+	refuseText(body: string): string | undefined {
+		return quickActionRefusal(body);
 	}
 
 	addComment(sourceId: string, body: string): Promise<SourceWrite> {
