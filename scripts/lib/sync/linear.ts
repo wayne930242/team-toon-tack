@@ -13,7 +13,6 @@ import {
 	getUserIdentities,
 	type LocalConfig,
 	loadCycleData,
-	type StatusTransitions,
 	saveConfig,
 	type Task,
 	withRetry,
@@ -29,10 +28,11 @@ import { bindingFor, bindStore } from "../local/binding.js";
 import { boardStore } from "../local/store.js";
 import { fail, failedWrite } from "../machine/index.js";
 import {
+	getStatusTransitions,
 	getSyncStatuses,
 	isClosedStatus,
 	localStatusOf,
-} from "../status-helpers.js";
+} from "../ticket-state.js";
 import { readIssueBatches, readIssueContent } from "./linear-details.js";
 import {
 	isLocalWork,
@@ -53,13 +53,6 @@ import {
 } from "./push.js";
 
 export { isLocalWork, type SyncOptions } from "./merge.js";
-
-const DEFAULT_TRANSITIONS: StatusTransitions = {
-	todo: "Todo",
-	in_progress: "In Progress",
-	done: "Done",
-	testing: "Testing",
-};
 
 /** Linear types every state, so its name does not matter here. */
 const isClosed = (state: { name: string; type: string }) =>
@@ -355,7 +348,7 @@ export async function syncLinear(
 			closed: isClosed(state),
 		};
 	};
-	const statusTransitions = config.status_transitions || DEFAULT_TRANSITIONS;
+	const statusTransitions = getStatusTransitions(config);
 	const pullMode = localConfig.status_source === "local" ? "local" : "remote";
 
 	// A single-ticket sync looks the ticket up before anything is pushed

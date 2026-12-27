@@ -15,14 +15,15 @@ import { fail, reportError, result } from "./lib/machine/index.js";
 import { assigneeFields } from "./lib/remote-task.js";
 import { resolveSourceTarget, writeSourceStatus } from "./lib/source-status.js";
 import { refuseWithout } from "./lib/source-writes.js";
+import { parseCommandArgs } from "./lib/strict-args.js";
+import { resolveTicketInput } from "./lib/ticket-input.js";
 import {
 	getFirstTodoStatus,
 	getStatusTransitions,
 	normalizeTodoStatuses,
 	targetStatusOf,
-} from "./lib/status-helpers.js";
-import { parseCommandArgs } from "./lib/strict-args.js";
-import { resolveTicketInput } from "./lib/ticket-input.js";
+	writesSource,
+} from "./lib/ticket-state.js";
 import {
 	type Config,
 	findTaskByIssueId,
@@ -244,15 +245,10 @@ Examples:
 			needsSave = true;
 		}
 
-		// Update remote status (only if status_source is 'remote' or not set)
-		const statusSource = localConfig.status_source || "remote";
+		const writes = writesSource(localConfig);
 		const sourceId = task.sourceId ?? task.linearId;
 
-		if (
-			statusSource === "remote" &&
-			(newLinearStatus || newLocalStatus) &&
-			sourceId
-		) {
+		if (writes && (newLinearStatus || newLocalStatus) && sourceId) {
 			let targetStateName = newLinearStatus;
 			if (!targetStateName && newLocalStatus) {
 				targetStateName = targetStatusOf(newLocalStatus, config);
@@ -297,7 +293,7 @@ Examples:
 				console.log(`${sourceName}: ${task.id} → ${targetStateName}`);
 			}
 		} else if (
-			statusSource === "local" &&
+			localConfig.status_source === "local" &&
 			(newLinearStatus || newLocalStatus)
 		) {
 			// Local mode: just note that remote wasn't updated
@@ -334,7 +330,7 @@ Examples:
 			if (newLocalStatus && newLocalStatus !== oldLocalStatus) {
 				console.log(`Local: ${task.id} ${oldLocalStatus} → ${newLocalStatus}`);
 			}
-			if (statusSource === "local") {
+			if (localConfig.status_source === "local") {
 				const sourceName = getSourceName(config);
 				console.log(
 					`(${sourceName} status not updated - use 'sync --update' to push)`,

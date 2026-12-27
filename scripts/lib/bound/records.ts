@@ -43,7 +43,7 @@ import {
 	type LocalConfig,
 } from "../../utils.js";
 import { type BoardStore, boardStore } from "../local/store.js";
-import { closedAs } from "../status-helpers.js";
+import { closedAs, isMine } from "../ticket-state.js";
 import {
 	refreshedRemote,
 	remoteOf,
@@ -205,8 +205,7 @@ export class BoundRecords {
 	/** The ticket is the user's, or nobody's. */
 	mineOrFree(facts: TicketFacts): boolean {
 		if (facts.mine !== undefined) return facts.mine;
-		if (!facts.assignee) return true;
-		return this.ctx.identities.some((i) => sameId(i, facts.assignee ?? ""));
+		return !facts.assignee || isMine(facts, this.ctx);
 	}
 
 	private remember(r: WorkRecord | undefined): WorkRecord | undefined {

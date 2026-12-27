@@ -11,6 +11,7 @@ import {
 } from "@linear/sdk";
 import { createLinearClient } from "../linear-auth.js";
 import { failedWrite } from "../machine/index.js";
+import { closedAs } from "../ticket-state.js";
 import { createLinearIssue } from "./linear-create.js";
 import { listLinearIssues } from "./linear-list.js";
 import { canceledRefusal } from "./refusals.js";
@@ -293,7 +294,7 @@ export class LinearAdapter implements TaskSourceAdapter {
 	async refuseCompletion(sourceId: string): Promise<string | undefined> {
 		const issue = await this.client.issue(sourceId);
 		const state = await issue.state;
-		return state?.type === "canceled" || state?.type === "duplicate"
+		return state && closedAs(state.type) === "dropped"
 			? canceledRefusal(issue.identifier, "Linear", state.name)
 			: undefined;
 	}

@@ -4,6 +4,7 @@
  * of its answers to keep (status, labels, excluded labels, assignees,
  * priorities; pull requests and other kinds never).
  */
+import { closedAs } from "../../ticket-state.js";
 import type { GetIssuesOptions, SourceIssue, SourceStatus } from "../types.js";
 
 export interface ForgeIssueFilter {
@@ -23,8 +24,7 @@ export interface ForgeIssueFilter {
 	take(kept: SourceIssue[]): SourceIssue[];
 }
 
-const isClosed = (status: SourceStatus) =>
-	status.type === "completed" || status.type === "canceled";
+const isClosed = (status: SourceStatus) => closedAs(status.type) !== null;
 
 export function forgeIssueFilter(
 	options: GetIssuesOptions,

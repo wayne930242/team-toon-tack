@@ -17,7 +17,7 @@ import {
 	carryLocalStatus,
 	type LocalStatus,
 } from "../local-status.js";
-import { localStatusOf } from "../status-helpers.js";
+import { localStatusOf } from "../ticket-state.js";
 import {
 	awaitsPush,
 	hasLocalIntent,

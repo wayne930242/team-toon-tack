@@ -47,6 +47,7 @@ import { holdingOrder } from "./lib/order/holding.js";
 import { recordPostedRisk } from "./lib/order/risk.js";
 import { findOrder } from "./lib/order/store.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
+import { isMine } from "./lib/ticket-state.js";
 import {
 	type Config,
 	getUserIdentities,
@@ -366,9 +367,7 @@ async function handoff(): Promise<void> {
 		throw new HandoffRefusal(`${ticket} not found at the source.`, "not_found");
 	}
 	const already = handoffsOf(issue, config).some((h) => sameMarker(h, block));
-	const mine = issue.assignees.some(
-		(a) => a.toLowerCase() === me.toLowerCase(),
-	);
+	const mine = isMine({ assignees: issue.assignees }, { identities: [me] });
 	if (args.release && !mine && !already) {
 		throw new HandoffRefusal(
 			`--release: ${ticket} is not assigned to ${me}, so there is no claim to release.`,

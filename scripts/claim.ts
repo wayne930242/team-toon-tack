@@ -38,8 +38,8 @@ import {
 } from "./lib/order/store.js";
 import { refuseWithout } from "./lib/source-writes.js";
 import { resolveTicketInputs } from "./lib/ticket-input.js";
+import { isMine, memberIdsOf, writesSource } from "./lib/ticket-state.js";
 import {
-	assigneesOf,
 	getCurrentUserKeys,
 	getSourceName,
 	getUserIdentities,
@@ -79,10 +79,9 @@ async function claim() {
 	const resolved = await resolveTasks(data, issueIds, config, localConfig);
 	// In remote mode the source decides every ticket, read before anything
 	// changes; in local mode only a ticket fetched from it is a source read
-	const remote =
-		(localConfig.status_source || "remote") === "remote"
-			? await connectSource(config, localConfig)
-			: null;
+	const remote = writesSource(localConfig)
+		? await connectSource(config, localConfig)
+		: null;
 	const sourceRead = new Set<Task>(resolved.fetched);
 	const tasks: Task[] = [];
 	for (const task of resolved.tasks) {
@@ -156,17 +155,11 @@ async function claim() {
 		(o) => sourceRead.has(o.task) && o.action === "already-in-progress",
 	);
 	if (inProgressAtSource.length > 0) {
-		const mine = new Set(
-			getUserIdentities(config, localConfig).map((e) => e.toLowerCase()),
-		);
-		const memberIds = getCurrentUserKeys(localConfig).map(
-			(key) => config.users[key]?.id,
-		);
-		const taken = inProgressAtSource.filter(({ task }) =>
-			task.trelloMemberIds
-				? !task.trelloMemberIds.some((id) => memberIds.includes(id))
-				: !assigneesOf(task).some((a) => mine.has(a.toLowerCase())),
-		);
+		const me = {
+			identities: getUserIdentities(config, localConfig),
+			memberIds: memberIdsOf(config, getCurrentUserKeys(localConfig)),
+		};
+		const taken = inProgressAtSource.filter(({ task }) => !isMine(task, me));
 		if (taken.length > 0) {
 			const sourceName = getSourceName(config);
 			const repairs: string[] = [];

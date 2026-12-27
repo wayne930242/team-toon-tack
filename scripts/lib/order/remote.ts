@@ -28,8 +28,9 @@ import {
 import {
 	closedAs,
 	getStatusTransitions,
-	mapRemoteToLocalStatus,
-} from "../status-helpers.js";
+	isDoneStatus,
+	localStatusOf,
+} from "../ticket-state.js";
 import { OrderError } from "./types.js";
 
 export interface OrderRemote {
@@ -77,11 +78,6 @@ export function markBatchFailed(
 
 export function sourceNameOf(config: Config): string {
 	return getSourceName(config);
-}
-
-/** True when commands change the source; false keeps them local-only. */
-export function writesRemote(localConfig: LocalConfig): boolean {
-	return (localConfig.status_source || "remote") === "remote";
 }
 
 export async function connectRemote(
@@ -168,10 +164,10 @@ export async function moveToStatus(
 				});
 				continue;
 			}
-			// Trello lists carry no type, so the done name is checked too
+			// The done name closes a ticket too, whatever its type (Trello has none)
 			if (
 				closedAs(type) !== null ||
-				(doneStatus !== undefined && issue.status === doneStatus)
+				isDoneStatus(issue.status, type, doneStatus)
 			) {
 				// Never reopen a closed ticket by sending it to review
 				results.push({
@@ -260,8 +256,9 @@ function statusWrites(
 			applyLocalStatus(
 				task,
 				"pull",
-				mapRemoteToLocalStatus(
+				localStatusOf(
 					statusName,
+					undefined,
 					getStatusTransitions(config),
 					localConfig,
 				),

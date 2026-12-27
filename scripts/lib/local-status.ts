@@ -18,7 +18,7 @@
  */
 import type { LocalConfig, StatusTransitions, Task } from "../utils.js";
 import type { ErrorCode } from "./machine/index.js";
-import { mapRemoteToLocalStatus } from "./status-helpers.js";
+import { localStatusOf } from "./ticket-state.js";
 
 export type LocalStatus = Task["localStatus"];
 
@@ -172,8 +172,9 @@ export function resolvePull(
 	localConfig: LocalConfig | undefined,
 	context: PullContext,
 ): LocalStatus {
-	const remoteLocalStatus = mapRemoteToLocalStatus(
+	const remoteLocalStatus = localStatusOf(
 		remoteStatus,
+		undefined,
 		transitions,
 		localConfig,
 	);

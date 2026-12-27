@@ -26,7 +26,6 @@ import {
 	recordLocalStatuses,
 	sourceNameOf,
 	type TicketResult,
-	writesRemote,
 } from "../lib/order/remote.js";
 import {
 	annotateOrder,
@@ -43,7 +42,7 @@ import {
 } from "../lib/order/store.js";
 import { readBlocks, renderReturnBlock } from "../lib/order/transfer.js";
 import { OrderError, type ReturnNotice } from "../lib/order/types.js";
-import { getStatusTransitions } from "../lib/status-helpers.js";
+import { getStatusTransitions, writesSource } from "../lib/ticket-state.js";
 import {
 	type Config,
 	type LocalConfig,
@@ -111,7 +110,7 @@ async function moveBackToWork(
 }> {
 	const updates = new Map<string, string | null>();
 	if (ticketIds.length === 0) return { moved: [], results: [], updates };
-	if (!writesRemote(localConfig)) {
+	if (!writesSource(localConfig)) {
 		for (const ticketId of ticketIds) updates.set(ticketId, null);
 		say(
 			`(${sourceNameOf(config)} status not updated - use 'sync --update' to push)`,

@@ -33,6 +33,7 @@ import {
 import { forUser, issueViews, type StatusPrefs } from "../local/view.js";
 import { failedWrite, TttError } from "../machine/index.js";
 import { getPaths } from "../paths.js";
+import { closedAs } from "../ticket-state.js";
 import { canceledRefusal } from "./refusals.js";
 import type {
 	ClaimOutcome,
@@ -381,10 +382,7 @@ export class LocalAdapter implements TaskSourceAdapter {
 				children: children.get(issue.identifier) ?? [],
 				// A wait on work outside the board has no visible ticket id.
 				blockers: waits.every((id) => states.has(id))
-					? waits.filter(
-							(id) =>
-								states.get(id) !== "completed" && states.get(id) !== "canceled",
-						)
+					? waits.filter((id) => closedAs(states.get(id)) === null)
 					: undefined,
 			};
 		});
@@ -496,7 +494,7 @@ export class LocalAdapter implements TaskSourceAdapter {
 		const issue = await this.getIssue(sourceId);
 		const { statuses } = await this.bs.board();
 		const status = statuses.find((s) => s.id === issue?.statusId);
-		return issue && status?.type === "canceled"
+		return issue && status && closedAs(status.type) === "dropped"
 			? canceledRefusal(issue.id, "the local board", status.name)
 			: undefined;
 	}
@@ -656,7 +654,9 @@ export class LocalAdapter implements TaskSourceAdapter {
 	async cancelIssue(sourceId: string): Promise<Result> {
 		try {
 			const board = await this.bs.board();
-			const canceled = board.statuses.find((s) => s.type === "canceled");
+			const canceled = board.statuses.find(
+				(s) => closedAs(s.type) === "dropped",
+			);
 			if (!canceled) {
 				return {
 					success: false,

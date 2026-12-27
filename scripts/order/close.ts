@@ -16,7 +16,6 @@ import {
 	connectRemote,
 	markBatchFailed,
 	recordLocalStatuses,
-	writesRemote,
 } from "../lib/order/remote.js";
 import {
 	loadOrder,
@@ -25,6 +24,7 @@ import {
 	withCloseLock,
 } from "../lib/order/store.js";
 import { reviewPushed } from "../lib/sync/push.js";
+import { writesSource } from "../lib/ticket-state.js";
 import { loadConfig, loadCycleData, loadLocalConfig } from "../utils.js";
 import { type ParsedArgs, parseFlags, requireId } from "./args.js";
 import { printCloseSummary, printResults } from "./print.js";
@@ -85,7 +85,7 @@ async function closeOrder(
 	const results: CloseResult[] = [];
 	// Close completes at the source in local mode too: an order's done
 	// ticket is Done at the source ("Close requires the Done status")
-	const localMode = !writesRemote(localConfig);
+	const localMode = !writesSource(localConfig);
 	const remote = order.tickets.some((t) => t.state === "in-review")
 		? await connectRemote(config, localConfig)
 		: null;

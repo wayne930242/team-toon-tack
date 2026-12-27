@@ -21,8 +21,8 @@ import {
 } from "./lib/machine/data.js";
 import { exitAs, fail, reportError, result } from "./lib/machine/index.js";
 import { assigneeFields, sourceIssueToTask } from "./lib/remote-task.js";
-import { getStatusTransitions, getSyncStatuses } from "./lib/status-helpers.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
+import { getStatusTransitions, getSyncStatuses } from "./lib/ticket-state.js";
 import {
 	displayTaskList,
 	tasksToMarkdownList,

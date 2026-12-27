@@ -1,7 +1,7 @@
 import { getWorkflowStates } from "../lib/linear.js";
 import { fail, result } from "../lib/machine/index.js";
 import { select } from "../lib/machine/prompt.js";
-import { getFirstTodoStatus } from "../lib/status-helpers.js";
+import { getFirstTodoStatus } from "../lib/ticket-state.js";
 import {
 	type Config,
 	type LocalConfig,

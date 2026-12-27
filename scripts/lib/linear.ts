@@ -9,9 +9,9 @@ export {
 } from "./linear-paging.js";
 export {
 	getStatusTransitions,
-	/** @deprecated Use targetStatusOf from status-helpers */
+	/** @deprecated Use targetStatusOf from ticket-state */
 	targetStatusOf as mapLocalStatusToLinear,
-} from "./status-helpers.js";
+} from "./ticket-state.js";
 
 export interface WorkflowStateInfo {
 	id: string;

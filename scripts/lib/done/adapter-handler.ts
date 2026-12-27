@@ -8,7 +8,7 @@ import { getSourceName } from "../../utils.js";
 import { createAdapter } from "../adapters/index.js";
 import { buildCompletionComment } from "../git.js";
 import { classify, describeError, writeErrorCode } from "../machine/index.js";
-import { getStatusTransitions } from "../status-helpers.js";
+import { getStatusTransitions } from "../ticket-state.js";
 import { commentMissing, postCompletionComment } from "./comment.js";
 import type { CompletionContext, CompletionResult } from "./types.js";
 

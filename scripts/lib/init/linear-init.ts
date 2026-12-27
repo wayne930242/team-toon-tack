@@ -27,7 +27,7 @@ import { writeDotEnv } from "../env.js";
 import { authMode, ENV_TTT_USER, prepareLinearAuth } from "../linear-auth.js";
 import { exitAs } from "../machine/index.js";
 import { confirm } from "../machine/prompt.js";
-import { formatTodoStatus } from "../status-helpers.js";
+import { formatTodoStatus } from "../ticket-state.js";
 import { showPluginInstallInstructions } from "./file-ops.js";
 import {
 	promptForApiKey,

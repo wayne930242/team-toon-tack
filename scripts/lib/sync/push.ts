@@ -16,7 +16,7 @@ import {
 	markFailed,
 	writeErrorCode,
 } from "../machine/index.js";
-import { getReviewStatuses } from "../status-helpers.js";
+import { getReviewStatuses } from "../ticket-state.js";
 
 /**
  * Where `sync --update` moves a ticket, the same on every source: a local
@@ -82,7 +82,7 @@ export interface SourceState {
 	status: string;
 	/**
 	 * The source's own word that the ticket is finished (isClosedStatus in
-	 * status-helpers.ts)
+	 * ticket-state.ts)
 	 */
 	closed: boolean;
 }

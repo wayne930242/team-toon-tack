@@ -8,7 +8,7 @@ import { getLinearClient } from "../../utils.js";
 import { findLinearIssue } from "../adapters/linear-adapter.js";
 import { getWorkflowStates } from "../linear.js";
 import { describeError } from "../machine/index.js";
-import { closedAs } from "../status-helpers.js";
+import { closedAs } from "../ticket-state.js";
 import type { ParentUpdateResult } from "./types.js";
 
 export interface ChildIssueState {

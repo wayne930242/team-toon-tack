@@ -20,7 +20,7 @@ import {
 	password,
 	select,
 } from "../machine/prompt.js";
-import { getFirstTodoStatus } from "../status-helpers.js";
+import { getFirstTodoStatus } from "../ticket-state.js";
 import type { InitOptions } from "./types.js";
 
 export interface ResolvedApiKey {

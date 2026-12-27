@@ -6,7 +6,7 @@ import { type CompletionMode, getLinearClient } from "../../utils.js";
 import { createAdapter } from "../adapters/index.js";
 import { updateIssueStatus } from "../linear.js";
 import { writeErrorCode } from "../machine/index.js";
-import { getStatusTransitions } from "../status-helpers.js";
+import { closedAs, getStatusTransitions } from "../ticket-state.js";
 import { commentMissing, postCompletionComment } from "./comment.js";
 import { updateParentStatus, updateParentToTesting } from "./parent-issue.js";
 import type { CompletionContext, CompletionResult } from "./types.js";
@@ -96,7 +96,7 @@ async function keepCompleted(
 	const { task } = context;
 	const issue = await getLinearClient().issue(task.linearId);
 	const state = await issue.state;
-	if (state?.type !== "completed") return undefined;
+	if (!state || closedAs(state.type) !== "done") return undefined;
 	console.log(`Linear: ${task.id} is already ${state.name}`);
 	const parent = await (mode === "simple"
 		? moveParentToDone(context)

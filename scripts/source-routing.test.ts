@@ -6,7 +6,8 @@
  * flows, and the local-board migration.
  */
 import { expect, test } from "bun:test";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { decode, encode } from "@toon-format/toon";
@@ -49,6 +50,131 @@ function sourceNameChecks(dir: string): string[] {
 
 test("no command compares the source type outside the adapters and the registry", () => {
 	expect(sourceNameChecks(scriptsDir)).toEqual([]);
+});
+
+/**
+ * What a ticket's state means is written once, in lib/ticket-state.ts. Each
+ * rule matches a second copy elsewhere and lists the lines that may hold
+ * one; the lists only shrink. Setup and one-time paths read a team's states
+ * to offer them, not to judge a ticket.
+ */
+const STATE_EXEMPT = [
+	"lib/ticket-state.ts",
+	"config/",
+	"lib/config-builder.ts",
+	"lib/init/",
+	"lib/migrate/",
+	"lib/local/migrate-store.ts",
+	"test-support/",
+];
+const CLOSED = '"(?:completed|cancell?ed|duplicate)"';
+// A local status, a label's key and GitHub's close reason use the same words
+const CLOSED_TYPE = new RegExp(
+	`(?<!localStatus|key|state_reason|stateReason) [!=]== ${CLOSED}|\\[(?:${CLOSED}(?:, )?)+\\]\\.includes`,
+);
+const STATE_RULES: {
+	name: string;
+	copy: RegExp;
+	/** Allowed for good, with the reason */
+	keep?: Record<string, string>;
+	/** Allowed until its fix lands */
+	drift?: string[];
+}[] = [
+	{
+		name: "closed, by the source's type: closedAs, isClosedStatus, isDoneStatus",
+		copy: CLOSED_TYPE,
+		drift: [
+			'show/toon.ts: return type === "completed" || type === "canceled" ? "closed" : "open";',
+			'lib/adapters/linear-list.ts: !["completed", "canceled"].includes(r.issue.state.type),',
+		],
+	},
+	{
+		name: "closed, by the done name: isClosedStatus, isDoneStatus",
+		copy: /status [!=]== (?:\w+\.)*done(?:Status)?\b/i,
+		keep: {
+			"lib/sync/push.ts: return task.status !== transitions.done ? transitions.done : undefined;":
+				"where a push moves a completed ticket, not whether it is closed",
+		},
+	},
+	{
+		name: "this workspace writes the source: writesSource",
+		copy: /status_source\)?\s*(?:\|\||\?\?|[!=]==)/,
+		drift: [
+			'done-job.ts: } else if (localConfig.status_source === "local") {',
+			'done-job.ts: localOnly: localConfig.status_source === "local",',
+			'lib/sync/adapter.ts: const pullMode = localConfig.status_source === "local" ? "local" : "remote";',
+			'lib/sync/linear.ts: const pullMode = localConfig.status_source === "local" ? "local" : "remote";',
+			'lib/sync/push.ts: localConfig.status_source === "local" &&',
+			'status.ts: localConfig.status_source === "local" &&',
+			'status.ts: if (localConfig.status_source === "local") {',
+		],
+	},
+	{
+		name: "the default status names: getStatusTransitions",
+		copy: /status_transitions\s*(?:\|\||\?\?) \{(?!\})|\btodo: "Todo"/,
+		drift: [
+			"lib/sync/adapter.ts: const statusTransitions = config.status_transitions || {",
+			'lib/sync/adapter.ts: todo: "Todo",',
+		],
+	},
+	{
+		name: "the ticket is mine: isMine",
+		copy: /trelloMemberIds\??\.\w+\(.*\bmemberIds|(?:assignee|identit)\w*(?:\(\w+\))?\.some\(.*\b(?:me|mine|identities)\b/,
+		keep: {
+			"lib/adapters/forge/claim.ts: if (rules.singleAssignee && before.assignees.some((a) => !same(a, me))) {":
+				"someone else holds it: the forge claim protocol's own check",
+		},
+	},
+];
+
+/** The lines of `dir` that hold a second copy of a rule, without those allowed. */
+function stateCopies(dir: string): Record<string, string[]> {
+	const found: Record<string, string[]> = {};
+	for (const file of sources(dir)) {
+		const relative = path.relative(dir, file).split(path.sep).join("/");
+		if (STATE_EXEMPT.some((prefix) => relative.startsWith(prefix))) continue;
+		for (const raw of readFileSync(file, "utf8").split("\n")) {
+			const line = raw.trim();
+			if (/^(?:\/?\*|\/\/)/.test(line)) continue;
+			for (const { name, copy } of STATE_RULES) {
+				if (!copy.test(line)) continue;
+				found[name] = [...(found[name] ?? []), `${relative}: ${line}`];
+			}
+		}
+	}
+	return found;
+}
+
+test("what a ticket's state means is written in ticket-state.ts only", () => {
+	const allowed = Object.fromEntries(
+		STATE_RULES.map(({ name, keep = {}, drift = [] }) => [
+			name,
+			[...Object.keys(keep), ...drift].sort(),
+		]).filter(([, lines]) => lines.length > 0),
+	);
+	const found = Object.fromEntries(
+		Object.entries(stateCopies(scriptsDir)).map(([name, lines]) => [
+			name,
+			lines.sort(),
+		]),
+	);
+	expect(found).toEqual(allowed);
+});
+
+test.each([
+	'const closed = state.type === "completed";',
+	'if (issue.statusType !== "canceled") return;',
+	'const shut = ["completed", "canceled"].includes(type);',
+	"if (issue.status === transitions.done) return;",
+	'const remote = (localConfig.status_source || "remote") === "remote";',
+	'if (localConfig.status_source === "local") return;',
+	'const names = config.status_transitions ?? { todo: "Todo" };',
+	"task.trelloMemberIds?.some((id) => memberIds.includes(id))",
+	"assigneesOf(task).some((a) => mine.has(a.toLowerCase()))",
+])("a second copy of a state rule is caught: %s", (line) => {
+	const dir = mkdtempSync(path.join(tmpdir(), "ttt-routing-"));
+	writeFileSync(path.join(dir, "planted.ts"), `${line}\n`);
+	expect(Object.values(stateCopies(dir))).toEqual([[`planted.ts: ${line}`]]);
 });
 
 /** Modules that belong to one provider: only the registry wires them in. */

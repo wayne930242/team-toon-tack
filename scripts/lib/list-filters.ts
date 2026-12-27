@@ -4,7 +4,7 @@
  * instead of read as "no such tickets". No source is read here.
  */
 import type { SourceStatus } from "./adapters/types.js";
-import { isClosedStatus } from "./status-helpers.js";
+import { isClosedStatus } from "./ticket-state.js";
 
 /** The names of a comma-separated value. */
 export function namesOf(value: string): string[] {

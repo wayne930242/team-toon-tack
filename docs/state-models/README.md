@@ -6,7 +6,7 @@ TLA+ models of the flows in `ttt` where two actors, a retry, or a failed request
 
 | Directory | Spec | Lifecycle | Code it follows |
 | --- | --- | --- | --- |
-| `ticket/` | `TicketStatus.tla` | One ticket's local status in `cycle.toon` against its status at the source, in remote and `status_source: local` mode, on Linear, on an adapter source, and on GitHub, whose claim is two writes and a read-back | `scripts/claim.ts`, `status.ts`, `done-job.ts`, `lib/sync/*`, `lib/done/*`, `lib/local-status.ts`, `lib/status-helpers.ts`, `lib/adapters/forge/claim.ts` |
+| `ticket/` | `TicketStatus.tla` | One ticket's local status in `cycle.toon` against its status at the source, in remote and `status_source: local` mode, on Linear, on an adapter source, and on GitHub, whose claim is two writes and a read-back | `scripts/claim.ts`, `status.ts`, `done-job.ts`, `lib/sync/*`, `lib/done/*`, `lib/local-status.ts`, `lib/ticket-state.ts`, `lib/adapters/forge/claim.ts` |
 | `cache/` | `CycleCache.tla` | `cycle.toon` as a cache: two processes on one machine, a second machine with a stale copy (on GitHub and GitLab, both through the claim protocol; on GitLab Free an issue keeps one assignee), the sync filter, a failed single lookup | `scripts/lib/cycle-cache.ts` `updateCycleData`, `writeTickets`, `claim.ts`, `lib/sync/*`, `lib/adapters/*`, `lib/adapters/forge/claim.ts` |
 | `auth/` | `AuthToken.tla` | The Linear OAuth client_credentials token: the cache file, refresh on a 401, two processes, two scopes | `scripts/lib/linear-auth.ts` |
 | `order-claim/` | `OrderClaim.tla` | `ttt claim --order` while another session seals the order | `scripts/claim.ts`, `lib/order/store.ts` |

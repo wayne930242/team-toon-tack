@@ -12,11 +12,7 @@ import {
 	type SourceTarget,
 	writeSourceStatus,
 } from "../lib/source-status.js";
-import {
-	closedAs,
-	getStatusTransitions,
-	mapRemoteToLocalStatus,
-} from "../lib/status-helpers.js";
+import { claimStatusOf, getStatusTransitions } from "../lib/ticket-state.js";
 import {
 	type Config,
 	getSourceName,
@@ -24,7 +20,6 @@ import {
 	type LocalConfig,
 	type Task,
 } from "../utils.js";
-import { localStatusOfType } from "./resolve.js";
 
 /** Local records beside a remote source keep their own claim rules. */
 export function needsAssignment(
@@ -246,15 +241,8 @@ async function stillFree(
 	}
 	const { status } = issue;
 	const type = remote.statuses.find((s) => s.name === status)?.type;
-	const moved =
-		mapRemoteToLocalStatus(
-			status,
-			getStatusTransitions(config),
-			localConfig,
-		) !== "pending" ||
-		type === "started" ||
-		closedAs(type) !== null;
-	if (moved) {
+	const transitions = getStatusTransitions(config);
+	if (claimStatusOf(status, type, transitions, localConfig) !== "pending") {
 		contested.add(task.id);
 		console.error(
 			`❌ ${sourceName}: ${task.id} is already ${status} at the source; not claimed. 'ttt sync ${task.id}' refreshes this machine's copy. (claim checks the source first: that narrows, but cannot close, the window in which two machines both claim a ticket.)`,
@@ -340,13 +328,11 @@ export async function readAtSource(
 	applyLocalStatus(
 		view,
 		"pull",
-		localStatusOfType(
+		claimStatusOf(
+			issue.status,
 			type,
-			mapRemoteToLocalStatus(
-				issue.status,
-				getStatusTransitions(config),
-				localConfig,
-			),
+			getStatusTransitions(config),
+			localConfig,
 		),
 	);
 	return view;

@@ -11,16 +11,18 @@ import { applyLocalStatus } from "../lib/local-status.js";
 import { fail } from "../lib/machine/index.js";
 import { sourceIssueToTask } from "../lib/remote-task.js";
 import {
-	closedAs,
+	assigneesOf,
+	claimStatusOf,
 	getStatusTransitions,
-	mapRemoteToLocalStatus,
-} from "../lib/status-helpers.js";
+	isMine,
+	localStatusOf,
+} from "../lib/ticket-state.js";
 import {
 	appActorUserEmails,
-	assigneesOf,
 	type Config,
 	type CycleData,
 	findTaskByIssueId,
+	getCurrentUserKeys,
 	getPrioritySortIndex,
 	getSourceType,
 	getUserIdentities,
@@ -51,20 +53,16 @@ export function getPendingTasks(
 	config: Config,
 	localConfig: LocalConfig,
 ): Task[] {
-	const userKeys = Array.isArray(localConfig.current_user)
-		? localConfig.current_user
-		: localConfig.current_user
-			? [localConfig.current_user]
-			: [];
-	const currentUserEmails =
+	const userKeys = getCurrentUserKeys(localConfig);
+	const identities =
 		userKeys.length === 0
-			? appActorUserEmails(config).map((e) => e.toLowerCase())
+			? appActorUserEmails(config)
 			: userKeys
 					.map((key) => {
 						const user = config.users[key];
-						return user && sourceOf(config).ownerIdentity(user)?.toLowerCase();
+						return user && sourceOf(config).ownerIdentity(user);
 					})
-					.filter((email): email is string => !!email);
+					.filter((identity): identity is string => !!identity);
 
 	const byPriority = (tasks: Task[]) =>
 		tasks.sort((a, b) => {
@@ -73,10 +71,9 @@ export function getPendingTasks(
 			return pa - pb;
 		});
 	const pending = data.tasks.filter((t) => t.localStatus === "pending");
-	if (currentUserEmails.length === 0) return byPriority(pending); // No filter = all users
-	const mine = pending.filter((t) =>
-		assigneesOf(t).some((a) => currentUserEmails.includes(a.toLowerCase())),
-	);
+	if (identities.length === 0) return byPriority(pending); // No filter = all users
+	// By identity only, as the sync's filter: a Trello card is not matched by member
+	const mine = pending.filter((t) => isMine(t, { identities }));
 	if (mine.length > 0 || !sourceCapabilities(config).handsOutUnassigned) {
 		return byPriority(mine);
 	}
@@ -87,22 +84,6 @@ export function getPendingTasks(
 			(t) => assigneesOf(t).length === 0 && todoNames.includes(t.status),
 		),
 	);
-}
-
-/**
- * The local status a source status of `type` stands for, where its name
- * alone says `named`. Closed states are named per team ("Canceled",
- * "Duplicate", ...), and so are started ones, so the configured names alone
- * miss them; the state type does not.
- */
-export function localStatusOfType(
-	type: string | undefined,
-	named: Task["localStatus"],
-): Task["localStatus"] {
-	if (named !== "pending") return named;
-	if (closedAs(type)) return "completed";
-	if (type === "started") return "in-progress";
-	return named;
 }
 
 /**
@@ -123,20 +104,21 @@ export async function fetchRemoteTask(
 			getSourceType(config),
 			getUserIdentities(config, localConfig),
 		);
+		const transitions = getStatusTransitions(config);
 		applyLocalStatus(
 			task,
 			"pull",
-			mapRemoteToLocalStatus(
-				task.status,
-				getStatusTransitions(config),
-				localConfig,
-			),
+			localStatusOf(task.status, undefined, transitions, localConfig),
 		);
 		const teamId = config.teams[localConfig.team]?.id;
 		if (task.localStatus === "pending" && teamId) {
 			const statuses = await adapter.getStatuses(teamId);
 			const type = statuses.find((s) => s.name === task.status)?.type;
-			applyLocalStatus(task, "pull", localStatusOfType(type, "pending"));
+			applyLocalStatus(
+				task,
+				"pull",
+				claimStatusOf(task.status, type, transitions, localConfig),
+			);
 		}
 		return task;
 	} catch (error) {

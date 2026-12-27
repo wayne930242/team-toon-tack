@@ -3,7 +3,7 @@
 \* status at the task source, and another actor (a person, a Git automation)
 \* who can move it at the source. Each step is what the CLI does between two
 \* calls another actor can come between (scripts/claim.ts, done-job.ts,
-\* sync.ts, lib/done/*, lib/status-helpers.ts, order.ts review).
+\* sync.ts, lib/done/*, lib/ticket-state.ts, order.ts review).
 \*
 \* The ticket is assumed to stay inside the sync filter; CycleCache models the
 \* filter, concurrent writers, and a second machine. Source "trello" also
@@ -26,14 +26,14 @@ Statuses == {"Todo", "InProgress", "Testing", "Done"}
 Locals   == {"pending", "in-progress", "in-review", "completed"}
 Cmds     == {"none", "claim", "status", "done", "review", "sync", "sync-update"}
 
-\* lib/status-helpers.ts mapRemoteToLocalStatus, with testing = "Testing"
+\* lib/ticket-state.ts localStatusOf, with testing = "Testing"
 MapRemote(r) ==
   CASE r = "Done"       -> "completed"
     [] r = "InProgress" -> "in-progress"
     [] r = "Testing"    -> "in-review"
     [] r = "Todo"       -> "pending"
 
-\* lib/status-helpers.ts resolveLocalStatus (sync's pull). F6: in local mode a
+\* lib/local-status.ts resolvePull (sync's pull). F6: in local mode a
 \* local status that differs from what the cache last saw at the source has not
 \* been pushed yet and wins, unless the source itself moved since. F7: in
 \* remote mode the source wins.

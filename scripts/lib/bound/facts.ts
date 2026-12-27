@@ -14,11 +14,7 @@ import {
 } from "../../utils.js";
 import type { SourceIssue, TicketRef } from "../adapters/types.js";
 import { assigneeFields } from "../remote-task.js";
-import {
-	getReviewStatuses,
-	getStatusTransitions,
-	normalizeTodoStatuses,
-} from "../status-helpers.js";
+import { isMine, kindOf, memberIdsOf } from "../ticket-state.js";
 
 /** One ticket as a command or a sync read it. */
 export interface TicketFacts {
@@ -50,63 +46,31 @@ export interface TicketFacts {
 }
 
 /**
- * The kind of a status: the source's own word when it gave one, else the
- * configured statuses (Trello's lists), else the status transitions (done
- * is completed, in progress and the review statuses are started, the todo
- * statuses unstarted). Undefined when none of them knows it.
+ * Who stands for the ticket and whether that is the user. Trello identifies
+ * members by id, never by email; matching those ids is for the work store
+ * and a claim's holder check, and changes no source or cycle filter.
  */
-export function statusType(
-	status: string,
-	config: Config,
-	localConfig: LocalConfig,
-	given?: string,
-): string | undefined {
-	if (given) return given;
-	const configured = Object.values(config.statuses ?? {}).find(
-		(s) => s.name === status,
-	)?.type;
-	if (configured) return configured;
-	const t = getStatusTransitions(config);
-	if (status === t.done) return "completed";
-	if (
-		status === t.in_progress ||
-		getReviewStatuses(t, localConfig).includes(status)
-	) {
-		return "started";
-	}
-	if (normalizeTodoStatuses(t.todo).includes(status)) return "unstarted";
-	return undefined;
-}
-
-/** Trello identifies members by id, never by email. Keep this comparison local
- * to the work store: it does not change a command's source or cycle filter. */
 function ownership(
 	owners: Pick<SourceIssue, "assignees" | "assigneeEmail" | "trelloMemberIds">,
-	me: string[],
+	identities: string[],
 	config: Config,
 	localConfig: LocalConfig,
 ) {
-	if (owners.trelloMemberIds) {
-		return assignedTo(
-			owners.trelloMemberIds,
-			undefined,
-			getCurrentUserKeys(localConfig)
-				.map((key) => config.users[key]?.id)
-				.filter((id): id is string => !!id),
-		);
-	}
-	return assignedTo(owners.assignees, owners.assigneeEmail, me);
+	const memberIds = memberIdsOf(config, getCurrentUserKeys(localConfig));
+	return owners.trelloMemberIds
+		? assignedTo({ assignees: owners.trelloMemberIds }, memberIds)
+		: assignedTo(owners, identities);
 }
 
 function assignedTo(
-	assignees: string[],
-	assigneeEmail: string | undefined,
-	me: string[],
+	owners: Pick<SourceIssue, "assignees" | "assigneeEmail">,
+	identities: string[],
 ) {
-	const { assignee } = assigneeFields({ assignees, assigneeEmail }, me);
+	const { assignees, assigneeEmail } = owners;
+	const { assignee } = assigneeFields({ assignees, assigneeEmail }, identities);
 	return {
 		assignee,
-		mine: assignee ? me.some((id) => sameId(id, assignee)) : undefined,
+		mine: assignee ? isMine({ assignee }, { identities }) : undefined,
 	};
 }
 
@@ -124,7 +88,7 @@ export function factsOfIssue(
 		id: issue.id,
 		title: issue.title,
 		status: issue.status,
-		type: statusType(issue.status, config, localConfig, issue.statusType),
+		type: kindOf(issue.status, config, localConfig, issue.statusType),
 		priority: issue.priority,
 		...ownership(issue, me, config, localConfig),
 		url: issue.url,
@@ -159,7 +123,7 @@ export function factsOfTask(
 		ref: task.ref,
 		...over,
 		status,
-		type: statusType(status, config, localConfig, over.type),
+		type: kindOf(status, config, localConfig, over.type),
 	};
 }
 
@@ -268,7 +232,7 @@ export function releasedFacts(
 ): TicketFacts {
 	return {
 		...facts,
-		...assignedTo(outcome.assignees, undefined, me),
+		...assignedTo({ assignees: outcome.assignees }, me),
 		...(outcome.labelKept ? {} : { status: todoStatus, type: "unstarted" }),
 	};
 }

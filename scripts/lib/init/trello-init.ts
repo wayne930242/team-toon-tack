@@ -14,7 +14,7 @@ import type { LinearLabel } from "../config-builder.js";
 import { writeDotEnv } from "../env.js";
 import { exitAs } from "../machine/index.js";
 import { checkbox, confirm, select } from "../machine/prompt.js";
-import { formatTodoStatus } from "../status-helpers.js";
+import { formatTodoStatus } from "../ticket-state.js";
 import { type TrelloBoard, TrelloClient } from "../trello.js";
 import { selectLabelFilter, selectStatusSource } from "./prompts.js";
 import { promptForTrelloCredentials } from "./trello-prompts.js";

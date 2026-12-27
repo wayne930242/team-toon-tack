@@ -47,6 +47,7 @@ export {
 	getPaths,
 } from "./lib/paths.js";
 export { isTransientError, withRetry } from "./lib/retry.js";
+export { assigneesOf } from "./lib/ticket-state.js";
 
 export interface TeamConfig {
 	id: string;
@@ -426,14 +427,6 @@ export async function getUserEmails(): Promise<string[]> {
 	const localConfig = await loadLocalConfig();
 	const config = await loadConfig();
 	return getUserIdentities(config, localConfig);
-}
-
-/** Every assignee of a cached ticket, by owner identity. */
-export function assigneesOf(
-	task: Pick<Task, "assignee" | "assignees">,
-): string[] {
-	if (task.assignees && task.assignees.length > 0) return task.assignees;
-	return task.assignee ? [task.assignee] : [];
 }
 
 /**

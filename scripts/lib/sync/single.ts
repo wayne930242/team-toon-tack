@@ -10,7 +10,7 @@ import {
 import { findLinearIssue } from "../adapters/linear-adapter.js";
 import { fieldsOf, type TicketWrite, writeTickets } from "../cycle-cache.js";
 import { applyLocalStatus } from "../local-status.js";
-import { getStatusTransitions, localStatusOf } from "../status-helpers.js";
+import { getStatusTransitions, localStatusOf } from "../ticket-state.js";
 import { sortByPriority } from "./merge.js";
 
 export interface FetchIssueOptions {

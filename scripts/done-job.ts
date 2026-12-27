@@ -40,9 +40,13 @@ import {
 import { input, select } from "./lib/machine/prompt.js";
 import { describeHeld, holdingOrder } from "./lib/order/holding.js";
 import { sourceIssueToTask } from "./lib/remote-task.js";
-import { getStatusTransitions } from "./lib/status-helpers.js";
 import { fetchIssueDetail, syncSingleIssue } from "./lib/sync/single.js";
 import { parseTicketId, resolveTicketInputs } from "./lib/ticket-input.js";
+import {
+	getStatusTransitions,
+	isDoneStatus,
+	writesSource,
+} from "./lib/ticket-state.js";
 import {
 	type Config,
 	type CycleData,
@@ -263,8 +267,7 @@ async function resolveTask(
 		// A team may name several states of type completed; the ticket stays
 		// in the one it is in, whatever the completion mode
 		if (
-			type === "completed" ||
-			remoteTask.status === doneStatus ||
+			isDoneStatus(remoteTask.status, type, doneStatus) ||
 			remoteTask.status === target
 		) {
 			return {
@@ -388,18 +391,17 @@ async function recordCompletion(
 async function completeTask(task: Task, run: DoneRun): Promise<DoneOutcome> {
 	const { config, localConfig, commit, promptMessage } = run;
 
-	// Update remote (only if status_source is 'remote' or not set)
-	const statusSource = localConfig.status_source || "remote";
+	const writes = writesSource(localConfig);
 	const sourceId = task.sourceId ?? task.linearId;
 	let completionResult: CompletionResult | null = null;
 
 	// Where the source is this run's to read, a ticket canceled there stays so
-	if (sourceId && (statusSource === "remote" || run.fromRemote)) {
+	if (sourceId && (writes || run.fromRemote)) {
 		const refusal = await createAdapter(config).refuseCompletion?.(sourceId);
 		if (refusal) return { ...failed(task.id, refusal), title: task.title };
 	}
 
-	if (sourceId && statusSource === "remote") {
+	if (sourceId && writes) {
 		completionResult = await handleCompletion({
 			task,
 			config,
@@ -422,7 +424,7 @@ async function completeTask(task: Task, run: DoneRun): Promise<DoneOutcome> {
 				...(completionResult.parent && { parent: completionResult.parent }),
 			};
 		}
-	} else if (statusSource === "local") {
+	} else if (localConfig.status_source === "local") {
 		const sourceName = getSourceName(config);
 		console.log(
 			`(${sourceName} status not updated - use 'sync --update' to push)`,
@@ -457,7 +459,7 @@ async function completeTask(task: Task, run: DoneRun): Promise<DoneOutcome> {
 		statusType: completionResult?.statusType,
 		parent: completionResult?.parent,
 		commented: completionResult?.commented,
-		localOnly: statusSource === "local",
+		localOnly: localConfig.status_source === "local",
 	};
 }
 
@@ -471,7 +473,7 @@ async function ensureCompletionComment(
 	run: DoneRun,
 ): Promise<DoneOutcome> {
 	const { config, localConfig, commit, promptMessage } = run;
-	if ((localConfig.status_source || "remote") !== "remote") return outcome;
+	if (!writesSource(localConfig)) return outcome;
 	if (!promptMessage) return outcome;
 	if (!(outcome.task.sourceId ?? outcome.task.linearId)) return outcome;
 
@@ -560,7 +562,7 @@ async function endRecords(
 	config: Config,
 	localConfig: LocalConfig,
 ): Promise<void> {
-	if ((localConfig.status_source || "remote") !== "remote") return;
+	if (!writesSource(localConfig)) return;
 	await recordCloses(
 		config,
 		localConfig,

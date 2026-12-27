@@ -17,7 +17,11 @@ import { latestRisk } from "../handoff/declaration.js";
 import { applyLocalStatus } from "../local-status.js";
 import { classify, type ErrorCode, writeErrorCode } from "../machine/index.js";
 import { sourceIssueToTask } from "../remote-task.js";
-import { closedAs, getStatusTransitions } from "../status-helpers.js";
+import {
+	closedAs,
+	getStatusTransitions,
+	isDoneStatus,
+} from "../ticket-state.js";
 import type { OrderRemote, TicketResult } from "./remote.js";
 import { riskForOrder } from "./risk.js";
 import type { OrderTicket, WorkOrder } from "./types.js";
@@ -106,7 +110,7 @@ export async function closeTicket(
 				`is ${issue.status} at the source; leave it out with 'ttt order return ${order.id} ${id} --reason canceled'`,
 			);
 		}
-		const alreadyDone = issue.status === doneStatus || type === "completed";
+		const alreadyDone = isDoneStatus(issue.status, type, doneStatus);
 		const transitions = getStatusTransitions(config);
 		// A ticket sent back to work after the seal (Todo, In Progress, Backlog,
 		// Triage) is not closed. Any other open status is a review status, so a
@@ -171,7 +175,7 @@ export async function closeTicket(
 			}
 			status = result.status ?? doneStatus;
 			const resultType = remote.statuses.find((s) => s.name === status)?.type;
-			if (status !== doneStatus && resultType !== "completed") {
+			if (!isDoneStatus(status, resultType, doneStatus)) {
 				// The completion mode handed it to testing: the train is merged, but
 				// the ticket is not done, so the order must not close over it
 				return fail(
@@ -200,8 +204,7 @@ export async function closeTicket(
 				...issueFacts(issue, config, localConfig),
 				status,
 				type:
-					remote.statuses.find((s) => s.name === status)?.type ??
-					(status === doneStatus ? "completed" : undefined),
+					remote.statuses.find((s) => s.name === status)?.type ?? "completed",
 			},
 		]);
 

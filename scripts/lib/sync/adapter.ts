@@ -24,7 +24,7 @@ import {
 	getSyncStatuses,
 	isClosedStatus,
 	localStatusOf,
-} from "../status-helpers.js";
+} from "../ticket-state.js";
 import {
 	isLocalWork,
 	recordPushedReviews,

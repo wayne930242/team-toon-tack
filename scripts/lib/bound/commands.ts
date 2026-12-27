@@ -7,11 +7,11 @@ import type { Config, LocalConfig, Task } from "../../utils.js";
 import { createAdapter, sourceCapabilities } from "../adapters/index.js";
 import type { SourceIssue } from "../adapters/types.js";
 import { boardStore } from "../local/store.js";
+import type { SourceRead } from "../sync/merge.js";
 import {
 	getStatusTransitions,
 	normalizeTodoStatuses,
-} from "../status-helpers.js";
-import type { SourceRead } from "../sync/merge.js";
+} from "../ticket-state.js";
 import { factsOfIssue, factsOfTask, type TicketFacts } from "./facts.js";
 import {
 	type BoundContext,

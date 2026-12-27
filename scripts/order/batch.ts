@@ -24,7 +24,6 @@ import {
 	resolveReviewStatus,
 	sourceNameOf,
 	type TicketResult,
-	writesRemote,
 } from "../lib/order/remote.js";
 import {
 	assertFreeForOrder,
@@ -37,7 +36,7 @@ import {
 } from "../lib/order/store.js";
 import { renderOrderBlock } from "../lib/order/transfer.js";
 import { OrderError } from "../lib/order/types.js";
-import { getStatusTransitions } from "../lib/status-helpers.js";
+import { getStatusTransitions, writesSource } from "../lib/ticket-state.js";
 import { loadConfig, loadCycleData, loadLocalConfig } from "../utils.js";
 import { parseFlags, requireId, ticketArgs } from "./args.js";
 import {
@@ -182,7 +181,7 @@ export async function cmdReview(args: string[]): Promise<void> {
 
 	const updates = new Map<string, string | null>();
 	let results: TicketResult[];
-	if (writesRemote(localConfig)) {
+	if (writesSource(localConfig)) {
 		const statusName = resolveReviewStatus(
 			config,
 			localConfig,

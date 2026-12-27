@@ -3,14 +3,13 @@ import type { StoreInfo } from "@weihung1017/work-store";
 import type { Config } from "../../utils.js";
 import { cardCreatedAt } from "../adapters/trello-adapter.js";
 import { sourceIssueToTask } from "../remote-task.js";
-import { closedAs } from "../status-helpers.js";
+import { closedAs, kindOf as statusType } from "../ticket-state.js";
 import {
 	factsOfIssue,
 	factsOfTask,
 	refreshedRemote,
 	releasedFacts,
 	remoteOf,
-	statusType,
 	targetOf,
 } from "./facts.js";
 
