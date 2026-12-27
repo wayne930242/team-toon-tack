@@ -4,6 +4,7 @@
  * instead of read as "no such tickets". No source is read here.
  */
 import type { SourceStatus } from "./adapters/types.js";
+import { isClosedStatus } from "./status-helpers.js";
 
 /** The names of a comma-separated value. */
 export function namesOf(value: string): string[] {
@@ -42,14 +43,12 @@ export function matchNames(
 	return matched;
 }
 
-const CLOSED_TYPES = new Set(["completed", "canceled", "duplicate"]);
-
 /** Every status of open work; a source without status types has one closed status, `done`. */
 export function openStatusNames(
 	statuses: readonly SourceStatus[],
 	done: string,
 ): string[] {
 	return statuses
-		.filter((s) => (s.type ? !CLOSED_TYPES.has(s.type) : s.name !== done))
+		.filter((s) => !isClosedStatus(s.name, s.type, done))
 		.map((s) => s.name);
 }

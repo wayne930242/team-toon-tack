@@ -85,6 +85,19 @@ test("pullLocalStatus: a ticket closed at the source ends its intent", () => {
 	);
 });
 
+test("pullLocalStatus: a state of type completed is completed, whatever its name", () => {
+	const released = { ...read("Released", true), type: "completed" };
+	for (const mode of ["remote", "local"] as const) {
+		for (const localStatus of ["in-progress", "completed"] as const) {
+			assert.equal(
+				pullLocalStatus(task({ localStatus }), released, ctx(mode)),
+				"completed",
+				`${mode}, ${localStatus} here`,
+			);
+		}
+	}
+});
+
 test("pullLocalStatus: remote mode takes the source's status", () => {
 	assert.equal(
 		pullLocalStatus(

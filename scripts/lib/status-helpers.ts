@@ -74,6 +74,37 @@ export function mapRemoteToLocalStatus(
 	return "pending";
 }
 
+const CLOSED_TYPES = new Set(["completed", "canceled", "duplicate"]);
+
+/**
+ * True when the source has finished with a ticket in this status: its type
+ * says so, or, where the source types none (Trello's lists), its name is
+ * the done status.
+ */
+export function isClosedStatus(
+	status: string,
+	type: string | undefined,
+	done: string,
+): boolean {
+	return type ? CLOSED_TYPES.has(type) : status === done;
+}
+
+/**
+ * The local status a source status stands for. A team may name several
+ * states of type completed ("Done", "Released"); each is completed, though
+ * the transitions name one.
+ */
+export function localStatusOf(
+	status: string,
+	type: string | undefined,
+	transitions: StatusTransitions,
+	localConfig?: LocalConfig,
+): ReturnType<typeof mapRemoteToLocalStatus> {
+	return type === "completed"
+		? "completed"
+		: mapRemoteToLocalStatus(status, transitions, localConfig);
+}
+
 /**
  * Format todo status for display (handles string | string[])
  */

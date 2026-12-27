@@ -440,6 +440,34 @@ export function forgeWriteCases(fx: ForgeFixture): void {
 		);
 	});
 
+	test(`${name}: an issue closed as canceled ends the local claim on it, in every sync`, async () => {
+		for (const args of [["--update"], [], ["1", "--update"]]) {
+			const ws = workspace(
+				{ "1": fx.canceledSeed },
+				{
+					localIds: ["SKALD-1"],
+					cached: { "SKALD-1": { status: "Open", localStatus: "in-progress" } },
+				},
+			);
+			editLocal(ws, (text) =>
+				text.replace("status_source: remote", "status_source: local"),
+			);
+			const run = await runCli(ws, "sync.ts", args);
+			const label = `sync ${args.join(" ")}: ${run.stderr}`;
+			expect(run.exitCode, label).toBe(0);
+			expect(writesOf(run.requests), label).toEqual([]);
+			if (args.includes("--update")) {
+				expect(run.stdout).toContain(
+					`SKALD-1 is Not planned at ${name}, closed there; not pushed`,
+				);
+			}
+			// Gone after a full sync; asked for by id, it stays with no work on it
+			expect(cached(ws)?.localStatus, label).toBe(
+				args.includes("1") ? "pending" : undefined,
+			);
+		}
+	});
+
 	test(`${name}: sync --update with no current user refuses the claim push instead of a bare label (rv2-F002)`, async () => {
 		const ws = workspace(
 			{ "1": {} },

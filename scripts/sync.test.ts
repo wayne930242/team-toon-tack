@@ -728,6 +728,7 @@ test("sync (Linear): --update does not reopen a ticket closed at the source sinc
 		["s-done", ["MP-1", "--update"]],
 		["s-done", ["--update"]],
 		["s-canceled", ["--update"]],
+		["s-duplicate", ["--update"]],
 	] as const) {
 		const ws = makeLinearWorkspace(
 			{ "MP-1": { state: "s-todo" }, "MP-2": { state: "s-todo" } },
@@ -749,7 +750,11 @@ test("sync (Linear): --update does not reopen a ticket closed at the source sinc
 		);
 		assert.equal(
 			readRemote(ws)["MP-1"].status,
-			state === "s-done" ? "Done" : "Canceled",
+			{
+				"s-done": "Done",
+				"s-canceled": "Canceled",
+				"s-duplicate": "Duplicate",
+			}[state],
 			label,
 		);
 		// The closed ticket ends the intent: completed here, or gone after a
@@ -761,7 +766,7 @@ test("sync (Linear): --update does not reopen a ticket closed at the source sinc
 		);
 		assert.match(
 			run.stdout,
-			/MP-1 is (Done|Canceled) at Linear, closed there; not pushed/,
+			/MP-1 is (Done|Canceled|Duplicate) at Linear, closed there; not pushed/,
 		);
 	}
 });

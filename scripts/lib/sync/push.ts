@@ -81,8 +81,8 @@ export function hasLocalIntent(
 export interface SourceState {
 	status: string;
 	/**
-	 * The source's own word that the ticket is finished: a Linear state of
-	 * type completed or canceled, Trello's done list
+	 * The source's own word that the ticket is finished (isClosedStatus in
+	 * status-helpers.ts)
 	 */
 	closed: boolean;
 }

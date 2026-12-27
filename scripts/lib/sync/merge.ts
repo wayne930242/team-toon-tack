@@ -17,7 +17,7 @@ import {
 	carryLocalStatus,
 	type LocalStatus,
 } from "../local-status.js";
-import { mapRemoteToLocalStatus } from "../status-helpers.js";
+import { localStatusOf } from "../status-helpers.js";
 import {
 	awaitsPush,
 	hasLocalIntent,
@@ -53,13 +53,13 @@ export function sortByPriority(
 /**
  * One ticket as the sync read it from the source. `task` holds the source's
  * fields only; its `localStatus` is the one a ticket new to the cache gets.
- * `closed` is the source's own word that the ticket is finished (a Linear
- * state of type completed or canceled, Trello's done list).
+ * `closed` is the source's own word that the ticket is finished (see
+ * isClosedStatus).
  */
 export interface SourceRead {
 	task: Task;
 	closed: boolean;
-	/** The status's kind where the source gives one (Linear's state type) */
+	/** The status's kind where the source gives one (not Trello) */
 	type?: string;
 	/** When the source created the ticket, for the work store's record */
 	created?: string;
@@ -135,8 +135,9 @@ export function pullLocalStatus(
 	ctx: MergeContext,
 ): LocalStatus {
 	const remoteStatus = read.task.status;
-	const sourceSays = mapRemoteToLocalStatus(
+	const sourceSays = localStatusOf(
 		remoteStatus,
+		read.type,
 		ctx.transitions,
 		ctx.localConfig,
 	);

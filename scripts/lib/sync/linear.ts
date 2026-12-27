@@ -24,7 +24,11 @@ import { fetchIssuesPaged, MAX_FETCHED_ISSUES } from "../linear.js";
 import { bindingFor, bindStore } from "../local/binding.js";
 import { boardStore } from "../local/store.js";
 import { fail, failedWrite } from "../machine/index.js";
-import { getSyncStatuses, mapRemoteToLocalStatus } from "../status-helpers.js";
+import {
+	getSyncStatuses,
+	isClosedStatus,
+	localStatusOf,
+} from "../status-helpers.js";
 import { readIssueBatches, readIssueContent } from "./linear-details.js";
 import {
 	isLocalWork,
@@ -52,6 +56,10 @@ const DEFAULT_TRANSITIONS: StatusTransitions = {
 	done: "Done",
 	testing: "Testing",
 };
+
+/** Linear types every state, so its name does not matter here. */
+const isClosed = (state: { name: string; type: string }) =>
+	isClosedStatus(state.name, state.type, "");
 
 type ActiveCycle = Awaited<
 	Awaited<ReturnType<LinearClient["team"]>>["activeCycle"]
@@ -253,7 +261,7 @@ async function openLocalWork(
 				label: `fetch ${task.id}`,
 			});
 			const state = await issue.state;
-			if (state?.type === "completed" || state?.type === "canceled") continue;
+			if (state && isClosed(state)) continue;
 			nodes.push({ id: issue.id, identifier: issue.identifier });
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
@@ -315,7 +323,7 @@ export async function syncLinear(
 		if (!state) throw new Error(`${id} has a workflow state this team lacks`);
 		return {
 			status: state.name,
-			closed: state.type === "completed" || state.type === "canceled",
+			closed: isClosed(state),
 		};
 	};
 	const statusTransitions = config.status_transitions || DEFAULT_TRANSITIONS;
@@ -441,9 +449,8 @@ export async function syncLinear(
 			// What the source says; the merge decides the local fields. A plain
 			// sync never writes to the source (local changes go up with --update)
 			const status = state ? state.name : "Unknown";
-			const closed = state?.type === "completed" || state?.type === "canceled";
 			reads.push({
-				closed,
+				closed: state ? isClosed(state) : false,
 				type: state?.type,
 				created: issue.createdAt,
 				readAt: issue.readAt,
@@ -453,10 +460,12 @@ export async function syncLinear(
 					linearId: issue.id,
 					title: issue.title,
 					status,
-					localStatus:
-						state?.type === "completed"
-							? "completed"
-							: mapRemoteToLocalStatus(status, statusTransitions, localConfig),
+					localStatus: localStatusOf(
+						status,
+						state?.type,
+						statusTransitions,
+						localConfig,
+					),
 					assignee: issue.assignee?.email,
 					priority: issue.priority,
 					labels: labelNames,

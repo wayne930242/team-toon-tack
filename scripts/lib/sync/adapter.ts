@@ -20,7 +20,11 @@ import { clearAllOutput, clearIssueImages, ensureOutputDir } from "../files.js";
 import { MAX_FETCHED_ISSUES } from "../linear-paging.js";
 import { classify, exitAs, fail } from "../machine/index.js";
 import { assigneeFields } from "../remote-task.js";
-import { getSyncStatuses, mapRemoteToLocalStatus } from "../status-helpers.js";
+import {
+	getSyncStatuses,
+	isClosedStatus,
+	localStatusOf,
+} from "../status-helpers.js";
 import {
 	isLocalWork,
 	recordPushedReviews,
@@ -125,6 +129,8 @@ export async function syncThroughAdapter(
 		in_progress: "In Progress",
 		done: "Done",
 	};
+	const isClosed = (issue: SourceIssue) =>
+		isClosedStatus(issue.status, issue.statusType, statusTransitions.done);
 	const syncStatuses = getSyncStatuses(statusTransitions);
 	const pullMode = localConfig.status_source === "local" ? "local" : "remote";
 
@@ -174,7 +180,7 @@ export async function syncThroughAdapter(
 				return (
 					read && {
 						status: read.status,
-						closed: read.status === statusTransitions.done,
+						closed: isClosed(read),
 					}
 				);
 			},
@@ -267,7 +273,7 @@ export async function syncThroughAdapter(
 					const at = Date.now();
 					const read = await adapter.getIssue(task.sourceId ?? task.linearId);
 					if (read) readAt.set(read, at);
-					if (read && read.status !== statusTransitions.done) issues.push(read);
+					if (read && !isClosed(read)) issues.push(read);
 				} catch (error) {
 					const message =
 						error instanceof Error ? error.message : String(error);
@@ -329,7 +335,7 @@ export async function syncThroughAdapter(
 
 			// What the source says; the merge decides the local fields
 			reads.push({
-				closed: issue.status === statusTransitions.done,
+				closed: isClosed(issue),
 				type: issue.statusType,
 				created: issue.createdAt,
 				board: issue.boardId,
@@ -342,8 +348,9 @@ export async function syncThroughAdapter(
 					sourceType: hooks.sourceType,
 					title: issue.title,
 					status: issue.status,
-					localStatus: mapRemoteToLocalStatus(
+					localStatus: localStatusOf(
 						issue.status,
+						issue.statusType,
 						statusTransitions,
 						localConfig,
 					),
