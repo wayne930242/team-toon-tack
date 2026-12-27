@@ -19,7 +19,7 @@ import { NO_CLAIMER } from "../adapters/types.js";
 import { clearAllOutput, clearIssueImages, ensureOutputDir } from "../files.js";
 import { MAX_FETCHED_ISSUES } from "../linear-paging.js";
 import { classify, exitAs, fail } from "../machine/index.js";
-import { assigneeFields } from "../remote-task.js";
+import { assigneeFields, sourceIssueToTask } from "../remote-task.js";
 import {
 	getSyncStatuses,
 	isClosedStatus,
@@ -216,6 +216,9 @@ export async function syncThroughAdapter(
 
 	// What the sync read, for the work store (lib/bound)
 	const reads: SourceRead[] = [];
+	// Local work closed at the source: it leaves cycle.toon, and the caller
+	// ends its work-store record
+	const ended: SourceRead[] = [];
 	// A failure past the push still records the reviews it moved (F009)
 	try {
 		// Phase 2: Fetch issues
@@ -272,8 +275,19 @@ export async function syncThroughAdapter(
 				try {
 					const at = Date.now();
 					const read = await adapter.getIssue(task.sourceId ?? task.linearId);
-					if (read) readAt.set(read, at);
-					if (read && !isClosed(read)) issues.push(read);
+					if (!read) continue;
+					readAt.set(read, at);
+					if (!isClosed(read)) issues.push(read);
+					else {
+						ended.push({
+							closed: true,
+							type: read.statusType,
+							created: read.createdAt,
+							board: read.boardId,
+							readAt: at,
+							task: sourceIssueToTask(read, hooks.sourceType, userEmails),
+						});
+					}
 				} catch (error) {
 					const message =
 						error instanceof Error ? error.message : String(error);
@@ -390,7 +404,7 @@ export async function syncThroughAdapter(
 		throw error;
 	}
 	reportPushFailures(pushed, sourceName);
-	return reads;
+	return [...reads, ...ended];
 }
 
 function capitalize(word: string): string {

@@ -58,6 +58,7 @@ const STATE_NAMES: Record<string, string> = {
 	"s-review": "In Review",
 	"s-code-review": "Code Review",
 	"s-done": "Done",
+	"s-released": "Released",
 	"s-canceled": "Canceled",
 	"s-duplicate": "Duplicate",
 };
@@ -67,6 +68,7 @@ const LOCAL_STATUS: Record<string, string> = {
 	"s-review": "in-review",
 	"s-code-review": "in-review",
 	"s-done": "completed",
+	"s-released": "completed",
 };
 
 /**

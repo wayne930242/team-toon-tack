@@ -80,7 +80,7 @@ export type InitFlow = (
 	paths: InitPaths,
 ) => Promise<void>;
 
-/** `ttt sync` for one source. */
+/** `ttt sync` for one source; returns every read the work store records. */
 export type Syncer = (
 	config: Config,
 	localConfig: LocalConfig,

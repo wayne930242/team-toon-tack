@@ -18,7 +18,11 @@ import {
 	type Task,
 	withRetry,
 } from "../../utils.js";
-import { findLinearIssue, isLinearAbsent } from "../adapters/linear-adapter.js";
+import {
+	findLinearIssue,
+	isLinearAbsent,
+	isoOrUndefined,
+} from "../adapters/linear-adapter.js";
 import { clearAllOutput, ensureOutputDir } from "../files.js";
 import { fetchIssuesPaged, MAX_FETCHED_ISSUES } from "../linear.js";
 import { bindingFor, bindStore } from "../local/binding.js";
@@ -237,17 +241,23 @@ async function fetchIssues(
  * out of the cycle) that is still open at the source: it stays in
  * cycle.toon with its local fields, as does a ticket whose local status
  * waits for a push (`keep`). A ticket the lookup cannot read stays as it
- * is; one closed at the source, or gone, leaves.
+ * is; one closed at the source, or gone, leaves, and the reads of the
+ * closed ones (`ended`) end their work-store records.
  */
 async function openLocalWork(
 	client: LinearClient,
 	existing: CycleData | null,
 	fetched: Array<{ identifier: string }>,
 	keep: (task: Task) => boolean,
-): Promise<{ nodes: Array<{ id: string; identifier: string }>; asIs: Task[] }> {
+): Promise<{
+	nodes: Array<{ id: string; identifier: string }>;
+	asIs: Task[];
+	ended: SourceRead[];
+}> {
 	const have = new Set(fetched.map((n) => n.identifier));
 	const nodes: Array<{ id: string; identifier: string }> = [];
 	const asIs: Task[] = [];
+	const ended: SourceRead[] = [];
 	const missed = (existing?.tasks ?? []).filter(
 		(task) => !have.has(task.id) && (isLocalWork(task) || keep(task)),
 	);
@@ -257,11 +267,30 @@ async function openLocalWork(
 				`Checking cached tickets outside the filter: ${index + 1}/${missed.length}...\n`,
 			);
 		try {
+			const readAt = Date.now();
 			const issue = await withRetry(() => client.issue(task.linearId), {
 				label: `fetch ${task.id}`,
 			});
 			const state = await issue.state;
-			if (state && isClosed(state)) continue;
+			if (state && isClosed(state)) {
+				const assignee = await issue.assignee;
+				ended.push({
+					closed: true,
+					type: state.type,
+					created: isoOrUndefined(issue.createdAt),
+					readAt,
+					task: {
+						...task,
+						id: issue.identifier,
+						title: issue.title,
+						status: state.name,
+						assignee: assignee?.email,
+						priority: issue.priority,
+						url: issue.url,
+					},
+				});
+				continue;
+			}
 			nodes.push({ id: issue.id, identifier: issue.identifier });
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
@@ -272,7 +301,7 @@ async function openLocalWork(
 			asIs.push(task);
 		}
 	}
-	return { nodes, asIs };
+	return { nodes, asIs, ended };
 }
 
 export async function syncLinear(
@@ -382,6 +411,7 @@ export async function syncLinear(
 
 	// What the sync read, for the work store (lib/bound)
 	const reads: SourceRead[] = [];
+	let ended: SourceRead[] = [];
 	// A failure past the push still records the reviews it moved (F009)
 	try {
 		// Phase 4: fetch the issues with full content
@@ -411,10 +441,11 @@ export async function syncLinear(
 				});
 		// A full sync keeps local work that left the filter but is still open
 		const kept = singleIssueId
-			? { nodes: [], asIs: [] }
+			? { nodes: [], asIs: [], ended: [] }
 			: await openLocalWork(client, existingData, fetched, (task) =>
 					awaitsPush(task, statusTransitions, localConfig, pushed?.failed),
 				);
+		ended = kept.ended;
 		const nodes = [...fetched, ...kept.nodes];
 
 		if (nodes.length === 0) {
@@ -504,5 +535,5 @@ export async function syncLinear(
 	}
 	reportPushFailures(pushed, "Linear");
 	await bindLinearStore(client, config, localConfig, teamKey);
-	return reads;
+	return [...reads, ...ended];
 }

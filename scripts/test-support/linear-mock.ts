@@ -30,6 +30,7 @@ const STATES = [
 	{ id: "s-review", name: "In Review", type: "started" },
 	{ id: "s-code-review", name: "Code Review", type: "started" },
 	{ id: "s-done", name: "Done", type: "completed" },
+	{ id: "s-released", name: "Released", type: "completed" },
 	{ id: "s-canceled", name: "Canceled", type: "canceled" },
 	{ id: "s-duplicate", name: "Duplicate", type: "duplicate" },
 ];

@@ -12,11 +12,12 @@ import { decode } from "@toon-format/toon";
 import type { ForgeFixture, ForgeRequest } from "./forge-source.cases.js";
 import { EXIT_CODES } from "./lib/machine/index.js";
 import type { ForgeIssueSeed } from "./test-support/forge-mock.js";
-import { readCycleText } from "./test-support/forge-workspace.js";
+import { editForge, readCycleText } from "./test-support/forge-workspace.js";
 import {
 	type LinearWorkspace,
 	runCli,
 } from "./test-support/linear-workspace.js";
+import { workStore } from "./test-support/local-workspace.js";
 
 const writesOf = (requests: unknown[]) =>
 	(requests as ForgeRequest[]).filter((r) => r.method !== "GET");
@@ -465,6 +466,26 @@ export function forgeWriteCases(fx: ForgeFixture): void {
 			expect(cached(ws)?.localStatus, label).toBe(
 				args.includes("1") ? "pending" : undefined,
 			);
+		}
+	});
+
+	test(`${name}: a claimed issue closed at the source ends its work-store record at that sync (R4-F001)`, async () => {
+		for (const [seed, ended] of [
+			[fx.canceledSeed, "dropped"],
+			[{ state: "closed" }, "done"],
+		] as const) {
+			const ws = workspace({ "1": { assignees: ["wayne930242"] } });
+			const record = () => workStore(ws).list({ archived: true }).records[0];
+			await runCli(ws, "sync.ts", []);
+			await runCli(ws, "claim.ts", ["1"]);
+			expect(record().local.state).toBe("claimed");
+			editForge(ws, (state) => {
+				Object.assign(state.issues["1"], { labels: [] }, seed);
+			});
+			const run = await runCli(ws, "sync.ts", []);
+			expect(run.exitCode, run.stderr).toBe(0);
+			expect(cachedIds(ws)).toEqual([]);
+			expect(record().local.state).toBe(ended);
 		}
 	});
 

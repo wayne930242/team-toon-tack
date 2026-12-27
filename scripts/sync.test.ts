@@ -18,6 +18,7 @@ import {
 	readRemote,
 	runCli,
 } from "./test-support/linear-workspace.js";
+import { workStore } from "./test-support/local-workspace.js";
 import {
 	makeTrelloWorkspace,
 	readBoard,
@@ -113,7 +114,10 @@ test("sync (Linear): batches detail reads, keeps content and reports progress on
 });
 
 test("sync (Linear): --all drops the state filter and maps every status", async () => {
-	const ws = makeLinearWorkspace(FOUR, { localIds: [] });
+	const ws = makeLinearWorkspace(
+		{ ...FOUR, "MP-5": { state: "s-released" } },
+		{ localIds: [] },
+	);
 	const run = await runCli(ws, "sync.ts", ["--all"]);
 	assert.equal(run.exitCode, 0, run.stderr);
 	const filter = issuesFilter(run) as Record<string, unknown>;
@@ -123,6 +127,8 @@ test("sync (Linear): --all drops the state filter and maps every status", async 
 		"MP-2": "in-progress",
 		"MP-3": "in-review",
 		"MP-4": "completed",
+		// Another status of type completed, on a ticket new to the cache
+		"MP-5": "completed",
 	});
 });
 
@@ -332,6 +338,32 @@ test("sync (Linear): local work outside the filter stays while open, leaves once
 		"MP-3": "in-review",
 	});
 	assert.equal(data.tasks.find((t) => t.id === "MP-3")?.estimate?.hours, 2);
+});
+
+test("sync (Linear): a claimed ticket closed at the source ends its work-store record at that sync (R4-F001)", async () => {
+	const key = { MOCK_LINEAR_TEAM_KEY: "MP" };
+	for (const [state, ended] of [
+		["s-done", "done"],
+		["s-released", "done"],
+		["s-canceled", "dropped"],
+		["s-duplicate", "dropped"],
+	]) {
+		const ws = makeLinearWorkspace(
+			{ "MP-1": { state: "s-todo", assigneeId: "u1" } },
+			{ localIds: [] },
+		);
+		const record = () => workStore(ws).list({ archived: true }).records[0];
+		await runCli(ws, "sync.ts", [], key);
+		await runCli(ws, "claim.ts", ["MP-1"], key);
+		assert.equal(record().local.state, "claimed");
+		moveRemote(ws, "MP-1", state);
+
+		const run = await runCli(ws, "sync.ts", [], key);
+		assert.equal(run.exitCode, 0, run.stderr);
+		assert.deepEqual(readLocalStatuses(ws), {}, state);
+		assert.equal(record().local.state, ended, state);
+		assert.equal(record().remote?.cache?.mine, true, state);
+	}
 });
 
 test("sync (Trello): a card in progress here that moved to review stays", async () => {

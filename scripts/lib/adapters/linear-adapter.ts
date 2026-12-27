@@ -78,7 +78,7 @@ export async function findLinearIssue(
 }
 
 /** A creation time as ISO 8601; undefined when Linear sent none (an Invalid Date). */
-function isoOrUndefined(at: Date | undefined): string | undefined {
+export function isoOrUndefined(at: Date | undefined): string | undefined {
 	return at && !Number.isNaN(at.getTime()) ? at.toISOString() : undefined;
 }
 
