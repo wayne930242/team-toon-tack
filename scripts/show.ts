@@ -22,7 +22,11 @@ import {
 import { exitAs, fail, reportError, result } from "./lib/machine/index.js";
 import { assigneeFields, sourceIssueToTask } from "./lib/remote-task.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
-import { getStatusTransitions, getSyncStatuses } from "./lib/ticket-state.js";
+import {
+	getStatusTransitions,
+	getSyncStatuses,
+	isMine,
+} from "./lib/ticket-state.js";
 import {
 	displayTaskList,
 	tasksToMarkdownList,
@@ -188,9 +192,7 @@ function scopeEscapesLocalCache(
 function matchesAssignee(task: Task, scope: AssigneeScope): boolean {
 	switch (scope.kind) {
 		case "user":
-			return assigneesOf(task).some((a) =>
-				scope.emails.includes(a.toLowerCase()),
-			);
+			return isMine(task, { identities: scope.emails });
 		case "unassigned":
 			return !task.trelloMemberIds?.length && assigneesOf(task).length === 0;
 		case "match":
