@@ -2,12 +2,16 @@
 
 ## 4.4.1
 
-- `ttt sync` ends local work on a ticket the source closed, on every source. A GitHub or GitLab issue closed as not planned no longer keeps its local claim and fails each `ttt sync --update` with exit 3, and `--update` no longer reopens a Linear ticket marked Duplicate. The run says “closed there; not pushed” and exits 0.
-- 來源已關閉的票，`ttt sync` 會結束本機的工作，各來源都一樣。GitHub 或 GitLab 上以「不處理」關閉的 issue，不再保留本機的領取，也不再讓每次 `ttt sync --update` 以結束代碼 3 失敗；`--update` 也不再重新開啟 Linear 上標為 Duplicate 的票。執行時會顯示「closed there; not pushed」，結束代碼為 0。
+- `ttt sync` ends local work on a ticket the source closed, on every source. A GitHub or GitLab issue closed as not planned no longer keeps its local claim and fails each `ttt sync --update` with exit 3, and `--update` no longer reopens a Linear ticket marked Duplicate. The run says “closed there; not pushed” and exits 0. The ticket's work-store record ends at that sync too.
+- 來源已關閉的票，`ttt sync` 會結束本機的工作，各來源都一樣。GitHub 或 GitLab 上以「不處理」關閉的 issue，不再保留本機的領取，也不再讓每次 `ttt sync --update` 以結束代碼 3 失敗；`--update` 也不再重新開啟 Linear 上標為 Duplicate 的票。執行時會顯示「closed there; not pushed」，結束代碼為 0。該票的 work-store 紀錄也在這次同步結束。
 - On Linear, a cached ticket in any status of type completed, such as “Released”, now syncs as `completed` instead of `pending`.
 - 在 Linear 上，快取的票若處於任何「completed」類型的狀態（例如「Released」），同步後現在是 `completed`，不再變回 `pending`。
 - `ttt sync <id>` and `ttt done` find a Linear ticket that search has not indexed yet, instead of exiting 7. When the parent is the one missing from search, `ttt done` now moves it too.
 - Linear 的搜尋還沒收錄某張票時，`ttt sync <id>` 和 `ttt done` 現在也找得到，不再以結束代碼 7 結束。若搜尋缺的是母票，`ttt done` 現在也會一併移動它。
+- `ttt done` leaves a Linear ticket that is already in any status of type completed where it is, in every completion mode. It still posts the message, and for a ticket claimed here it still moves the parent. Before, a “Released” ticket went to Done, and `strict_review` or `upstream_strict` could send even a Done one back to testing.
+- Linear 上已處於任何「completed」類型狀態的票，`ttt done` 不論完成模式都不再改變它的狀態；說明照樣張貼，在本機領取的票也照樣移動母票。先前「Released」的票會被改成 Done，`strict_review` 和 `upstream_strict` 還可能把已是 Done 的票退回測試狀態。
+- On Linear, `ttt claim`, `ttt order review` and `ttt order close` no longer move a ticket marked Duplicate, and `ttt done` no longer moves a parent that is canceled or a duplicate. A duplicate sub-issue no longer holds its parent back.
+- 在 Linear 上，`ttt claim`、`ttt order review` 和 `ttt order close` 不再移動標為 Duplicate 的票，`ttt done` 也不再移動已取消或標為 Duplicate 的母票。標為 Duplicate 的子票不再擋住母票。
 - A commit link and a `git fetch` error no longer show a token that stands before an encoded `@` (`%40`), after a slash in the password, or in the query string of the `origin` URL.
 - `origin` 網址中的權杖若在編碼過的 `@`（`%40`）之前、密碼的斜線之後，或在查詢字串裡，現在也不會出現在 commit 連結和 `git fetch` 的錯誤訊息中。
 - On GitLab, `/promote`, `/remove_epic`, `/spent` and the other quick actions its documentation leaves out are refused as well. A code fence indented by up to three spaces now counts as one.
