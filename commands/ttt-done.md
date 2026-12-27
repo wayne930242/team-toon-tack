@@ -105,4 +105,5 @@ Additionally:
 | `❌ MP-x failed` in a batch | Fix the cause and rerun the same command; done tickets are skipped |
 | `不在進行中狀態` (task is Todo) | `ttt claim <id>` first, or `ttt done <id> --from-remote` |
 | `Cannot read commit` | Check the supplied `--commit` and `--repo`, or omit `--commit` if the ticket has none |
+| `is canceled at Linear` (exit 3) | Leave it, or if its work did land, `ttt status <id> --set todo` and close it again |
 | `the completion comment is missing` (exit 3) | The status moved but the comment did not land; rerun the same command, which posts it once |

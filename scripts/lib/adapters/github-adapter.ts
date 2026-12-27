@@ -181,12 +181,14 @@ export class GitHubAdapter implements TaskSourceAdapter {
 			}
 			return filter.take(matching(found.items));
 		}
-		const { state, onlyAssignee, unassigned, onlyLabel } = filter;
+		const { state, onlyAssignee, unassigned, needLabels } = filter;
 		const assignee = onlyAssignee ?? (unassigned ? "none" : undefined);
 		const query = [
 			`state=${state}`,
 			...(assignee ? [`assignee=${encodeURIComponent(assignee)}`] : []),
-			...(onlyLabel ? [`labels=${encodeURIComponent(onlyLabel)}`] : []),
+			...(needLabels.length > 0
+				? [`labels=${needLabels.map(encodeURIComponent).join(",")}`]
+				: []),
 		].join("&");
 		const raw = await fetchAllPages<GhIssue>(
 			this.transport,
@@ -213,7 +215,7 @@ export class GitHubAdapter implements TaskSourceAdapter {
 			state: filter.state,
 			assignee: filter.onlyAssignee,
 			unassigned: filter.unassigned,
-			label: filter.onlyLabel,
+			labels: filter.needLabels,
 		});
 		let cut: string | undefined;
 		const items = await fetchAllPages<GhIssue>(

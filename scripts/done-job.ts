@@ -62,6 +62,12 @@ type DoneOutcome = {
 	parent?: CompletionResult["parent"];
 	/** `--list`: the commit recorded for this ticket */
 	commit?: string;
+	/** The ticket's title, once it was read */
+	title?: string;
+	/** This run posted the completion comment */
+	commented?: boolean;
+	/** `status_source: local`: recorded here, the source not written */
+	localOnly?: boolean;
 } & (
 	| { id: string; kind: "done"; task: Task; status?: string }
 	| {
@@ -72,6 +78,8 @@ type DoneOutcome = {
 	  }
 	| { id: string; kind: "failed"; reason: string; code: ErrorCode }
 );
+type AlreadyDone = Extract<DoneOutcome, { kind: "already-done" }>;
+type Failed = Extract<DoneOutcome, { kind: "failed" }>;
 
 interface DoneRun {
 	config: Config;
@@ -86,7 +94,7 @@ function failed(
 	id: string,
 	reason: string,
 	code: ErrorCode = "refused",
-): DoneOutcome {
+): Failed {
 	console.error(reason);
 	return { id, kind: "failed", reason, code };
 }
@@ -102,9 +110,16 @@ function failedItems(
 
 /** One outcome as `--json` reports it. */
 function outcomeData(outcome: DoneOutcome) {
-	const { parent, commit } = outcome;
-	const extra = { ...(parent && { parent }), ...(commit && { commit }) };
-	return { ...outcomeFields(outcome), ...extra };
+	const { parent, commit, commented, localOnly } = outcome;
+	const title = outcome.kind === "failed" ? outcome.title : outcome.task.title;
+	return {
+		...outcomeFields(outcome),
+		...(title && { title }),
+		...(parent && { parent }),
+		...(commit && { commit }),
+		...(commented && { commented }),
+		...(localOnly && { localOnly }),
+	};
 }
 
 function outcomeFields(outcome: DoneOutcome) {
@@ -218,7 +233,7 @@ async function fetchFromSource(
 async function resolveTask(
 	issueId: string,
 	run: Pick<DoneRun, "config" | "localConfig" | "data" | "fromRemote">,
-): Promise<{ task: Task } | { outcome: DoneOutcome }> {
+): Promise<{ task: Task } | { already: AlreadyDone } | { failure: Failed }> {
 	const doneStatus = getStatusTransitions(run.config).done;
 	const target = completionTarget(run.config, run.localConfig);
 
@@ -230,7 +245,7 @@ async function resolveTask(
 
 		if (!remoteTask) {
 			return {
-				outcome: failed(
+				failure: failed(
 					issueId,
 					`Issue ${issueId} not found in ${sourceName}.`,
 					"not_found",
@@ -239,7 +254,7 @@ async function resolveTask(
 		}
 		if (remoteTask.status === doneStatus || remoteTask.status === target) {
 			return {
-				outcome: {
+				already: {
 					id: remoteTask.id,
 					kind: "already-done",
 					status: remoteTask.status,
@@ -260,7 +275,7 @@ async function resolveTask(
 		: undefined;
 	if (!localTask) {
 		return {
-			outcome: failed(
+			failure: failed(
 				issueId,
 				`Issue ${issueId} not found in local data.\nHint: Run 'ttt sync ${issueId}' or use '--from-remote' flag.`,
 				"not_found",
@@ -269,7 +284,7 @@ async function resolveTask(
 	}
 	if (localTask.localStatus === "completed" || localTask.status === target) {
 		return {
-			outcome: {
+			already: {
 				id: localTask.id,
 				kind: "already-done",
 				status: localTask.status,
@@ -278,7 +293,7 @@ async function resolveTask(
 		};
 	}
 	if (localTask.localStatus !== "in-progress") {
-		return { outcome: failed(localTask.id, describeNotInProgress(localTask)) };
+		return { failure: failed(localTask.id, describeNotInProgress(localTask)) };
 	}
 	return { task: localTask };
 }
@@ -290,6 +305,12 @@ async function completeTask(task: Task, run: DoneRun): Promise<DoneOutcome> {
 	const statusSource = localConfig.status_source || "remote";
 	const sourceId = task.sourceId ?? task.linearId;
 	let completionResult: CompletionResult | null = null;
+
+	// Where the source is this run's to read, a ticket canceled there stays so
+	if (sourceId && (statusSource === "remote" || run.fromRemote)) {
+		const refusal = await createAdapter(config).refuseCompletion?.(sourceId);
+		if (refusal) return { ...failed(task.id, refusal), title: task.title };
+	}
 
 	if (sourceId && statusSource === "remote") {
 		completionResult = await handleCompletion({
@@ -310,6 +331,7 @@ async function completeTask(task: Task, run: DoneRun): Promise<DoneOutcome> {
 						`Failed to update remote status for ${task.id}.`,
 					completionResult.errorCode,
 				),
+				title: task.title,
 				...(completionResult.parent && { parent: completionResult.parent }),
 			};
 		}
@@ -342,11 +364,16 @@ async function completeTask(task: Task, run: DoneRun): Promise<DoneOutcome> {
 				completionResult?.status &&
 				syncedTask.status !== completionResult.status
 			) {
-				return failed(
-					task.id,
-					`Remote status verification failed for ${task.id}: expected ${completionResult.status}, got ${syncedTask.status}. Another actor (e.g. a Git integration or automation) may have changed it; check the issue in Linear.`,
-					"conflict",
-				);
+				return {
+					...failed(
+						task.id,
+						`Remote status verification failed for ${task.id}: expected ${completionResult.status}, got ${syncedTask.status}. Another actor (e.g. a Git integration or automation) may have changed it; check the issue in Linear.`,
+						"conflict",
+					),
+					title: task.title,
+					parent: completionResult.parent,
+					commented: completionResult.commented,
+				};
 			}
 		}
 	} else {
@@ -379,7 +406,9 @@ async function completeTask(task: Task, run: DoneRun): Promise<DoneOutcome> {
 		kind: "done",
 		task,
 		status: completionResult?.status,
-		...(completionResult?.parent && { parent: completionResult.parent }),
+		parent: completionResult?.parent,
+		commented: completionResult?.commented,
+		localOnly: statusSource === "local",
 	};
 }
 
@@ -389,7 +418,7 @@ async function completeTask(task: Task, run: DoneRun): Promise<DoneOutcome> {
  * finished by the rerun, which posts the comment once and leaves the status.
  */
 async function ensureCompletionComment(
-	outcome: Extract<DoneOutcome, { kind: "already-done" }>,
+	outcome: AlreadyDone,
 	run: DoneRun,
 ): Promise<DoneOutcome> {
 	const { config, localConfig, commit, promptMessage } = run;
@@ -404,16 +433,18 @@ async function ensureCompletionComment(
 		promptMessage,
 	);
 	if (!comment.ok) {
-		return failed(
-			outcome.id,
-			commentMissing(outcome.task, outcome.status, comment.reason).message,
-			"refused",
-		);
+		return {
+			...failed(
+				outcome.id,
+				commentMissing(outcome.task, outcome.status, comment.reason).message,
+			),
+			title: outcome.task.title,
+		};
 	}
 	if (comment.posted) {
 		console.log(`${getSourceName(config)}: 已新增完成留言 (${outcome.id})`);
 	}
-	return outcome;
+	return { ...outcome, commented: comment.posted };
 }
 
 function describeOutcome(outcome: DoneOutcome): string {
@@ -520,16 +551,13 @@ async function closeEntry(
 		promptMessage: entry.message ?? "",
 	};
 	const resolved = await resolveTask(parsed.id, run);
-	const id = "task" in resolved ? resolved.task.id : resolved.outcome.id;
-	if ("outcome" in resolved && resolved.outcome.kind === "failed") {
-		return resolved.outcome;
-	}
+	if ("failure" in resolved) return resolved.failure;
+	const { id, title } =
+		"task" in resolved ? resolved.task : resolved.already.task;
 	const order = await holdingOrder(id);
 	if (order && !force) {
-		return failed(
-			id,
-			`${describeHeld(order, id)} Pass --force to complete it anyway.`,
-		);
+		const held = `${describeHeld(order, id)} Pass --force to complete it anyway.`;
+		return { ...failed(id, held), title };
 	}
 	if (order) {
 		console.error(
@@ -537,14 +565,12 @@ async function closeEntry(
 		);
 	}
 	const crossed = await crossSourceOf(config, id, "close");
-	if (crossed) return failed(id, crossed);
+	if (crossed) return { ...failed(id, crossed), title };
 
 	const outcome =
 		"task" in resolved
 			? await completeTask(resolved.task, run)
-			: resolved.outcome.kind === "already-done"
-				? await ensureCompletionComment(resolved.outcome, run)
-				: resolved.outcome;
+			: await ensureCompletionComment(resolved.already, run);
 	return { ...outcome, ...(commit && { commit: commit.fullHash }) };
 }
 
@@ -646,7 +672,10 @@ async function doneJob() {
 			fromRemote,
 		});
 		if ("task" in resolved) pending.push({ index, task: resolved.task });
-		else outcomes[index] = resolved.outcome;
+		else {
+			outcomes[index] =
+				"failure" in resolved ? resolved.failure : resolved.already;
+		}
 	}
 	// A wrong ID in the batch stops it before any ticket moves
 	const unresolved = outcomes.filter((o) => o?.kind === "failed");

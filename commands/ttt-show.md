@@ -6,7 +6,7 @@ arguments:
     description: Issue ID to show (e.g., MP-624)
     required: false
   - name: label
-    description: Filter by label
+    description: Filter by label; of several comma-separated names a ticket needs every one
     required: false
   - name: status
     description: "Comma-separated statuses (e.g., 'Todo,In Progress')"
@@ -49,7 +49,7 @@ For a keyword search, pass the entire query as one shell-quoted argument to `--q
 
 ```bash
 ttt show {{ issue-id }} \
-  {{ "--label " + label if label }} \
+  {{ "--label \"" + label + "\"" if label }} \
   {{ "--status \"" + status + "\"" if status }} \
   {{ "--user " + user if user }} \
   {{ "--priority " + priority if priority }} \
@@ -88,13 +88,16 @@ Arguments:
 Options:
   --remote              Read from the source; with one issue ID, show its details and comments.
   --export              Output as markdown format
-  --label <label>       Filter by label
+  --label <names>       Filter by label; of several comma-separated names a ticket
+                        needs every one
   --status <names>      Comma-separated status names
   --user <who>          me, unassigned, any (all), or an email substring
   --priority <values>   Comma-separated: 0/none, 1/urgent, 2/high, 3/medium, 4/low
   --creator <who>       Filter by creator ("me", email, or name). Needs --remote,
                         Linear only. Without --user, the assignee scope is lifted
   --any-cycle           Search outside the current cycle. Needs --remote
+  --open                Every open status, Backlog and In Review too. Needs --remote;
+                        not with --status or --query
   --query <text>        Search titles and descriptions at the source (Linear: all configured
                         teams; GitHub, GitLab: the repository or project).
                         Needs --remote; no default cycle, status or assignee filter.

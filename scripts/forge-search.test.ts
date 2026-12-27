@@ -4,11 +4,13 @@
  * `--json` reports it. Both run through their fake CLI; no real forge.
  */
 import { describe, expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import type { ForgeIssueSeed } from "./test-support/forge-mock.js";
 import { makeGitHubWorkspace } from "./test-support/github-workspace.js";
 import { makeGitLabWorkspace } from "./test-support/gitlab-workspace.js";
 import {
 	type LinearWorkspace,
+	type MockIssueSeed,
 	makeLinearWorkspace,
 	runCli,
 } from "./test-support/linear-workspace.js";
@@ -38,7 +40,9 @@ async function list(ws: LinearWorkspace, ...args: string[]) {
 		ids: data.tickets.map((t: { id: string }) => t.id),
 		data,
 		stderr: run.stderr,
-		paths: requests.map((r) => decodeURIComponent(r.path)),
+		paths: requests.flatMap((r) =>
+			r.path ? [decodeURIComponent(r.path)] : [],
+		),
 	};
 }
 
@@ -117,6 +121,77 @@ for (const [name, workspace, closedOnly] of [
 			const fine = await list(ws, "--status", "Open", "--user", "any");
 			expect(fine.data.unmatched).toBeUndefined();
 		});
+
+		test("commas split labels, and a ticket needs all of them (TWR-F002)", async () => {
+			const ws = workspace(
+				{
+					"1": { title: "Print a", labels: ["bug"] },
+					"2": { title: "Print b", labels: ["bug", "ui"] },
+					"3": { title: "Print c", labels: ["ui"] },
+				},
+				{ state: { labels: ["bug", "ui"] } },
+			);
+			for (const query of [
+				["--user", "any"],
+				["--query", "Print"],
+			]) {
+				const got = await list(ws, ...query, "--label", "bug, ui");
+				expect(got.ids).toEqual(["SKALD-2"]);
+				const none = await list(ws, ...query, "--label", "bug,nope");
+				expect(none.ids).toEqual([]);
+				expect(none.data.unmatched).toEqual([
+					expect.stringContaining('no label matches "nope"'),
+				]);
+			}
+		});
+
+		test("--limit counts matches of several labels", async () => {
+			const ws = workspace(
+				{
+					"1": { labels: ["bug", "ui"] },
+					"2": { labels: ["bug"] },
+					"3": { labels: ["ui"] },
+				},
+				{ state: { labels: ["bug", "ui"] } },
+			);
+			const got = await list(
+				ws,
+				"--user",
+				"any",
+				"--label",
+				"ui,bug",
+				"--limit",
+				"1",
+			);
+			expect(got.ids).toEqual(["SKALD-1"]);
+		});
+
+		test("an assignee nobody matches, and a priority the forge cannot hold, are named", async () => {
+			const ws = workspace(ISSUES);
+			const who = await list(ws, "--query", "marker", "--user", "nobody-here");
+			expect(who.ids).toEqual([]);
+			expect(who.data.unmatched).toEqual([
+				expect.stringContaining('no user matches "nobody-here"'),
+			]);
+			const priority = await list(ws, "--user", "any", "--priority", "1");
+			expect(priority.data.unmatched).toEqual([
+				expect.stringContaining("no priority"),
+			]);
+		});
+
+		test("--open lists every open status, and no closed one (TWR-F007)", async () => {
+			const ws = workspace(
+				{
+					"1": { labels: ["status: in review"] },
+					"2": { labels: ["status: in progress"] },
+					"3": {},
+					"4": { state: "closed" },
+				},
+				{ labels },
+			);
+			const got = await list(ws, "--user", "any", "--open");
+			expect(got.ids).toEqual(["SKALD-3", "SKALD-2", "SKALD-1"]);
+		});
 	});
 }
 
@@ -156,4 +231,95 @@ test("--limit takes a positive whole number and no single ticket", async () => {
 	const one = await runCli(ws, "show.ts", ["1", "--remote", "--limit", "5"]);
 	expect(one.exitCode).toBe(2);
 	expect(one.stderr).toContain("--limit only applies to searches");
+});
+
+describe("Linear", () => {
+	const seed = (issues: Record<string, MockIssueSeed>) => {
+		const ws = makeLinearWorkspace(issues, { localIds: [] });
+		const state = JSON.parse(readFileSync(ws.statePath, "utf8"));
+		state.labels = [
+			{ id: "l-bug", name: "bug" },
+			{ id: "l-ui", name: "ui" },
+		];
+		writeFileSync(ws.statePath, JSON.stringify(state));
+		return ws;
+	};
+
+	test("a text search names a status or label nobody has, before it searches (TWR-F002)", async () => {
+		const ws = seed({ "MP-1": { state: "s-done", title: "Print layout" } });
+		for (const [flag, value, note] of [
+			["--status", "Closed", 'no status matches "Closed"; statuses: Backlog'],
+			["--label", "bug, nope", 'no label matches "nope"; labels: bug, ui'],
+		]) {
+			const got = await list(ws, "--query", "Print", flag, value);
+			expect(got.ids).toEqual([]);
+			expect(got.data.unmatched).toEqual([expect.stringContaining(note)]);
+		}
+		const fine = await list(ws, "--query", "Print", "--status", "Done");
+		expect(fine.ids).toEqual(["MP-1"]);
+		expect(fine.data.unmatched).toBeUndefined();
+	});
+
+	test("commas split labels, all of them asked of Linear (TWR-F002)", async () => {
+		const ws = seed({
+			"MP-1": { state: "s-todo", title: "Print a", labelIds: ["l-bug"] },
+			"MP-2": {
+				state: "s-todo",
+				title: "Print b",
+				labelIds: ["l-bug", "l-ui"],
+			},
+		});
+		const filters: unknown[] = [];
+		for (const query of [
+			["--user", "any"],
+			["--query", "Print"],
+		]) {
+			const run = await runCli(ws, "../bin/cli.ts", [
+				...["show", "--remote", ...query, "--label", "bug, ui", "--json"],
+			]);
+			const { data } = JSON.parse(run.stdout);
+			expect(data.tickets.map((t: { id: string }) => t.id)).toEqual(["MP-2"]);
+			const { filter } = run.requests.at(-1)?.variables as {
+				filter: { and?: unknown };
+			};
+			filters.push(filter.and);
+		}
+		expect(filters).toEqual([
+			[
+				{ labels: { name: { in: ["bug"] } } },
+				{ labels: { name: { in: ["ui"] } } },
+			],
+			[
+				{ labels: { name: { containsIgnoreCase: "bug" } } },
+				{ labels: { name: { containsIgnoreCase: "ui" } } },
+			],
+		]);
+	});
+
+	test("--open lists In Review and Backlog too, and no closed ticket (TWR-F007)", async () => {
+		const mine = { assigneeId: "u1" };
+		const ws = seed({
+			"MP-1": { state: "s-review", ...mine },
+			"MP-2": { state: "s-backlog", ...mine },
+			"MP-3": { state: "s-todo", ...mine },
+			"MP-4": { state: "s-done", ...mine },
+			"MP-5": { state: "s-canceled", ...mine },
+		});
+		expect((await list(ws, "--open")).ids).toEqual(["MP-1", "MP-2", "MP-3"]);
+	});
+});
+
+test("--open needs --remote and goes with neither --status nor --query", async () => {
+	const ws = makeGitHubWorkspace(ISSUES);
+	for (const args of [
+		["--open"],
+		["--remote", "--open", "--status", "Open"],
+		["--remote", "--open", "--query", "x"],
+		["--remote", "1", "--open"],
+	]) {
+		const run = await runCli(ws, "show.ts", args);
+		expect(run.exitCode, args.join(" ")).toBe(2);
+		expect(run.stderr).toContain("--open");
+		expect(run.requests).toEqual([]);
+	}
 });

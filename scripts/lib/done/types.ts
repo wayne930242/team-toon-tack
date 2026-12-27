@@ -37,6 +37,8 @@ export interface CompletionContext {
 export type CompletionResult = {
 	/** The parent ticket this completion moved, and to which status */
 	parent?: { id: string; status: string };
+	/** This run posted the completion comment */
+	commented?: boolean;
 } & (
 	| { success: true; status?: string; message?: string }
 	| {

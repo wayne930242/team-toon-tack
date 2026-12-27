@@ -221,3 +221,104 @@ test("GitHub: issues nobody claimed close from a file, each with its note", asyn
 	expect(run.stdout).toContain("❌ other/repo#3 failed");
 	expect(run.stdout).toContain("Done: 2, already done: 0, failed: 1");
 });
+
+test("a canceled Linear ticket is refused with the way out, and the others still close (TWR-F003)", async () => {
+	const ws = makeLinearWorkspace(
+		{ "MP-1": { state: "s-canceled" }, "MP-2": { state: "s-progress" } },
+		{ localIds: [] },
+	);
+	const run = await doneList(ws, [
+		{ id: "MP-1", message: "shipped" },
+		{ id: "MP-2", message: "shipped" },
+	]);
+	expect(run.exitCode).toBe(EXIT_CODES.refused);
+	const [canceled, closed] = run.data.tickets;
+	expect([canceled.outcome, canceled.code]).toEqual(["failed", "refused"]);
+	expect(canceled.reason).toContain("MP-1 is canceled at Linear");
+	expect(canceled.reason).toContain("ttt status MP-1 --set todo");
+	expect(closed.outcome).toBe("done");
+	const remote = readRemote(ws);
+	expect(remote["MP-1"]).toEqual({ status: "Canceled", comments: [] });
+	expect(remote["MP-2"].status).toBe("Done");
+});
+
+test("each result says whether a comment was posted, and names the title (TWR-F006)", async () => {
+	const ws = makeLinearWorkspace(
+		{
+			"MP-1": { state: "s-done", comments: ["old closing note"] },
+			"MP-2": { state: "s-progress" },
+			"MP-3": { state: "s-progress" },
+		},
+		{ localIds: [] },
+	);
+	const entries = [
+		{ id: "MP-1", message: "shipped" },
+		{ id: "MP-2", message: "shipped" },
+		{ id: "MP-3" },
+	];
+	const facts = (run: Awaited<ReturnType<typeof doneList>>) =>
+		run.data.tickets.map((t: Record<string, unknown>) => [
+			t.outcome,
+			t.commented,
+			t.title,
+		]);
+	expect(facts(await doneList(ws, entries))).toEqual([
+		["already-done", true, "Task MP-1"],
+		["done", true, "Task MP-2"],
+		["done", undefined, "Task MP-3"],
+	]);
+	expect(readRemote(ws)["MP-1"].comments.length).toBe(2);
+	expect(facts(await doneList(ws, entries))).toEqual([
+		["already-done", undefined, "Task MP-1"],
+		["already-done", undefined, "Task MP-2"],
+		["already-done", undefined, "Task MP-3"],
+	]);
+});
+
+test("status_source local: the result says only this machine recorded it (TWR-F010)", async () => {
+	const ws = makeLinearWorkspace(
+		{ "MP-1": { state: "s-progress" } },
+		{ localConfig: { status_source: "local" } },
+	);
+	const run = await doneList(ws, [{ id: "MP-1", message: "shipped" }]);
+	expect(run.exitCode, run.stderr).toBe(0);
+	const [ticket] = run.data.tickets;
+	expect([ticket.outcome, ticket.localOnly, ticket.commented]).toEqual([
+		"done",
+		true,
+		undefined,
+	]);
+	expect(readRemote(ws)["MP-1"]).toEqual({
+		status: "In Progress",
+		comments: [],
+	});
+});
+
+test("a parent that moved is named even when the ticket's own comment failed (TWR-F004)", async () => {
+	const ws = makeLinearWorkspace(
+		{
+			"MP-1": { state: "s-progress", parent: "MP-9" },
+			"MP-9": { state: "s-progress" },
+		},
+		{ localIds: [] },
+	);
+	const run = await doneList(ws, [{ id: "MP-1", message: "shipped" }], [], {
+		MOCK_LINEAR_REFUSE_COMMENT: "MP-1",
+	});
+	expect(run.exitCode).toBe(EXIT_CODES.refused);
+	expect(run.data.tickets[0].outcome).toBe("failed");
+	expect(run.data.tickets[0].parent).toEqual({ id: "MP-9", status: "Done" });
+});
+
+test("a Linear ticket marked a duplicate is refused like a canceled one", async () => {
+	const ws = makeLinearWorkspace(
+		{ "MP-1": { state: "s-duplicate" } },
+		{ localIds: [] },
+	);
+	const run = await doneList(ws, [{ id: "MP-1", message: "shipped" }]);
+	expect(run.exitCode).toBe(EXIT_CODES.refused);
+	expect(run.data.tickets[0].reason).toContain(
+		"is canceled at Linear (Duplicate)",
+	);
+	expect(readRemote(ws)["MP-1"]).toEqual({ status: "Duplicate", comments: [] });
+});

@@ -33,6 +33,7 @@ import {
 import { forUser, issueViews, type StatusPrefs } from "../local/view.js";
 import { failedWrite, TttError } from "../machine/index.js";
 import { getPaths } from "../paths.js";
+import { canceledRefusal } from "./refusals.js";
 import type {
 	ClaimOutcome,
 	CreateIssueOptions,
@@ -489,6 +490,15 @@ export class LocalAdapter implements TaskSourceAdapter {
 		} catch (error) {
 			return errorResult(error);
 		}
+	}
+
+	async refuseCompletion(sourceId: string): Promise<string | undefined> {
+		const issue = await this.getIssue(sourceId);
+		const { statuses } = await this.bs.board();
+		const status = statuses.find((s) => s.id === issue?.statusId);
+		return issue && status?.type === "canceled"
+			? canceledRefusal(issue.id, "the local board", status.name)
+			: undefined;
 	}
 
 	async addComment(sourceId: string, body: string): Promise<Result> {

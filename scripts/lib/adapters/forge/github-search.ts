@@ -15,8 +15,8 @@ export interface GitHubSearch {
 	/** The one login to ask for */
 	assignee?: string;
 	unassigned?: boolean;
-	/** The one label to ask for, by exact name */
-	label?: string;
+	/** Labels an issue must all have, by exact name */
+	labels?: string[];
 }
 
 const PLAIN_WORD = /^[\p{L}\p{N}]+$/u;
@@ -42,6 +42,6 @@ export function githubSearchQuery(search: GitHubSearch): string {
 		...(search.state === "all" ? [] : [`state:${search.state}`]),
 		...(search.assignee ? [`assignee:${search.assignee}`] : []),
 		...(search.unassigned ? ["no:assignee"] : []),
-		...(search.label ? [`label:"${search.label}"`] : []),
+		...(search.labels ?? []).map((label) => `label:"${label}"`),
 	].join(" ");
 }

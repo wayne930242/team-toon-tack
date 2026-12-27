@@ -8,10 +8,15 @@ import { encode } from "@toon-format/toon";
 import { EXIT_CODES } from "./lib/machine/index.js";
 import {
 	makeLinearWorkspace,
+	moveRemote,
 	readLocalStatuses,
 	readRemote,
 	runCli,
 } from "./test-support/linear-workspace.js";
+import {
+	makeLocalWorkspace,
+	runLocal,
+} from "./test-support/local-workspace.js";
 
 /** Trello + status_source=local workspace so `ttt done` never reaches a remote. */
 function makeWorkspace(localStatus: string): string {
@@ -401,4 +406,36 @@ test("ttt done --from-remote -m on a Done ticket whose comment cannot be posted 
 
 	assert.equal(exitCode, EXIT_CODES.refused, stdout);
 	assert.match(stderr, /MP-1 is Done, but the completion comment is missing/);
+});
+
+test("ttt done refuses a ticket canceled at Linear, claimed here or not (TWR-F003)", async () => {
+	for (const claimed of [true, false]) {
+		const ws = makeLinearWorkspace(
+			{ "MP-1": { state: claimed ? "s-progress" : "s-canceled" } },
+			{ localIds: claimed ? ["MP-1"] : [] },
+		);
+		moveRemote(ws, "MP-1", "s-canceled");
+		const run = await runCli(ws, "done-job.ts", [
+			"MP-1",
+			"-m",
+			"shipped",
+			...(claimed ? [] : ["--from-remote"]),
+		]);
+		assert.equal(run.exitCode, EXIT_CODES.refused, run.stderr);
+		assert.match(run.stderr, /MP-1 is canceled at Linear/);
+		assert.match(run.stderr, /ttt status MP-1 --set todo/);
+		assert.deepEqual(readRemote(ws)["MP-1"], {
+			status: "Canceled",
+			comments: [],
+		});
+	}
+});
+
+test("ttt done refuses a ticket canceled on the local board", async () => {
+	const ws = await makeLocalWorkspace();
+	await runLocal(ws, "create.ts", ["-t", "Dropped", "--no-interactive"]);
+	await runLocal(ws, "cancel.ts", ["MP-1", "--yes"]);
+	const run = await runLocal(ws, "done-job.ts", ["MP-1", "--from-remote"]);
+	assert.equal(run.exitCode, EXIT_CODES.refused, run.stderr);
+	assert.match(run.stderr, /MP-1 is canceled at the local board/);
 });

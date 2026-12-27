@@ -4,8 +4,14 @@
 
 - `ttt show --remote --query` now searches GitHub and GitLab issues by title and description, closed ones included, and combines with `--status`, `--label` and `--user`. The forge does the filtering where it can. Check `ttt capabilities` for `source-search`.
 - `ttt show --remote --query` 現在也能搜尋 GitHub 和 GitLab issue 的標題與描述，包括已關閉的 issue，並可搭配 `--status`、`--label` 和 `--user`；能由平台篩選的條件都交給平台處理。可用 `ttt capabilities` 確認是否支援 `source-search`。
-- `ttt show --remote --limit <n>` caps a list and says when more match. In `--json`, `data.unmatched` names a status or label the source does not have.
-- `ttt show --remote --limit <n>` 限制清單筆數，還有其他符合的票時會提示。`--json` 的 `data.unmatched` 會指出來源沒有的狀態或標籤名稱。
+- `ttt show --remote --limit <n>` caps a list and says when more match. In `--json`, `data.unmatched` names a status, label or assignee the source does not have; on Linear, `--query` checks the names too.
+- `ttt show --remote --limit <n>` 限制清單筆數，還有其他符合的票時會提示。`--json` 的 `data.unmatched` 會指出來源沒有的狀態、標籤或負責人；Linear 的 `--query` 也會檢查這些名稱。
+- `ttt show --label bug,ui` lists tickets that have both labels. `--remote --open` lists every open status, In Review and Backlog included.
+- `ttt show --label bug,ui` 會列出兩個標籤都有的票。`--remote --open` 會列出所有未結狀態的票，包括 In Review 和 Backlog。
+- `ttt done` refuses a ticket canceled at Linear or on the local board instead of turning it into Done. Reopen it with `ttt status <id> --set todo` first if its work did land.
+- 票若已在 Linear 或本機看板上取消，`ttt done` 會拒絕，不再改成 Done。如果工作其實已經完成，先用 `ttt status <id> --set todo` 重新開啟。
+- `--json` tells more about each write: `done` adds `title`, `commented` and `localOnly` per ticket, and `comment` and `edit` add `title`. On Linear, `show <id> --remote` adds `ticket.teamConfigured`.
+- `--json` 會提供更多寫入結果：`done` 的每張票新增 `title`、`commented` 和 `localOnly`，`comment` 和 `edit` 新增 `title`。在 Linear 上，`show <id> --remote` 新增 `ticket.teamConfigured`。
 - `ttt done --list <file|->` closes several tickets, each with its own commit, repository and message, whether or not anyone claimed them. One failure does not stop the others. Check for `done-list`.
 - `ttt done --list <file|->` 一次結案多張票，每張各附 commit、儲存庫和說明，沒人領過的票也可以；一張失敗不影響其他票。可確認是否支援 `done-list`。
 - `ttt done` names the Linear parent that moved with its last child (`tickets[].parent` in `--json`).

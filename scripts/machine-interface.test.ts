@@ -210,6 +210,7 @@ describe("--json on every command", () => {
 		);
 		expect(await ok(ws, ["comment", "MP-1", "-m", "note"], "comment")).toEqual({
 			id: "MP-1",
+			title: "First",
 			sourceId: "MP-1",
 			commented: true,
 			length: 4,
@@ -499,8 +500,11 @@ describe("credentials never reach a JSON document", () => {
 			"--json",
 		]);
 		expect(header.exitCode).toBe(0);
-		// Not a secret ttt holds: the user's comment is not masked
-		expect(header.stdout + header.stderr).not.toContain("[redacted]");
+		// Not a secret ttt holds: the user's comment is not masked. Only the
+		// ticket's title, planted above, is
+		const { title, ...rest } = JSON.parse(header.stdout).data;
+		expect(title).toBe("leak [redacted]");
+		expect(JSON.stringify(rest) + header.stderr).not.toContain("[redacted]");
 	});
 });
 

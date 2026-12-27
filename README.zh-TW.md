@@ -450,6 +450,7 @@ ttt done --list closes.json                   # 多張票，各附自己的 comm
 加上 `--message` 時，結束代碼為 0 代表來源上已有完成留言；若狀態已移動但留言失敗，`done` 會回報 `the completion comment is missing` 並以 3 結束，重跑時只會補貼一次留言。
 列車合併後若要整批結案，請用 [`ttt order`](#ttt-order)。
 在 Linear 上，最後一張未結的子票結案時若連帶移動了母票，該子票的結果行會寫出母票。
+在 Linear 或本機看板上已取消的票會被拒絕，與 GitHub、GitLab 相同。如果工作其實已經完成，先用 `ttt status <id> --set todo` 重新開啟，再結案。
 
 `--list <file|->` 從檔案或 stdin 讀取 JSON 陣列，適合每張票各有 commit、儲存庫或說明的情況：
 
@@ -495,13 +496,16 @@ ttt show --remote --status Backlog --user me          # 找指派給你的 Backl
 ttt show --remote --any-cycle --creator me             # 找你建立的票，不限週期
 ttt show --remote --query "print layout" --status Done  # 用關鍵字找已完成的票
 ttt show --remote --any-cycle --user any --status Todo --priority urgent,high --json
+ttt show --remote --any-cycle --open                  # 你所有未結的票，包括審查中和 Backlog
 ttt show --remote --query "map marker" --status Closed --limit 20  # GitHub 或 GitLab：找已關閉的 issue，最多 20 張
 ```
 
 遠端搜尋預設只查目前週期、設定的負責人，以及 Todo／In Progress；`--status` 與 `--user` 可分別取代對應的篩選條件。
+`--open` 會列出所有未結狀態的票，包括 In Review 和 Backlog；須搭配 `--remote`，不能和 `--status` 或 `--query` 一起用。
 只看自己的票用 `--user me`，只看未指派的票用 `--user unassigned`；`--user any` 會一併列出這兩種票和別人的票。
 筆數旁會標明查了誰的票；不加 `--remote` 就只查本機快取。
-多個狀態或優先度用半形逗號分隔，例如 `--status "Todo,In Progress"` 或 `--priority 1,2`。
+多個狀態或優先度用半形逗號分隔，例如 `--status "Todo,In Progress"` 或 `--priority 1,2`，符合其中一個就會列出。
+多個標籤也用逗號分隔，但票必須全部都有才會列出：`--label bug,ui`。
 優先度可填 `0`／`none`、`1`／`urgent`、`2`／`high`、`3`／`medium`、`4`／`low`；值無效時結束代碼為 2。
 查 Linear 清單時，加上 `--json` 可讀取到期日（若有設定）、子票狀態，以及仍在阻擋這張票的票號。
 若清單或個別票的資料超過上限，ttt 會發出警告，並將 `data.truncated` 設為 `true`。
@@ -510,7 +514,7 @@ ttt show --remote --query "map marker" --status Closed --limit 20  # GitHub 或 
 GitHub 的搜尋索引可能比剛建立或修改的 issue 慢一點。
 可加上 `--label`、`--status`、`--user`、`--priority` 或 `--creator` 縮小範圍。
 `--limit <n>` 讓遠端搜尋最多回傳 `n` 張票，還有其他符合的票時會發出警告。
-`--status` 或 `--label` 的名稱在來源找不到對應時，`--json` 的 `data.unmatched` 會指出這個名稱，並列出可用的名稱。
+`--status`、`--label` 或 `--user` 的名稱在來源找不到對應時，`--json` 的 `data.unmatched` 會指出這個名稱，並列出可用的名稱。
 `--creator` 和 `--any-cycle` 都須搭配 `--remote`；`--creator` 僅支援 Linear，接受 `me`、電子郵件地址或姓名。
 有 `--creator` 而沒有 `--user` 時，不會按負責人篩選。
 `--status Backlog` 會解除遠端的週期限制；Trello 沒有週期，`--any-cycle` 對它沒有作用。

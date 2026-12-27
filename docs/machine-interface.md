@@ -231,12 +231,14 @@ Exit 3 when a ticket moved on at the source or the source refused it; exit 8 whe
 
 | Field | Type |
 |-------|------|
-| `tickets` | `[{ "id", "outcome", "status"?, "localStatus"?, "code"?, "reason"?, "parent"?: { "id", "status" }, "commit"? }]`; `outcome` is `done`, `already-done`, or `failed` |
+| `tickets` | `[{ "id", "outcome", "status"?, "localStatus"?, "code"?, "reason"?, "title"?, "parent"?: { "id", "status" }, "commit"?, "commented"?: true, "localOnly"?: true }]`; `outcome` is `done`, `already-done`, or `failed` |
 | `commit` | `{ "hash", "shortHash", "message", "url" }` or null |
 | `message` | string or null |
 | `inProgress` | `0`, only when no ticket was in progress |
 
-`parent` is the parent ticket that moved because this was its last open child.
+`parent` is the parent ticket that moved because this was its last open child. It can be present on a `failed` ticket whose status moved before its comment failed.
+`commented` means this run posted the completion comment, which it also does for an `already-done` ticket that lacks it.
+`localOnly` means `status_source` is `local`: the completion is recorded on this machine, the source is unchanged, and the message was not posted.
 
 A failed ticket sets the exit code from its own `code`. The full result is then at `error.details.result`. A ticket whose work-store record is bound to another source is refused (exit 3) before any ticket changes; `error.details.crossSource` lists `[{ "id", "reason" }]`.
 
@@ -268,7 +270,10 @@ It does the same when `--limit` cuts the list, and when GitHub's search holds mo
 In that case `count` is the number returned, not the total available.
 
 Check `features` for `source-search` before relying on `--limit`, `unmatched`, or `--query` on GitHub and GitLab. Whether the workspace's own source can search text is `workspace.capabilities.textSearch`.
-`unmatched` explains each `--status` or `--label` name that matches nothing at the source, so an empty list is not read as “no such tickets”.
+`unmatched` explains each filter that can match nothing at the source, so an empty list is not read as “no such tickets”: a `--status` or `--label` name it does not have, a `--user` no user matches (checked when the list is empty), or a `--priority` where tickets have none.
+The same feature covers `--open`.
+
+On Linear, `ticket.teamConfigured` of one ticket read with `--remote` says whether its team is one of `config.teams`. Other sources leave it out.
 
 For `<id> --remote --toon`, `ticket.priority` is the numeric priority read from the source: `0` (none), `1` (urgent), `2` (high), `3` (medium), or `4` (low).
 For Trello, ttt derives the priority from the card’s labels.
@@ -304,7 +309,7 @@ File failures, including access denials, are data in a successful response. An i
 
 ### `comment`
 
-`{ "id", "sourceId", "commented": true, "length" }`
+`{ "id", "title", "sourceId", "commented": true, "length" }`
 
 ### `handoff`
 
@@ -335,7 +340,7 @@ Preview `ttt declare <id> --risk "<line>" --dry-run`, then repeat the same decla
 
 ### `edit`
 
-`{ "id", "changed": string[], "fields", "relations", "cached", "ticket"? }`
+`{ "id", "title", "changed": string[], "fields", "relations", "cached", "ticket"? }`; `title` is the title before the edit.
 
 Check `features` for `strict-labels` before passing `--strict-labels`: with it, an `-l` name found neither in the config nor at the source refuses the edit (exit 7) and changes nothing.
 

@@ -65,6 +65,7 @@ export async function handleAdapterCompletion(
 		}
 
 		// A message stands on its own; a commit is optional.
+		let commented = false;
 		if (promptMessage) {
 			const comment = await postCompletionComment(
 				adapter,
@@ -75,6 +76,7 @@ export async function handleAdapterCompletion(
 			if (!comment.ok) {
 				return commentMissing(task, transitions.done, comment.reason);
 			}
+			commented = comment.posted;
 			console.log(
 				comment.posted
 					? `${sourceName}: 已新增完成留言`
@@ -82,7 +84,7 @@ export async function handleAdapterCompletion(
 			);
 		}
 
-		return { success: true, status: transitions.done };
+		return { success: true, status: transitions.done, commented };
 	} catch (error) {
 		console.error(`Failed to update ${sourceName}: ${describeError(error)}`);
 		const { code, message } = classify(error);

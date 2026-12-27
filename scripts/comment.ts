@@ -167,7 +167,13 @@ Examples:
 	if (added.success) {
 		const sourceName = getSourceName(config);
 		console.log(`${sourceName}: Comment added to ${issueId}`);
-		result({ id: issueId, sourceId, commented: true, length: message.length });
+		result({
+			id: issueId,
+			title: task.title,
+			sourceId,
+			commented: true,
+			length: message.length,
+		});
 	} else {
 		fail(writeErrorCode(added), `Failed to add comment: ${added.error}`, {
 			id: issueId,

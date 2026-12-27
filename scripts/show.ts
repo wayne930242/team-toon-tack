@@ -12,6 +12,7 @@ import { displayTaskFull } from "./lib/display.js";
 import { commentAuthor } from "./lib/handoff/author.js";
 import { latestRisk } from "./lib/handoff/declaration.js";
 import { encodeRiskDocument as encode } from "./lib/handoff/risk-toon.js";
+import { matchNames, namesOf, openStatusNames } from "./lib/list-filters.js";
 import { carryLocalStatus } from "./lib/local-status.js";
 import {
 	fullTicketData,
@@ -44,8 +45,11 @@ import {
 
 interface SearchFilters {
 	query?: string;
-	label?: string;
+	/** Parts of label names; a ticket needs all of them */
+	labels?: string[];
 	statuses?: string[];
+	/** Every status of open work */
+	open?: boolean;
 	assignee?: string;
 	priorities?: number[];
 	creator?: string;
@@ -89,7 +93,18 @@ function describeScope(scope: AssigneeScope, remote: boolean): string {
 	}
 }
 
-async function fetchIssueFromRemote(issueId: string): Promise<Task | null> {
+/** Whether the ticket's team is one of config's; undefined where the source has one team, or names none. */
+function teamConfigured(
+	config: Config,
+	issue: SourceIssue,
+): boolean | undefined {
+	if (issue.teamId === undefined) return undefined;
+	return Object.values(config.teams).some((team) => team.id === issue.teamId);
+}
+
+async function fetchIssueFromRemote(
+	issueId: string,
+): Promise<{ task: Task; teamConfigured?: boolean } | null> {
 	const config = await loadConfig();
 	const adapter = createAdapter(config);
 	const sourceType = getSourceType(config);
@@ -100,7 +115,10 @@ async function fetchIssueFromRemote(issueId: string): Promise<Task | null> {
 		return null;
 	}
 
-	return sourceIssueToTask(issue, sourceType, me);
+	return {
+		task: sourceIssueToTask(issue, sourceType, me),
+		teamConfigured: teamConfigured(config, issue),
+	};
 }
 
 /**
@@ -194,11 +212,13 @@ function applyFilters(
 	scope: AssigneeScope,
 ): ListedTask[] {
 	return tasks.filter((task) => {
-		if (filters.label) {
-			const needle = filters.label.toLowerCase();
-			if (!task.labels.some((l) => l.toLowerCase().includes(needle))) {
-				return false;
-			}
+		const labels = task.labels.map((l) => l.toLowerCase());
+		if (
+			filters.labels?.some(
+				(name) => !labels.some((l) => l.includes(name.toLowerCase())),
+			)
+		) {
+			return false;
 		}
 		if (
 			filters.statuses &&
@@ -217,20 +237,6 @@ function applyFilters(
 	});
 }
 
-/**
- * Expand a substring into the exact names the API filter needs. Names come
- * from the source itself, not config, so a label added since `ttt init` is
- * still found. Returns null when the substring matches nothing, meaning no
- * issue can satisfy the filter.
- */
-function expandNames(needle: string, available: string[]): string[] | null {
-	const lower = needle.toLowerCase();
-	const matches = available.filter((name) =>
-		name.toLowerCase().includes(lower),
-	);
-	return matches.length > 0 ? matches : null;
-}
-
 async function remoteMatches(
 	config: Config,
 	localConfig: LocalConfig,
@@ -247,77 +253,88 @@ async function remoteMatches(
 		);
 	}
 	const limit = textSearch ? filters.limit : undefined;
-	const search = sourceOf(config).searchText;
+	const search = filters.query ? sourceOf(config).searchText : undefined;
+	const teamId = config.teams[localConfig.team]?.id;
+	if (!search && !teamId) {
+		console.error(`Team "${localConfig.team}" not found in config.`);
+		return [];
+	}
+	// A search of its own spans every configured team; a list, the current one
+	const teamIds = search
+		? [...new Set(Object.values(config.teams).map((team) => team.id))]
+		: [teamId];
+	const adapter = createAdapter(config);
+
+	// Every filter is checked against the names the source has (not config's,
+	// so a label added since `ttt init` is found) before anything is searched
+	const transitions = getStatusTransitions(config);
+	const statuses =
+		filters.statuses || filters.open
+			? (await Promise.all(teamIds.map((id) => adapter.getStatuses(id)))).flat()
+			: [];
+	const labels = filters.labels
+		? (await Promise.all(teamIds.map((id) => adapter.getLabels(id)))).flat()
+		: [];
+	const wantedStatuses = matchNames(
+		"status",
+		filters.statuses ?? [],
+		statuses.map((s) => s.name),
+	);
+	const wantedLabels = matchNames(
+		"label",
+		filters.labels ?? [],
+		labels.map((l) => l.name),
+	);
+	for (const { groups, notes } of [wantedStatuses, wantedLabels]) {
+		notes.forEach(onUnmatched);
+		// A lone miss leaves the list empty; among several it would pass unseen
+		if (groups.length + notes.length > 1) {
+			for (const note of notes) console.warn(`Warning: ${note}.`);
+		}
+	}
+	if (
+		!sourceCapabilities(config).priorities &&
+		filters.priorities &&
+		!filters.priorities.includes(STANDARD_PRIORITIES.none)
+	) {
+		onUnmatched(`${getSourceName(config)} tickets have no priority to match`);
+	}
+	if (filters.statuses && wantedStatuses.groups.length === 0) return [];
+	if (wantedLabels.notes.length > 0) return [];
+
 	if (filters.query && search) {
 		return search({
 			term: filters.query,
-			teamIds: [...new Set(Object.values(config.teams).map((team) => team.id))],
+			teamIds,
 			assignee: scope,
 			creator,
 			statuses: filters.statuses,
-			label: filters.label,
+			labels: filters.labels,
 			priorities: filters.priorities,
 			limit,
 			onTruncated,
 		});
 	}
-	const adapter = createAdapter(config);
-	const teamId = config.teams[localConfig.team]?.id;
 
-	if (!teamId) {
-		console.error(`Team "${localConfig.team}" not found in config.`);
-		return [];
-	}
-
-	// Resolve substring filters to exact names so the query stays narrow while
-	// keeping the same matching semantics as the local path. Without --status
-	// the scope is what `ttt sync` stores, so an unfiltered --remote search
-	// answers the same question as the unfiltered local one; a text search
-	// looks at every status.
-	let statusNames: string[] | undefined = filters.query
-		? undefined
-		: getSyncStatuses(getStatusTransitions(config));
-	let noCycleScope = !!filters.anyCycle;
-	if (filters.statuses) {
-		const statuses = await adapter.getStatuses(teamId);
-		const names = statuses.map((s) => s.name);
-		const expanded = new Set<string>();
-		for (const name of filters.statuses) {
-			const matches = expandNames(name, names);
-			if (!matches) {
-				if (filters.statuses.length > 1)
-					console.warn(`Warning: no status matches "${name}".`);
-				onUnmatched(
-					`no status matches "${name}"; statuses: ${names.join(", ")}`,
-				);
-			}
-			for (const match of matches ?? []) expanded.add(match);
-		}
-		if (!expanded.size) return [];
-		statusNames = [...expanded];
-		if (statusImpliesNoCycle(statuses.filter((s) => expanded.has(s.name))))
-			noCycleScope = true;
-	}
-
-	let labelNames: string[] | undefined;
-	if (filters.label) {
-		const labels = await adapter.getLabels(teamId);
-		const names = labels.map((l) => l.name);
-		const expanded = expandNames(filters.label, names);
-		if (!expanded) {
-			onUnmatched(
-				`no label matches "${filters.label}"; labels: ${names.join(", ")}`,
-			);
-			return [];
-		}
-		labelNames = expanded;
-	}
+	// Without --status the scope is what `ttt sync` stores, so an unfiltered
+	// --remote search answers the same question as the unfiltered local one; a
+	// text search looks at every status.
+	const statusNames = filters.statuses
+		? [...new Set(wantedStatuses.groups.flat())]
+		: filters.open
+			? openStatusNames(statuses, transitions.done)
+			: filters.query
+				? undefined
+				: getSyncStatuses(transitions);
+	const noCycleScope =
+		!!filters.anyCycle ||
+		statusImpliesNoCycle(statuses.filter((s) => statusNames?.includes(s.name)));
 
 	return adapter.getIssues({
 		teamId,
 		cycleId: noCycleScope ? undefined : config.current_cycle?.id,
 		statusNames,
-		labelNames,
+		labelGroups: wantedLabels.groups,
 		assigneeEmails: scope.kind === "user" ? scope.emails : undefined,
 		assignee: scope,
 		priorities: filters.priorities,
@@ -326,6 +343,29 @@ async function remoteMatches(
 		onTruncated,
 		creator,
 	});
+}
+
+/** An empty list for an assignee no user matches: the name is wrong, not the work. */
+async function unknownAssignee(
+	config: Config,
+	localConfig: LocalConfig,
+	needle: string,
+): Promise<string[]> {
+	const { ownerIdentity } = sourceOf(config);
+	const teamIds = new Set([
+		config.teams[localConfig.team]?.id,
+		...Object.values(config.teams).map((team) => team.id),
+	]);
+	const adapter = createAdapter(config);
+	const users = await Promise.all(
+		[...teamIds].filter(Boolean).map((id) => adapter.getUsers(id)),
+	);
+	const identities = users
+		.flat()
+		.flatMap((user) => ownerIdentity({ email: "", ...user }) ?? []);
+	return identities.length > 0
+		? matchNames("user", [needle], identities).notes
+		: [];
 }
 
 async function searchIssuesFromRemote(
@@ -339,6 +379,9 @@ async function searchIssuesFromRemote(
 	const me = getUserIdentities(config, localConfig);
 	let truncated = false;
 	const unmatched: string[] = [];
+	const onUnmatched = (note: string) => {
+		unmatched.push(note);
+	};
 	const onTruncated = (reason: string) => {
 		truncated = true;
 		console.warn(`Warning: results truncated. ${reason}`);
@@ -348,7 +391,7 @@ async function searchIssuesFromRemote(
 		localConfig,
 		filters,
 		scope,
-		{ onTruncated, onUnmatched: (note) => unmatched.push(note) },
+		{ onTruncated, onUnmatched },
 		creator,
 	);
 	const tasks = issues.map(
@@ -391,6 +434,10 @@ async function searchIssuesFromRemote(
 		onTruncated(`${matches.length} issues match; raise --limit.`);
 		matches = matches.slice(0, filters.limit);
 	}
+	if (matches.length === 0 && scope.kind === "match") {
+		const notes = await unknownAssignee(config, localConfig, scope.needle);
+		notes.forEach(onUnmatched);
+	}
 	return { tasks: matches, truncated, unmatched };
 }
 
@@ -420,7 +467,8 @@ Options:
   --toon            With --remote and one ticket: print it and its comments
                     as one TOON document (ticket, comments) for programs
   --export          Output as markdown format
-  --label <label>   Filter by label
+  --label <names>   Filter by label; of several comma-separated names a ticket
+                    needs every one
   --status <names>  Filter by one or more comma-separated statuses
   --user <who>      Assignee: me, unassigned, any (all tickets), or an email substring
   --priority <list> Comma-separated priorities: 0/none, 1/urgent, 2/high, 3/medium, 4/low
@@ -428,6 +476,8 @@ Options:
                     Linear only). Without --user, the assignee scope is lifted so
                     tickets you created for others or left unassigned show up.
   --any-cycle       Search outside the current cycle (needs --remote)
+  --open            Every open status, Backlog and In Review too (needs --remote;
+                    not with --status or --query)
   --query <text>    Search titles and descriptions across all teams in config, cycles
                     and statuses, closed ones too (needs --remote; Linear, GitHub,
                     GitLab); add --user to narrow by assignee.
@@ -435,7 +485,8 @@ Options:
                     (needs --remote)
 
 Without --query, searches are scoped the same way ttt sync is: current cycle, current_user,
-and Todo/In Progress. --status and --user replace the corresponding scope.
+and Todo/In Progress. --status, --open and --user replace the corresponding scope.
+With --json, data.unmatched names a --status, --label or --user the source does not have.
 --status Backlog also lifts the cycle scope, since backlog tickets usually
 belong to no cycle. The local cache only holds current_user's issues, so
 searching another assignee needs --remote.
@@ -470,7 +521,9 @@ Examples:
 	for (let i = 0; i < args.length; i++) {
 		const arg = args[i];
 		if (arg === "--label" && args[i + 1]) {
-			filters.label = args[++i];
+			filters.labels = namesOf(args[++i]);
+			if (filters.labels.length === 0)
+				fail("usage", "--label needs one or more comma-separated names.");
 		} else if (arg === "--status") {
 			const statuses = args[++i]?.split(",").map((s) => s.trim());
 			if (!statuses || statuses.some((s) => !s || s.startsWith("--")))
@@ -499,6 +552,9 @@ Examples:
 			filters.limit = Number(value);
 		} else if (arg === "--any-cycle") {
 			filters.anyCycle = true;
+			continue;
+		} else if (arg === "--open") {
+			filters.open = true;
 			continue;
 		} else {
 			continue;
@@ -551,15 +607,24 @@ Examples:
 				? "--any-cycle"
 				: filters.limit !== undefined
 					? "--limit"
-					: undefined;
+					: filters.open
+						? "--open"
+						: undefined;
 	if (remoteOnlyFlag && (!useRemote || issueId)) {
 		fail(
 			"usage",
 			issueId
 				? `${remoteOnlyFlag} only applies to searches, not to a single issue.`
-				: remoteOnlyFlag === "--limit"
-					? "--limit needs --remote."
+				: remoteOnlyFlag === "--limit" || remoteOnlyFlag === "--open"
+					? `${remoteOnlyFlag} needs --remote.`
 					: `${remoteOnlyFlag} needs --remote: the local cache holds neither creators nor issues outside the cycle.`,
+		);
+	}
+
+	if (filters.open && (filters.statuses || filters.query)) {
+		fail(
+			"usage",
+			"--open is every open status: leave out --status and --query.",
 		);
 	}
 
@@ -664,13 +729,14 @@ Examples:
 		const config = await loadConfig();
 		const sourceName = getSourceName(config);
 		console.error(`Fetching ${issueId} from ${sourceName}...`);
-		const task = await fetchIssueFromRemote(issueId);
+		const found = await fetchIssueFromRemote(issueId);
 
-		if (!task) {
+		if (!found) {
 			fail("not_found", `Issue ${issueId} not found in ${sourceName}.`, {
 				id: issueId,
 			});
 		}
+		const { task } = found;
 
 		// Check local data for local status
 		let hasLocal = false;
@@ -698,7 +764,10 @@ Examples:
 		result({
 			remote: true,
 			local: hasLocal,
-			ticket: fullTicketData(task),
+			ticket: {
+				...fullTicketData(task),
+				teamConfigured: found.teamConfigured,
+			},
 			...(risk ? { risk } : {}),
 		});
 		return;
@@ -764,6 +833,7 @@ async function showToon(issueId: string): Promise<void> {
 		statuses,
 		local?.localStatus,
 		commentAuthor(config),
+		teamConfigured(config, issue),
 	);
 	console.log(encode(doc));
 	result(doc);

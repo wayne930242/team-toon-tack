@@ -15,8 +15,8 @@ export interface ForgeIssueFilter {
 	onlyAssignee: string | undefined;
 	/** Only issues without an assignee, to filter at the forge */
 	unassigned: boolean;
-	/** The one label asked for, to filter at the forge */
-	onlyLabel: string | undefined;
+	/** The labels asked for by one exact name each, to filter at the forge */
+	needLabels: string[];
 	/** The kept issues are enough: no further page is read */
 	enough(kept: number): boolean;
 	/** The kept issues, at most `limit`; a cut is reported */
@@ -39,7 +39,11 @@ export function forgeIssueFilter(
 			: "all";
 	const lower = (values: string[] | undefined) =>
 		new Set((values ?? []).map((v) => v.toLowerCase()));
-	const labelNames = lower(options.labelNames);
+	const labelGroups = [
+		options.labelNames ?? [],
+		...(options.labelGroups ?? []),
+	].filter((group) => group.length > 0);
+	const wantedLabels = labelGroups.map(lower);
 	const excluded = lower(options.excludeLabels);
 	const { assignee: scope, priorities } = options;
 	const assignees = lower(
@@ -52,7 +56,7 @@ export function forgeIssueFilter(
 		if (issue.isPullRequest) return false;
 		if (wanted && !wanted.includes(issue.status)) return false;
 		const names = issue.labels.map((l) => l.toLowerCase());
-		if (labelNames.size > 0 && !names.some((n) => labelNames.has(n))) {
+		if (!wantedLabels.every((group) => names.some((n) => group.has(n)))) {
 			return false;
 		}
 		if (names.some((n) => excluded.has(n))) return false;
@@ -70,11 +74,13 @@ export function forgeIssueFilter(
 		return !priorities?.length || priorities.includes(issue.priority);
 	};
 
-	// One login or label is asked of the forge; several are matched here. A
-	// comma would read as two labels
+	// One login is asked of the forge; several are matched here. So is a label
+	// that may be any of several names, or whose comma would read as two
 	const [onlyAssignee] = assignees.size === 1 ? [...assignees] : [];
-	const label =
-		options.labelNames?.length === 1 ? options.labelNames[0] : undefined;
+	const needLabels = labelGroups
+		.filter((group) => group.length === 1)
+		.flat()
+		.filter((name) => !/[",]/.test(name));
 	const limit = options.limit ?? Number.POSITIVE_INFINITY;
 	const { onTruncated } = options;
 	return {
@@ -82,7 +88,7 @@ export function forgeIssueFilter(
 		keep,
 		onlyAssignee,
 		unassigned,
-		onlyLabel: label && !/[",]/.test(label) ? label : undefined,
+		needLabels,
 		// One more than the limit is looked for only when a cut is to be told
 		enough: (kept) => (onTruncated ? kept > limit : kept >= limit),
 		take: (kept) => {

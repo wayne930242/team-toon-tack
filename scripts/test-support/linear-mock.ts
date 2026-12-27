@@ -31,6 +31,7 @@ const STATES = [
 	{ id: "s-code-review", name: "Code Review", type: "started" },
 	{ id: "s-done", name: "Done", type: "completed" },
 	{ id: "s-canceled", name: "Canceled", type: "canceled" },
+	{ id: "s-duplicate", name: "Duplicate", type: "duplicate" },
 ];
 
 interface MockIssue {

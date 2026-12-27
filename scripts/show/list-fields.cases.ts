@@ -278,7 +278,7 @@ test("list repair: text search sends every status and reports a cut", async () =
 	assert.equal(data.truncated, true);
 	assert.match(r.stderr, /truncated.*500/i);
 	assert.deepEqual(
-		(r.requests[0].variables.filter as { state: unknown }).state,
+		(r.requests.at(-1)?.variables.filter as { state: unknown }).state,
 		{
 			or: [
 				{ name: { containsIgnoreCase: "Todo" } },

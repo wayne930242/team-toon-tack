@@ -412,6 +412,8 @@ Examples:
 	}
 	result({
 		id: task.id,
+		// As it was before this edit: it shows whether the right ticket was named
+		title: task.title,
 		changed: Object.keys(fields),
 		fields,
 		relations: parsed.relations,

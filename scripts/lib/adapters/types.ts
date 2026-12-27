@@ -145,6 +145,8 @@ export interface SourceIssue extends ListFields {
 	 * canceled
 	 */
 	statusType?: string;
+	/** Its team's id, where a workspace can reach tickets of several (Linear) */
+	teamId?: string;
 	/** A Trello card's board id */
 	boardId?: string;
 	assigneeId?: string;
@@ -259,7 +261,8 @@ export interface IssueTextSearch extends ListOptions {
 	term: string;
 	teamIds: string[];
 	assignee: AssigneeScope;
-	label?: string;
+	/** Parts of label names; a ticket needs all of them */
+	labels?: string[];
 	statuses?: string[];
 }
 
@@ -271,6 +274,11 @@ export interface GetIssuesOptions extends ListOptions {
 	cycleId?: string; // Omit to search outside any cycle scope
 	statusNames?: string[]; // Filter by status names
 	labelNames?: string[]; // Filter by labels (OR logic)
+	/**
+	 * Labels a ticket needs one of from every group. Only the sources that
+	 * take `limit` (textSearch) read it; the others answer their whole board
+	 */
+	labelGroups?: string[][];
 	assigneeEmails?: string[]; // Filter by assignee (OR logic)
 	assignee?: AssigneeScope; // Includes substring and unassigned searches
 	excludeLabels?: string[]; // Exclude issues with these labels
@@ -388,6 +396,13 @@ export interface TaskSourceAdapter {
 		statusId: string,
 		assigneeIds: string[],
 	): Promise<SourceWrite>;
+
+	/**
+	 * Why the source keeps this ticket from being completed: someone
+	 * canceled it. Undefined when it may complete. Absent where the status
+	 * write itself refuses (the forges) or nothing is canceled (Trello).
+	 */
+	refuseCompletion?(sourceId: string): Promise<string | undefined>;
 
 	/**
 	 * Add a comment to an issue

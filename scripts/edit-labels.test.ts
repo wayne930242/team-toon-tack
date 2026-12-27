@@ -52,3 +52,13 @@ test("an empty -l clears the labels", async () => {
 	expect(run.exitCode, run.stderr).toBe(0);
 	expect(readForge(ws).issues["1"].labels).toEqual([]);
 });
+
+test("--json names the ticket by the title it had before the edit", async () => {
+	const ws = makeGitHubWorkspace({ "1": { title: "Old title" } });
+	const run = await runCli(ws, "../bin/cli.ts", [
+		...["edit", "1", "-t", "New", "--no-interactive", "--json"],
+	]);
+	const { data } = JSON.parse(run.stdout);
+	expect([data.id, data.title]).toEqual(["SKALD-1", "Old title"]);
+	expect(readForge(ws).issues["1"].title).toBe("New");
+});

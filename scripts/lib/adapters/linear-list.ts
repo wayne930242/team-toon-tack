@@ -45,6 +45,17 @@ function commonFilters(options: GetIssuesOptions | IssueTextSearch): Filter {
 	};
 }
 
+/** Every one of `names` on the ticket, each on any of its labels. */
+function needLabels(
+	filter: Filter,
+	names: ({ containsIgnoreCase: string } | { in: string[] })[],
+): void {
+	if (names.length === 1) filter.labels = { name: names[0] };
+	else if (names.length > 1) {
+		filter.and = names.map((name) => ({ labels: { name } }));
+	}
+}
+
 interface Connection<T> {
 	nodes: T[];
 	pageInfo: { hasNextPage: boolean; endCursor?: string | null };
@@ -177,8 +188,10 @@ export async function listLinearIssues(
 	if (search) {
 		if (!options.teamIds.length) return [];
 		filter.team = { id: { in: options.teamIds } };
-		if (options.label)
-			filter.labels = { name: { containsIgnoreCase: options.label } };
+		needLabels(
+			filter,
+			(options.labels ?? []).map((name) => ({ containsIgnoreCase: name })),
+		);
 		const states = options.statuses?.map((name) => ({
 			name: { containsIgnoreCase: name },
 		}));
@@ -189,8 +202,11 @@ export async function listLinearIssues(
 		if (options.cycleId) filter.cycle = { id: { eq: options.cycleId } };
 		if (options.statusNames?.length)
 			filter.state = { name: { in: options.statusNames } };
-		if (options.labelNames?.length)
-			filter.labels = { name: { in: options.labelNames } };
+		const groups = [options.labelNames ?? [], ...(options.labelGroups ?? [])];
+		needLabels(
+			filter,
+			groups.filter((g) => g.length > 0).map((names) => ({ in: names })),
+		);
 		if (options.assigneeEmails?.length)
 			filter.assignee = { email: { in: options.assigneeEmails } };
 	}

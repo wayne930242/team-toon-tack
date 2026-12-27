@@ -231,12 +231,14 @@ GitHub、GitLab 與 Trello `--resolve` 印的是 [3.22 以前的文件](#322-以
 
 | 欄位 | 型別 |
 |------|------|
-| `tickets` | `[{ "id", "outcome", "status"?, "localStatus"?, "code"?, "reason"?, "parent"?: { "id", "status" }, "commit"? }]`；`outcome` 為 `done`、`already-done` 或 `failed` |
+| `tickets` | `[{ "id", "outcome", "status"?, "localStatus"?, "code"?, "reason"?, "title"?, "parent"?: { "id", "status" }, "commit"?, "commented"?: true, "localOnly"?: true }]`；`outcome` 為 `done`、`already-done` 或 `failed` |
 | `commit` | `{ "hash", "shortHash", "message", "url" }` 或 null |
 | `message` | string 或 null |
 | `inProgress` | `0`，只在沒有進行中的票時出現 |
 
-`parent` 是因最後一張未結子票結案而連帶移動的母票。
+`parent` 是因最後一張未結子票結案而連帶移動的母票。若票的狀態已移動、留言才失敗，`failed` 的票也可能有這個欄位。
+`commented` 表示這次執行貼出了完成留言；`already-done` 的票若缺這則留言，也會補貼。
+`localOnly` 表示 `status_source` 是 `local`：完成只記在這台機器，來源沒有變更，說明也沒有貼出。
 
 失敗的票以它自己的 `code` 決定結束碼，完整結果則放在 `error.details.result`。工作存放區紀錄綁到別的來源的票，在任何票變更之前就被拒絕（結束碼 3）；`error.details.crossSource` 列出 `[{ "id", "reason" }]`。
 
@@ -268,7 +270,10 @@ Linear 沒有子票或阻擋票時，對應的 `children` 或 `blockers` 是空�
 此時 `count` 是實際回傳的筆數，不代表符合條件的總數。
 
 使用 `--limit`、`unmatched`，或在 GitHub、GitLab 上使用 `--query` 前，先確認 `features` 列有 `source-search`。目前工作區的來源能否搜尋文字，則看 `workspace.capabilities.textSearch`。
-`unmatched` 會說明哪個 `--status` 或 `--label` 名稱在來源沒有對應，避免把空清單誤認為沒有這種票。
+`unmatched` 會說明哪個篩選條件在來源不可能有結果，避免把空清單誤認為沒有這種票：來源沒有的 `--status` 或 `--label` 名稱、沒有使用者符合的 `--user`（清單為空時才檢查），或在沒有優先度的來源使用 `--priority`。
+這項功能也包括 `--open`。
+
+在 Linear 上以 `--remote` 讀取單張票時，`ticket.teamConfigured` 表示票的團隊是否列在 `config.teams`。其他來源沒有這個欄位。
 
 `<id> --remote --toon` 的 `ticket.priority` 是從來源讀取的優先序，以數字表示：`0`（未設定）、`1`（緊急）、`2`（高）、`3`（中）或 `4`（低）。
 Trello 的優先序由 ttt 依卡片標籤判斷。
@@ -304,7 +309,7 @@ GitHub 和 GitLab 的票沒有可供 ttt 讀取的優先序欄位，因此一律
 
 ### `comment`
 
-`{ "id", "sourceId", "commented": true, "length" }`
+`{ "id", "title", "sourceId", "commented": true, "length" }`
 
 ### `handoff`
 
@@ -335,7 +340,7 @@ digest 與預覽不符時，結束碼為 8。
 
 ### `edit`
 
-`{ "id", "changed": string[], "fields", "relations", "cached", "ticket"? }`
+`{ "id", "title", "changed": string[], "fields", "relations", "cached", "ticket"? }`；`title` 是修改前的標題。
 
 傳入 `--strict-labels` 前，先確認 `features` 列有 `strict-labels`：加上後，`-l` 的名稱若在設定和來源都找不到，就拒絕修改（結束碼 7），票不會有任何變更。
 

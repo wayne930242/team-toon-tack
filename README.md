@@ -449,6 +449,7 @@ Each ticket gets a result line; after validation, a failing ticket does not stop
 With `--message`, exit 0 means the completion comment exists at the source; if the status moved but the comment failed, `done` reports `the completion comment is missing` and exits 3, and a rerun posts the comment once.
 Use [`ttt order`](#ttt-order) to close an entire train batch after merge.
 On Linear, a parent that moves because its last open child closed is named on that child's result line.
+A ticket canceled at Linear or on the local board is refused, as on GitHub and GitLab. If its work did land, reopen it with `ttt status <id> --set todo`, then close it.
 
 `--list <file|->` reads a JSON array from a file or stdin, for tickets that each have their own commit, repository, or message:
 
@@ -494,13 +495,16 @@ ttt show --remote --status Backlog --user me          # Find your assigned backl
 ttt show --remote --any-cycle --creator me             # Find tickets you created across cycles
 ttt show --remote --query "print layout" --status Done  # Search completed tickets by keyword
 ttt show --remote --any-cycle --user any --status Todo --priority urgent,high --json
+ttt show --remote --any-cycle --open                  # All your open tickets, In Review and Backlog too
 ttt show --remote --query "map marker" --status Closed --limit 20  # GitHub or GitLab: closed issues, 20 at most
 ```
 
 Remote searches default to the current cycle, configured assignee, and Todo/In Progress; `--status` and `--user` override their respective filters.
+`--open` covers every open status, In Review and Backlog included; it needs `--remote` and goes with neither `--status` nor `--query`.
 Use `--user me` for your tickets, `--user unassigned` for tickets without an assignee, or `--user any` to include both and everyone else’s tickets.
 The result count names the assignee filter; without `--remote`, only cached tickets can match.
-Separate multiple statuses or priorities with commas, as in `--status "Todo,In Progress"` or `--priority 1,2`.
+Separate multiple statuses or priorities with commas, as in `--status "Todo,In Progress"` or `--priority 1,2`; a ticket matches if it has any of them.
+Commas separate labels too, but a ticket needs all of them: `--label bug,ui`.
 Priorities are `0`/`none`, `1`/`urgent`, `2`/`high`, `3`/`medium`, and `4`/`low`; an invalid value exits 2.
 Linear lists include due dates where set, child statuses, and open blockers in `--json`.
 A warning and `data.truncated: true` mean the list or a ticket’s details hit a limit.
@@ -509,7 +513,7 @@ A warning and `data.truncated: true` mean the list or a ticket’s details hit a
 GitHub's search index can lag a new or edited issue by a moment.
 Add `--label`, `--status`, `--user`, `--priority` or `--creator` to narrow the results.
 `--limit <n>` returns at most `n` tickets from a remote search and warns when more match.
-If a `--status` or `--label` name matches nothing at the source, `data.unmatched` in `--json` says so and lists the names there are.
+If a `--status`, `--label` or `--user` name matches nothing at the source, `data.unmatched` in `--json` says so and lists the names there are.
 `--creator` and `--any-cycle` require `--remote`; `--creator` is Linear-only and accepts `me`, an email, or a name.
 With `--creator` and no `--user`, the search is not scoped by assignee.
 `--status Backlog` lifts the remote cycle filter; `--any-cycle` has no effect on Trello, which has no cycles.

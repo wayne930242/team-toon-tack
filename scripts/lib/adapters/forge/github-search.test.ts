@@ -16,7 +16,7 @@ test("filters become qualifiers", () => {
 			text: "x",
 			state: "closed",
 			assignee: "octocat",
-			label: "status: in progress",
+			labels: ["status: in progress"],
 		}),
 	).toBe(
 		'x repo:o/r is:issue in:title,body state:closed assignee:octocat label:"status: in progress"',

@@ -72,3 +72,12 @@ test("ttt comment refuses -m with --file, an empty body, and a missing file, pos
 		),
 	).toEqual([]);
 });
+
+test("ttt comment --json names the ticket it posted to by title", async () => {
+	const ws = makeGitHubWorkspace({ "3": { title: "Map marker" } });
+	const run = await runCli(ws, "../bin/cli.ts", [
+		...["comment", "3", "-m", "x", "--json"],
+	]);
+	const { data } = JSON.parse(run.stdout);
+	expect([data.id, data.title]).toEqual(["SKALD-3", "Map marker"]);
+});

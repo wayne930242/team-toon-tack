@@ -227,8 +227,44 @@ test("ttt show --query returns description matches from the second team and late
 	assert.equal(run.requests[1].variables.after, "50");
 });
 
+test("a Linear ticket says whether its team is one the workspace configures", async () => {
+	const ws = makeLinearWorkspace(
+		{
+			"MP-1": { state: "s-todo" },
+			"X-1": { state: "s-todo", teamId: "team-unlisted" },
+		},
+		{ localIds: [] },
+	);
+	for (const [id, own] of [
+		["MP-1", true],
+		["X-1", false],
+	] as const) {
+		const toon = await runCli(ws, "show.ts", [id, "--remote", "--toon"]);
+		assert.equal(
+			(decode(toon.stdout) as { ticket: { teamConfigured?: boolean } }).ticket
+				.teamConfigured,
+			own,
+		);
+		const json = await runCli(ws, "../bin/cli.ts", [
+			...["show", id, "--remote", "--json"],
+		]);
+		assert.equal(JSON.parse(json.stdout).data.ticket.teamConfigured, own);
+	}
+});
+
 test("ttt show --query combines every explicit filter", async () => {
-	const run = await runShowRemote(makeRemoteWorkspace(), [
+	const dir = makeRemoteWorkspace();
+	const statePath = path.join(dir, "mock.json");
+	writeFileSync(
+		statePath,
+		JSON.stringify({
+			issues: { "MP-7": { state: "s-backlog", title: "Backlog follow-up" } },
+			labels: [{ id: "l-bug", name: "Bug" }],
+		}),
+	);
+	const logPath = path.join(dir, "log.jsonl");
+	writeFileSync(logPath, "");
+	const run = await runCli({ dir, statePath, logPath }, "show.ts", [
 		"--remote",
 		"--query",
 		"follow-up",

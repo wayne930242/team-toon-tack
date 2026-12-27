@@ -13,6 +13,7 @@ import { createLinearClient } from "../linear-auth.js";
 import { failedWrite } from "../machine/index.js";
 import { createLinearIssue } from "./linear-create.js";
 import { listLinearIssues } from "./linear-list.js";
+import { canceledRefusal } from "./refusals.js";
 import type {
 	CreateIssueOptions,
 	GetIssuesOptions,
@@ -69,6 +70,7 @@ export class LinearAdapter implements TaskSourceAdapter {
 	async getUsers(teamId: string): Promise<SourceUser[]> {
 		const team = await this.client.team(teamId);
 		const members = await team.members();
+		while (members.pageInfo.hasNextPage) await members.fetchNext();
 		return members.nodes.map((user) => ({
 			id: user.id,
 			email: user.email ?? undefined,
@@ -98,6 +100,7 @@ export class LinearAdapter implements TaskSourceAdapter {
 			},
 			first: 250,
 		});
+		while (labelsData.pageInfo.hasNextPage) await labelsData.fetchNext();
 		return labelsData.nodes.map((label) => ({
 			id: label.id,
 			name: label.name,
@@ -174,6 +177,7 @@ export class LinearAdapter implements TaskSourceAdapter {
 				status: state?.name ?? "Unknown",
 				statusId: state?.id ?? "",
 				statusType: state?.type,
+				teamId: issue.teamId,
 				createdAt: isoOrUndefined(issue.createdAt),
 				assigneeId: assignee?.id,
 				assigneeEmail: assignee?.email ?? undefined,
@@ -261,6 +265,15 @@ export class LinearAdapter implements TaskSourceAdapter {
 		} catch (e) {
 			return failedWrite(e);
 		}
+	}
+
+	/** Linear itself would move a canceled ticket to Done; the forges refuse. */
+	async refuseCompletion(sourceId: string): Promise<string | undefined> {
+		const issue = await this.client.issue(sourceId);
+		const state = await issue.state;
+		return state?.type === "canceled" || state?.type === "duplicate"
+			? canceledRefusal(issue.identifier, "Linear", state.name)
+			: undefined;
 	}
 
 	async addComment(sourceId: string, body: string): Promise<SourceWrite> {

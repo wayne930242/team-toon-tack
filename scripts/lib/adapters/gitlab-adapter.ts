@@ -166,7 +166,7 @@ export class GitLabAdapter implements TaskSourceAdapter {
 	 */
 	async getIssues(options: GetIssuesOptions): Promise<SourceIssue[]> {
 		const filter = forgeIssueFilter(options, forgeStatuses(this.labels));
-		const { state, onlyAssignee, unassigned, onlyLabel } = filter;
+		const { state, onlyAssignee, unassigned, needLabels } = filter;
 		const plain = (raw: GlIssue) => (raw.issue_type ?? "issue") === "issue";
 		const matching = (items: GlIssue[]) =>
 			items
@@ -180,7 +180,9 @@ export class GitLabAdapter implements TaskSourceAdapter {
 				? [`assignee_username=${encodeURIComponent(onlyAssignee)}`]
 				: []),
 			...(unassigned ? ["assignee_id=None"] : []),
-			...(onlyLabel ? [`labels=${encodeURIComponent(onlyLabel)}`] : []),
+			...(needLabels.length > 0
+				? [`labels=${needLabels.map(encodeURIComponent).join(",")}`]
+				: []),
 			...(options.text
 				? [`search=${encodeURIComponent(options.text)}`, "in=title,description"]
 				: []),

@@ -43,6 +43,7 @@ export function ticketDocument(
 	statuses: SourceStatus[],
 	localStatus?: string,
 	authorOf?: (c: SourceComment) => string | undefined,
+	teamConfigured?: boolean,
 ) {
 	const ticket = {
 		id: issue.id,
@@ -56,6 +57,7 @@ export function ticketDocument(
 		...(issue.ref ? { ref: { ...issue.ref } } : {}),
 		...(issue.parentIssueId ? { parent: issue.parentIssueId } : {}),
 		...(localStatus ? { localStatus } : {}),
+		...(teamConfigured !== undefined ? { teamConfigured } : {}),
 		description: issue.description ?? "",
 	};
 	const comments = (issue.comments ?? []).map((c) => ({

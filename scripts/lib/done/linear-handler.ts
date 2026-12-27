@@ -353,6 +353,7 @@ export async function handleLinearCompletion(
 		console.log(
 			comment.posted ? "Linear: 已新增完成留言" : "Linear: 完成留言已存在",
 		);
+		result.commented = comment.posted;
 	}
 
 	return result;

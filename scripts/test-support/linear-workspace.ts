@@ -24,6 +24,10 @@ export interface MockIssueSeed {
 	attachments?: { id: string; title: string; url: string }[];
 	/** The assignee's user id; u1 is the workspace's own user (me@example.com) */
 	assigneeId?: string;
+	title?: string;
+	/** Its Linear team; default team-dev, the one the workspace configures */
+	teamId?: string;
+	labelIds?: string[];
 }
 
 export interface LinearWorkspace {
@@ -53,6 +57,7 @@ const STATE_NAMES: Record<string, string> = {
 	"s-code-review": "Code Review",
 	"s-done": "Done",
 	"s-canceled": "Canceled",
+	"s-duplicate": "Duplicate",
 };
 
 const LOCAL_STATUS: Record<string, string> = {
