@@ -340,6 +340,17 @@ test("--order names a local order holding the ticket; --release is refused for s
 	expect(comments(ws)).toEqual([]);
 });
 
+test("--release is refused while an order file is unreadable, naming it, and posts nothing", async () => {
+	const ws = workspace();
+	writeOrder(ws);
+	const file = path.join(ws.dir, "orders", `${ORDER}.toon`);
+	writeFileSync(file, "id: [unfinished\n");
+	const release = await run(ws, [...base(["--release"]), "--dry-run"]);
+	expect(release.exitCode).toBe(EXIT_CODES.refused);
+	expect(release.stderr).toContain(file);
+	expect(comments(ws)).toEqual([]);
+});
+
 test("on GitLab, --pr is an open merge request of the branch, and --release takes back the claim", async () => {
 	const ws = makeGitLabWorkspace(
 		{

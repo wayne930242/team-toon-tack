@@ -112,7 +112,7 @@ ttt order import --from-pr 900                           # integrator
 
 When the car's tickets ride a work order, the order's current writer closes them after the merge (`ttt order close`), and the coordinator only confirms on the notice that they are closed. A ticket outside any order is closed by the coordinator. The todo panel and the board never close tickets.
 
-`ttt done` refuses a ticket that an order on this machine still holds in progress or in review while the order is not closed, a handed-off copy included, and names the order's close; `--force` completes it anyway, with a warning.
+`ttt done` refuses a ticket that an order on this machine still holds in progress or in review while the order is not closed, a handed-off copy included, and names the order's close. It also refuses while an order file cannot be read, and names the file. `--force` completes it anyway, with a warning.
 On the integrator's "landed" notice, the coordinator confirms with `ttt show <ticket> --remote` that the order closed it.
 
 ## Close after merge

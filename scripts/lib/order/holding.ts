@@ -4,14 +4,22 @@
  * writer closes it after the merge (`ttt order close`), so `ttt done` and
  * `ttt handoff --release` refuse it (fix D1 of docs/state-models/order-close).
  */
+import { describeError } from "../machine/index.js";
 import { listOrders } from "./store.js";
-import type { WorkOrder } from "./types.js";
+import { OrderError, type WorkOrder } from "./types.js";
 
-/** The order on this machine that still carries `ticketId`, if any. */
+/**
+ * The order on this machine that still carries `ticketId`, if any. Throws
+ * when an order cannot be read: it may be the one that holds the ticket.
+ */
 export async function holdingOrder(
 	ticketId: string,
 ): Promise<WorkOrder | undefined> {
-	const orders = await listOrders().catch(() => []);
+	const orders = await listOrders().catch((error) => {
+		throw new OrderError(
+			`Cannot tell whether a work order holds ${ticketId}: ${describeError(error)}`,
+		);
+	});
 	return orders.find(
 		(o) =>
 			o.stage !== "closed" &&

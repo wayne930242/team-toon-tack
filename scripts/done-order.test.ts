@@ -4,6 +4,8 @@
  * (`ttt order close`), so `ttt done` refuses it unless `--force`.
  */
 import { expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
+import path from "node:path";
 import { EXIT_CODES } from "./lib/machine/index.js";
 import {
 	type LinearWorkspace,
@@ -81,4 +83,55 @@ test("ttt done --force completes it; a ticket the order dropped is not held", as
 	expect(forced.exitCode, forced.stderr).toBe(0);
 	expect(forced.stderr).toContain(`work order ${ORDER} holds MP-1`);
 	expect(readRemote(ws)["MP-1"].status).toBe("Done");
+});
+
+/** A workspace whose order file holds MP-1 and cannot be read any more. */
+async function brokenOrder(): Promise<{ ws: LinearWorkspace; file: string }> {
+	const ws = await claimedIntoOrder();
+	const file = path.join(ws.dir, "orders", `${ORDER}.toon`);
+	writeFileSync(file, "id: [unfinished\n");
+	return { ws, file };
+}
+
+test("ttt done refuses while an order file is unreadable, naming it, and writes nothing", async () => {
+	const { ws, file } = await brokenOrder();
+	const list = path.join(ws.dir, "list.json");
+	writeFileSync(list, JSON.stringify([{ id: "MP-1", message: "merged" }]));
+	for (const args of [
+		["MP-1", "-m", "merged"],
+		["MP-1", "-m", "merged", "--from-remote"],
+		["--list", list],
+	]) {
+		const refused = await runCli(ws, "done-job.ts", args);
+		expect(refused.exitCode, refused.stderr).toBe(EXIT_CODES.refused);
+		expect(refused.stderr).toContain(file);
+		expect(refused.stderr).toContain("--force");
+		expect(readRemote(ws)["MP-1"].status).toBe("In Progress");
+		expect(readRemote(ws)["MP-1"].comments).toEqual([]);
+	}
+
+	const forced = await runCli(ws, "done-job.ts", [
+		"MP-1",
+		"-m",
+		"merged",
+		"--force",
+	]);
+	expect(forced.exitCode, forced.stderr).toBe(0);
+	expect(forced.stderr).toContain(file);
+	expect(readRemote(ws)["MP-1"].status).toBe("Done");
+});
+
+test("ttt done refuses when the orders folder cannot be listed; a missing one holds nothing", async () => {
+	const ws = makeLinearWorkspace({
+		"MP-1": { state: "s-progress" },
+		"MP-2": { state: "s-progress" },
+	});
+	const free = await runCli(ws, "done-job.ts", ["MP-1", "-m", "x"]);
+	expect(free.exitCode, free.stderr).toBe(0);
+	const orders = path.join(ws.dir, "orders");
+	writeFileSync(orders, "");
+	const refused = await runCli(ws, "done-job.ts", ["MP-2", "-m", "x"]);
+	expect(refused.exitCode, refused.stderr).toBe(EXIT_CODES.refused);
+	expect(refused.stderr).toContain(orders);
+	expect(readRemote(ws)["MP-2"].status).toBe("In Progress");
 });

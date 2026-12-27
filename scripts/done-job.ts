@@ -31,6 +31,7 @@ import {
 	batchCode,
 	canPrompt,
 	classify,
+	describeError,
 	type ErrorCode,
 	exitAs,
 	fail,
@@ -39,6 +40,7 @@ import {
 } from "./lib/machine/index.js";
 import { input, select } from "./lib/machine/prompt.js";
 import { describeHeld, holdingOrder } from "./lib/order/holding.js";
+import { OrderError, type WorkOrder } from "./lib/order/types.js";
 import { sourceIssueToTask } from "./lib/remote-task.js";
 import { fetchIssueDetail, syncSingleIssue } from "./lib/sync/single.js";
 import { parseTicketId, resolveTicketInputs } from "./lib/ticket-input.js";
@@ -574,6 +576,25 @@ async function endRecords(
 	);
 }
 
+/** The order that holds `id`; with `force` an unreadable one only warns. */
+async function orderHolding(
+	id: string,
+	force: boolean,
+): Promise<WorkOrder | undefined> {
+	try {
+		return await holdingOrder(id);
+	} catch (error) {
+		const why = describeError(error);
+		if (!force) {
+			throw new OrderError(
+				`${why}. ${id} was not changed. Repair that file, or pass --force to complete the ticket anyway.`,
+			);
+		}
+		console.error(`⚠️ ${why}. Completing ${id} anyway (--force).`);
+		return undefined;
+	}
+}
+
 /** Close one entry of `--list`, under the guards a named ticket passes. */
 async function closeEntry(
 	entry: DoneListEntry,
@@ -605,7 +626,7 @@ async function closeEntry(
 	if ("failure" in resolved) return resolved.failure;
 	const { id, title } =
 		"task" in resolved ? resolved.task : resolved.already.task;
-	const order = await holdingOrder(id);
+	const order = await orderHolding(id, force);
 	if (order && !force) {
 		const held = `${describeHeld(order, id)} Pass --force to complete it anyway.`;
 		return { ...failed(id, held), title };
@@ -745,7 +766,7 @@ async function doneJob() {
 	];
 	const held: { id: string; order: string }[] = [];
 	for (const id of resolvedIds) {
-		const order = await holdingOrder(id);
+		const order = await orderHolding(id, force);
 		if (!order) continue;
 		held.push({ id, order: order.id });
 		console.error(

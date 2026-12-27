@@ -168,10 +168,16 @@ export async function loadOrder(id: string): Promise<WorkOrder> {
 	return order;
 }
 
+/** A folder that does not exist holds no orders; one that cannot be read may. */
+function noneIfAbsent(error: NodeJS.ErrnoException): [] {
+	if (error.code === "ENOENT") return [];
+	throw error;
+}
+
 async function listProjects(): Promise<string[]> {
 	const entries = await fs
 		.readdir(ordersDir(), { withFileTypes: true })
-		.catch(() => []);
+		.catch(noneIfAbsent);
 	return entries
 		.filter((e) => e.isDirectory())
 		.map((e) => e.name)
@@ -181,7 +187,7 @@ async function listProjects(): Promise<string[]> {
 async function listCodes(project: string): Promise<string[]> {
 	const files = await fs
 		.readdir(path.join(ordersDir(), project))
-		.catch(() => [] as string[]);
+		.catch(noneIfAbsent);
 	return files
 		.filter((f) => f.endsWith(".toon"))
 		.map((f) => f.slice(0, -".toon".length))

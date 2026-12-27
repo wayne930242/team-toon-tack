@@ -468,7 +468,7 @@ Only `id` is required; `repo` is relative to the current directory and defaults 
 Each ticket is read at the source, as with `--from-remote`, so none needs a claim.
 A malformed list, or one that names a ticket twice, exits 2 before anything changes.
 After that each ticket stands alone: one that is unknown, held by a work order, or refused by the source is reported as failed, the rest still close, and the exit code is nonzero.
-A ticket that a work order on this machine still holds (in progress or in review, the order not closed, a handed-off copy included) is refused before anything moves: the order's writer closes it after the merge with `ttt order close`. `--force` completes it anyway, with a warning.
+A ticket that a work order on this machine still holds (in progress or in review, the order not closed, a handed-off copy included) is refused before anything moves: the order's writer closes it after the merge with `ttt order close`. While an order file cannot be read, `ttt done` refuses too and names the file. `--force` completes it anyway, with a warning.
 
 ### `ttt status`
 
