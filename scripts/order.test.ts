@@ -543,6 +543,15 @@ test("close leaves a canceled ticket alone, skips a done one, and never comments
 	assert.equal(readOrder(box).stage, "closed");
 });
 
+test("close records a ticket released since the seal as completed here", async () => {
+	const box = await sealedOnBox(threeTodo);
+	moveRemote(box, "MP-1", "s-released");
+	const close = await order(box, ["close", ORDER, "--merged", "9a8b7c6"]);
+	assert.match(close.stdout, /✅ MP-1 already Released/);
+	assert.equal(readRemote(box)["MP-1"].status, "Released");
+	assert.equal(readLocalStatuses(box)["MP-1"], "completed");
+});
+
 test("order review, close and return leave a Duplicate ticket where it is (R4-F002)", async () => {
 	const box = await sealedOnBox(threeTodo);
 	moveRemote(box, "MP-1", "s-duplicate");

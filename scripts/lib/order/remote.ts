@@ -258,7 +258,8 @@ function statusWrites(
 				"pull",
 				localStatusOf(
 					statusName,
-					undefined,
+					// A close leaves a ticket in any done status the team has
+					localStatus === "completed" ? "completed" : undefined,
 					getStatusTransitions(config),
 					localConfig,
 				),
