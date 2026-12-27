@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 4.4.0
 
 - `ttt show --remote --query` now searches GitHub and GitLab issues by title and description, closed ones included, and combines with `--status`, `--label` and `--user`. The forge does the filtering where it can. Check `ttt capabilities` for `source-search`.
 - `ttt show --remote --query` 現在也能搜尋 GitHub 和 GitLab issue 的標題與描述，包括已關閉的 issue，並可搭配 `--status`、`--label` 和 `--user`；能由平台篩選的條件都交給平台處理。可用 `ttt capabilities` 確認是否支援 `source-search`。
