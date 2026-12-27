@@ -237,10 +237,16 @@ test("ttt claim fetches a ticket missing from local data, stores it, and moves i
 		"existing tasks stay untouched",
 	);
 	assert.match(stdout, /Linear: MP-7 → In Progress/);
-	const update = requests.find((r) => r.name === "updateIssue");
 	assert.deepEqual(
-		(update?.variables as { id?: string; input?: { stateId?: string } })?.input,
-		{ stateId: "s-progress" },
+		requests.filter((r) => r.name === "updateIssue").map((r) => r.variables),
+		[{ id: "uuid-MP-7", input: { stateId: "s-progress", assigneeId: "u1" } }],
+	);
+	const stored = decode(readFileSync(path.join(dir, "cycle.toon"), "utf8"), {
+		strict: false,
+	}) as unknown as { tasks: { id: string; assignee?: string }[] };
+	assert.equal(
+		stored.tasks.find((t) => t.id === "MP-7")?.assignee,
+		"me@example.com",
 	);
 });
 
@@ -299,6 +305,8 @@ test("ttt claim refuses a remote-only ticket someone else already has in progres
 		);
 
 		assert.equal(exitCode, EXIT_CODES.conflict, `assignee ${assignee}`);
+		if (!assignee) assert.match(stderr, /ttt assign MP-7 -a me.*claim again/);
+		else assert.doesNotMatch(stderr, /ttt assign/);
 		assert.match(stderr, /MP-7 is already In Progress at the source/);
 		assert.equal(readStatuses(dir)["MP-7"], undefined);
 		assert.equal(
@@ -464,6 +472,91 @@ test("ttt claim on Trello exits 1 when the re-read does not show In Progress, th
 	assert.equal(r.exitCode, EXIT_CODES.refused, r.stdout);
 	assert.match(r.stderr, /the source shows Todo after the write/);
 	assert.equal(readLocalStatuses(ws).abcdEFGH, "pending");
+});
+
+test("claim: an existing assignee keeps the ticket, even if the cache says otherwise", async () => {
+	const ws = makeLinearWorkspace({
+		"MP-1": { state: "s-todo", assigneeId: "u-alice" },
+	});
+	const run = await runCli(ws, "claim.ts", ["MP-1"]);
+	assert.equal(run.exitCode, 0, run.stderr);
+	assert.deepEqual(
+		run.requests
+			.filter((q) => q.name === "updateIssue")
+			.map((q) => q.variables.input),
+		[{ stateId: "s-progress" }],
+	);
+});
+
+for (const source of ["linear", "trello"]) {
+	const linear = source === "linear";
+	const id = linear ? "MP-1" : "abcdEFGH";
+	const setup = (localConfig = {}) =>
+		linear
+			? makeLinearWorkspace({ [id]: { state: "s-todo" } }, { localConfig })
+			: makeTrelloWorkspace({ [id]: { list: "list-todo" } }, { localConfig });
+	test(`claim: ${source} refuses an unassigned ticket before writing without a user id`, async () => {
+		const ws = setup({ current_user: [] });
+		const run = await runCli(ws, "claim.ts", [id]);
+		assert.equal(run.exitCode, EXIT_CODES.refused, run.stderr);
+		assert.match(run.stderr, /current_user/);
+		assert.doesNotMatch(readFileSync(ws.logPath, "utf8"), /updateIssue|PUT/);
+		assert.equal(readLocalStatuses(ws)[id], "pending");
+	});
+	test(`claim: ${source} must read the assignee back, not just the status`, async () => {
+		const ws = setup();
+		const run = await runCli(ws, "claim.ts", [id], {
+			[linear ? "MOCK_LINEAR_LOSE_ASSIGNEE" : "MOCK_TRELLO_LOSE_MEMBER"]: id,
+		});
+		assert.equal(run.exitCode, EXIT_CODES.refused, run.stderr);
+		assert.match(run.stderr, /assignee/);
+		assert.equal(readLocalStatuses(ws)[id], "pending");
+	});
+}
+
+test("claim: a configured email without a source id cannot create an order or move an unassigned ticket", async () => {
+	const ws = makeLinearWorkspace({ "MP-1": { state: "s-todo" } });
+	const config = path.join(ws.dir, "config.toon");
+	writeFileSync(
+		config,
+		readFileSync(config, "utf8").replace("id: u1", 'id: ""'),
+	);
+	const run = await runCli(ws, "claim.ts", [
+		"MP-1",
+		"--order",
+		"auto",
+		"--project",
+		"sample",
+	]);
+	assert.equal(run.exitCode, EXIT_CODES.refused, run.stderr);
+	assert.match(run.stderr, /current_user/);
+	assert.equal(
+		run.requests.some((q) => q.name === "updateIssue"),
+		false,
+	);
+	assert.doesNotMatch(run.stdout, /new order/);
+});
+
+test("claim: Trello moves and assigns once, reclaims by member id, and keeps other members", async () => {
+	const ws = makeTrelloWorkspace({
+		abcdEFGH: { list: "list-todo" },
+		otherXYZ: { list: "list-todo", idMembers: ["m2"] },
+	});
+	for (const ids of [["abcdEFGH", "otherXYZ"], ["abcdEFGH"]]) {
+		const run = await runCli(ws, "claim.ts", ids);
+		assert.equal(run.exitCode, 0, run.stderr);
+	}
+	const log = readFileSync(ws.logPath, "utf8")
+		.trim()
+		.split("\n")
+		.map((line) => JSON.parse(line));
+	assert.deepEqual(
+		log.filter((q) => q.method === "PUT").map((q) => q.body),
+		[
+			{ idList: "list-progress", idMembers: ["m1"] },
+			{ idList: "list-progress" },
+		],
+	);
 });
 
 test("ttt claim without cycle.toon names ttt sync, not a Linear-only command", async () => {

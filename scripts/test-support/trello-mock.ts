@@ -26,6 +26,8 @@ interface MockCard {
 	list: string;
 	title?: string;
 	labels?: string[];
+	idMembers?: string[];
+	due?: string;
 	comments?: string[];
 	attachments?: { id: string; name: string; url: string }[];
 }
@@ -74,11 +76,11 @@ function cardNode(shortLink: string, card: MockCard) {
 		shortLink,
 		closed: false,
 		pos: 1,
-		due: null,
+		due: card.due ?? null,
 		dueComplete: false,
 		idBoard: BOARD,
 		idList: card.list,
-		idMembers: [],
+		idMembers: card.idMembers ?? [],
 		idLabels: [],
 		labels: (card.labels ?? []).map((name) => ({
 			id: `label-${name}`,
@@ -193,6 +195,12 @@ function respond(
 			}
 			const lost = envList("MOCK_TRELLO_LOSE_UPDATE").includes(shortLink);
 			if (typeof body?.idList === "string" && !lost) card.list = body.idList;
+			if (
+				Array.isArray(body?.idMembers) &&
+				!lost &&
+				!envList("MOCK_TRELLO_LOSE_MEMBER").includes(shortLink)
+			)
+				card.idMembers = body.idMembers;
 			save(board);
 			return json(cardNode(shortLink, card));
 		}

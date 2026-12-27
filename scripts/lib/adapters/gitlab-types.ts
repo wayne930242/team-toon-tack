@@ -27,6 +27,7 @@ export interface GlIssue {
 	issue_type?: string;
 	/** When the issue was opened */
 	created_at?: string;
+	due_date?: string | null;
 }
 
 export interface GlNote {

@@ -90,13 +90,9 @@ export function tasksToMarkdownList(tasks: Task[]): string {
 	return lines.join("\n");
 }
 
-export function displayTaskList(tasks: Task[]): void {
-	if (tasks.length === 0) {
-		console.log("No issues found.");
-		return;
-	}
-
-	console.log(`\nFound ${tasks.length} issue(s):\n`);
+export function displayTaskList(tasks: Task[], scope: string): void {
+	console.log(`${tasks.length} found, ${scope}`);
+	if (tasks.length === 0) return;
 	console.log("─".repeat(80));
 
 	for (const task of tasks) {

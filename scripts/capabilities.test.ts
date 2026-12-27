@@ -53,6 +53,7 @@ test("ttt capabilities --toon names the version, features, sources, and the work
 			"risk-declaration",
 			"work-store",
 			"create-item",
+			"list-fields",
 		],
 		sources: ["linear", "trello", "local", "github", "gitlab"],
 		workspace: {

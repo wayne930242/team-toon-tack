@@ -1,3 +1,4 @@
+import "./show/list-fields.cases.js";
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";

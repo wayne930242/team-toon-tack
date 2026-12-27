@@ -1,6 +1,6 @@
 /** A remote-mode claim at the source: read it first, then move it, then store it. */
 
-import { NO_CLAIMER } from "../lib/adapters/types.js";
+import { NO_CLAIMER, type SourceIssue } from "../lib/adapters/types.js";
 import { type TicketWrite, writeTickets } from "../lib/cycle-cache.js";
 import { applyLocalStatus } from "../lib/local-status.js";
 import { classify, type ErrorCode, fail } from "../lib/machine/index.js";
@@ -17,12 +17,39 @@ import {
 } from "../lib/status-helpers.js";
 import {
 	type Config,
+	getCurrentUserKeys,
 	getSourceName,
 	getUserIdentities,
 	type LocalConfig,
 	type Task,
 } from "../utils.js";
 import { localStatusOfType } from "./resolve.js";
+
+/** The first configured user, or the person named by a Linear app actor. */
+export function claimUser(config: Config, local: LocalConfig) {
+	const [identity] = getUserIdentities(config, local);
+	const [configured] = getCurrentUserKeys(local);
+	const key =
+		configured ??
+		(identity &&
+			Object.keys(config.users).find(
+				(k) => config.users[k].email?.toLowerCase() === identity.toLowerCase(),
+			));
+	return { identity, key, id: key ? config.users[key]?.id?.trim() : undefined };
+}
+
+/** Local records beside a remote source keep their own claim rules. */
+export function needsAssignment(
+	remote: SourceTarget | null,
+	ticket: Task | SourceIssue,
+): boolean {
+	if (!remote?.adapter.claimUnassigned || ticket.link?.startsWith("item:"))
+		return false;
+	if (ticket.assignees?.length || ticket.trelloMemberIds?.length) return false;
+	return "localStatus" in ticket
+		? !ticket.assignee
+		: !ticket.assigneeId && !ticket.assigneeEmail;
+}
 
 /** Tickets another claimer took between the read and the write: exit 8. */
 export const contested = new Set<string>();
@@ -38,66 +65,83 @@ export const boardOf = new Map<string, string>();
 
 /**
  * Push one ticket to the in-progress status at the source. One refused
- * ticket does not stop the batch; it stays as it was. A source with its own
- * claim write (a forge: label and assignee, then a re-read) claims through
- * it for `me`. Returns whether the source took it.
+ * ticket does not stop the batch. A source with its own claim protocol
+ * runs it instead. Only a verified claim is recorded locally.
  */
-export async function pushRemoteStatus(
+async function pushRemoteStatus(
 	remote: SourceTarget,
 	task: Task,
-	statusName: string,
+	current: SourceIssue,
 	sourceName: string,
-	me?: string,
+	user: ReturnType<typeof claimUser>,
 ): Promise<boolean> {
-	const sourceId = task.sourceId ?? task.linearId;
+	const statusName = remote.status.name;
+	const sourceId = current.sourceId;
 	if (!sourceId) {
 		console.error(`❌ ${sourceName}: ${task.id} 未更新 (no source id)`);
 		return false;
 	}
 	if (remote.adapter.claimIssue) {
-		return claimAtSource(remote, task, statusName, sourceName, me);
+		return claimAtSource(remote, task, statusName, sourceName, user.identity);
 	}
-	const moved: Outcome<void> = await writeSourceStatus(remote, sourceId);
+	const assign = needsAssignment(remote, current);
+	if (assign && !user.id) {
+		console.error(
+			`❌ ${sourceName}: ${task.id} 未更新 (${NO_CLAIMER} with a source user id)`,
+		);
+		return false;
+	}
+	const assigneeId = assign ? user.id : undefined;
+	const moved: Outcome<void> = await writeSourceStatus(
+		remote,
+		sourceId,
+		assigneeId,
+	);
 	if (!moved.ok) {
 		if (moved.errorCode) failedCodes.set(task.id, moved.errorCode);
 		console.error(`❌ ${sourceName}: ${task.id} 未更新 (${moved.reason})`);
 		return false;
 	}
 	// The claim holds only when the source shows it: read it back
-	const shown = await readBackStatus(remote, task, statusName);
-	if (shown !== statusName) {
+	const shown = await readBackClaim(remote, task, assigneeId);
+	if (typeof shown === "string") {
 		console.error(
-			`❌ ${sourceName}: ${task.id} 未更新 (${shown === undefined ? "cannot read it back after the write" : `the source shows ${shown} after the write`}; check the ticket at the source)`,
+			`❌ ${sourceName}: ${task.id} 未能確認領票 (${shown}; check the ticket at the source)`,
 		);
 		return false;
 	}
+	const assigned = assigneeFields(shown);
+	task.assignee = assigned.assignee;
+	task.assignees = assigned.assignees;
+	if (assigned.trelloMemberIds) task.trelloMemberIds = assigned.trelloMemberIds;
 	task.status = statusName;
 	console.log(`${sourceName}: ${task.id} → ${statusName}`);
 	return true;
 }
 
-/**
- * The ticket's status at the source after a claim wrote `expected`; a read
- * that lags the write is retried a few times. Undefined when it cannot be
- * read.
- */
-async function readBackStatus(
+/** Retry a lagging read until one response confirms every field written. */
+async function readBackClaim(
 	remote: SourceTarget,
 	task: Task,
-	expected: string,
-	attempts = 3,
-): Promise<string | undefined> {
-	let shown: string | undefined;
-	for (let attempt = 1; attempt <= attempts; attempt++) {
-		try {
-			shown = (await remote.adapter.searchIssue(task.id))?.status;
-		} catch {
-			shown = undefined;
-		}
-		if (shown === expected || attempt === attempts) return shown;
-		await new Promise((resolve) => setTimeout(resolve, 300 * attempt));
+	assigneeId?: string,
+): Promise<SourceIssue | string> {
+	let shown: SourceIssue | null = null;
+	for (let attempt = 1; attempt <= 3; attempt++) {
+		if (attempt > 1)
+			await new Promise((resolve) => setTimeout(resolve, 300 * (attempt - 1)));
+		shown = await remote.adapter.searchIssue(task.id).catch(() => null);
+		if (
+			shown?.status === remote.status.name &&
+			(!assigneeId ||
+				shown.assigneeId === assigneeId ||
+				shown.trelloMemberIds?.includes(assigneeId))
+		)
+			return shown;
 	}
-	return shown;
+	if (!shown) return "cannot read it back after the write";
+	return shown.status !== remote.status.name
+		? `the source shows ${shown.status} after the write`
+		: "the source does not show the expected assignee after the write";
 }
 
 /** The claim through the source's own claim write (claimIssue). */
@@ -146,29 +190,30 @@ async function claimAtSource(
  * two machines both claim a ticket; it cannot close it, since the source
  * offers no compare-and-set on status.
  */
-export async function stillFree(
+async function stillFree(
 	remote: SourceTarget,
 	task: Task,
 	config: Config,
 	localConfig: LocalConfig,
 	sourceName: string,
-): Promise<boolean> {
-	let status: string | undefined;
+): Promise<SourceIssue | null> {
+	let issue: SourceIssue | null;
 	try {
-		status = (await remote.adapter.searchIssue(task.id))?.status;
+		issue = await remote.adapter.searchIssue(task.id);
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
 		console.error(
 			`❌ ${sourceName}: ${task.id} 未更新 (cannot read it: ${message})`,
 		);
-		return false;
+		return null;
 	}
-	if (status === undefined) {
+	if (!issue) {
 		console.error(
 			`❌ ${sourceName}: ${task.id} 未更新 (not found at the source)`,
 		);
-		return false;
+		return null;
 	}
+	const { status } = issue;
 	const type = remote.statuses.find((s) => s.name === status)?.type;
 	const moved =
 		mapRemoteToLocalStatus(
@@ -184,10 +229,10 @@ export async function stillFree(
 		console.error(
 			`❌ ${sourceName}: ${task.id} is already ${status} at the source; not claimed. 'ttt sync ${task.id}' refreshes this machine's copy. (claim checks the source first: that narrows, but cannot close, the window in which two machines both claim a ticket.)`,
 		);
-		return false;
+		return null;
 	}
 	task.status = status;
-	return true;
+	return issue;
 }
 
 /**
@@ -315,8 +360,7 @@ export async function storeClaims(
 
 /**
  * Claim the tickets: at the source first in remote mode (`remote`), then
- * in cycle.toon. A ticket the source refused is left as it was. Returns the
- * tickets claimed.
+ * in cycle.toon. A refused or unverified claim leaves the cache unchanged.
  */
 export async function applyClaims(
 	toClaim: Task[],
@@ -326,28 +370,23 @@ export async function applyClaims(
 	wasRead: (task: Task) => boolean,
 ): Promise<Task[]> {
 	const sourceName = getSourceName(config);
-	const transitions = getStatusTransitions(config);
-	const [me] = getUserIdentities(config, localConfig);
+	const user = claimUser(config, localConfig);
 
 	const claimed: Task[] = [];
 	for (const task of toClaim) {
-		if (
-			remote &&
-			!(await stillFree(remote, task, config, localConfig, sourceName))
-		) {
-			continue;
-		}
-		if (
-			remote &&
-			!(await pushRemoteStatus(
+		if (remote) {
+			const current = await stillFree(
 				remote,
 				task,
-				transitions.in_progress,
+				config,
+				localConfig,
 				sourceName,
-				me,
-			))
-		) {
-			continue;
+			);
+			if (
+				!current ||
+				!(await pushRemoteStatus(remote, task, current, sourceName, user))
+			)
+				continue;
 		}
 		applyLocalStatus(task, "claim");
 		claimed.push(task);

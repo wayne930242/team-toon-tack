@@ -64,12 +64,21 @@ export async function resolveSourceTarget(
 export async function writeSourceStatus(
 	target: SourceTarget,
 	sourceId: string,
+	assigneeId?: string,
 ): Promise<Outcome<void>> {
 	try {
-		const result = await target.adapter.updateIssueStatus(
-			sourceId,
-			target.status.id,
-		);
+		const result = assigneeId
+			? await target.adapter.claimUnassigned?.(
+					sourceId,
+					target.status.id,
+					assigneeId,
+				)
+			: await target.adapter.updateIssueStatus(sourceId, target.status.id);
+		if (!result)
+			return {
+				ok: false,
+				reason: "the source cannot assign and move a ticket together",
+			};
 		return result.success
 			? { ok: true, value: undefined }
 			: {

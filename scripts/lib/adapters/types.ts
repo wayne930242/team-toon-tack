@@ -120,10 +120,19 @@ export interface TicketRef {
 	number: number;
 }
 
+/** Scheduling fields a source can supply with a ticket list. */
+export interface ListFields {
+	createdAt?: string;
+	dueDate?: string;
+	children?: { id: string; status: string; statusType: string }[];
+	/** Display ids of open tickets blocking this one. */
+	blockers?: string[];
+}
+
 /**
  * Unified issue/card concept
  */
-export interface SourceIssue {
+export interface SourceIssue extends ListFields {
 	id: string; // External display ID (e.g., MP-123, card shortLink)
 	sourceId: string; // Internal UUID
 	title: string;
@@ -136,8 +145,6 @@ export interface SourceIssue {
 	 * canceled
 	 */
 	statusType?: string;
-	/** When the source created the ticket, ISO 8601 */
-	createdAt?: string;
 	/** A Trello card's board id */
 	boardId?: string;
 	assigneeId?: string;
@@ -240,26 +247,31 @@ export type AssigneeScope =
 	| { kind: "match"; needle: string }
 	| { kind: "any" };
 
-export interface IssueTextSearch {
+interface ListOptions {
+	priorities?: number[];
+	creator?: CreatorFilter;
+	/** A source limit cut the list or its nested fields short. */
+	onTruncated?: (reason: string) => void;
+}
+
+export interface IssueTextSearch extends ListOptions {
 	term: string;
 	teamIds: string[];
 	assignee: AssigneeScope;
-	creator?: CreatorFilter;
-	priority?: number;
 	label?: string;
-	status?: string;
+	statuses?: string[];
 }
 
 /**
  * Options for fetching issues
  */
-export interface GetIssuesOptions {
+export interface GetIssuesOptions extends ListOptions {
 	teamId: string;
 	cycleId?: string; // Omit to search outside any cycle scope
 	statusNames?: string[]; // Filter by status names
 	labelNames?: string[]; // Filter by labels (OR logic)
 	assigneeEmails?: string[]; // Filter by assignee (OR logic)
-	creator?: CreatorFilter; // Filter by creator (not supported by every source)
+	assignee?: AssigneeScope; // Includes substring and unassigned searches
 	excludeLabels?: string[]; // Exclude issues with these labels
 	limit?: number; // Max number of issues to return
 }
@@ -362,6 +374,13 @@ export interface TaskSourceAdapter {
 	 * Update issue status (move to different workflow state/list)
 	 */
 	updateIssueStatus(sourceId: string, statusId: string): Promise<SourceWrite>;
+
+	/** Move an unassigned ticket and assign it in the same source write. */
+	claimUnassigned?(
+		sourceId: string,
+		statusId: string,
+		assigneeId: string,
+	): Promise<SourceWrite>;
 
 	/**
 	 * Add a comment to an issue

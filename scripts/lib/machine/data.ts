@@ -2,6 +2,10 @@
  * How a ticket appears in a `--json` document's `data`.
  */
 import type { Task } from "../../utils.js";
+import type { ListFields } from "../adapters/types.js";
+
+/** These list fields are read live, never written to cycle.toon. */
+export interface ListedTask extends Task, ListFields {}
 
 /**
  * The link token sb and the work store name a ticket by: the record's
@@ -13,7 +17,7 @@ export function linkOf(task: Task): string {
 }
 
 /** A ticket's identity, place, and state: what most commands report. */
-export function ticketData(task: Task) {
+export function ticketData(task: ListedTask) {
 	return {
 		id: task.id,
 		sourceId: task.sourceId ?? task.linearId,
@@ -29,6 +33,10 @@ export function ticketData(task: Task) {
 		branch: task.branch,
 		estimate: task.estimate,
 		parentIssueId: task.parentIssueId,
+		createdAt: task.createdAt,
+		dueDate: task.dueDate,
+		children: task.children,
+		blockers: task.blockers,
 	};
 }
 

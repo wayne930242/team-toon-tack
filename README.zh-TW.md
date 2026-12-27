@@ -394,8 +394,11 @@ ttt claim MP-123 --order auto --project app  # 同時記進工單
 
 已完成、已取消、審查中或受阻的票會列出並略過。
 remote 模式下，領票前會先到來源讀取每張票，以來源為準，不看快取怎麼寫。
+若 Linear 票或 Trello 卡片尚未指派，`claim` 會一次寫入狀態和負責人，讀回兩者確認後才記錄領票結果。
+負責人是 `current_user` 設定的第一位使用者；缺少該使用者在來源的 ID 就不寫入，已有負責人的票則不改派。
 來源上已在進行中、且指派給目前使用者的票，視為重新認領：存成進行中，不寫入來源，結束代碼為 0。
 來源上已在進行中、但沒有指派給目前使用者的票（包括未指派的票）會遭拒，一張也不領。
+若進行中且未指派的票確實是你的，請先在 Linear 執行 `ttt assign <id> -a <你的使用者代碼>`，或在 Trello 加入該卡片，再重新領票。
 來源上審查中、已完成或已取消的票會列出且不認領，其他票照領，最後結束代碼為 3。
 這能縮小兩台機器同時領到同一張票的時間窗，但無法完全避免，因為來源的狀態更新沒有比對後寫入（compare-and-set）的機制。
 來源拒絕移動的票維持原狀，`claim` 的結束代碼為 3。
@@ -470,11 +473,16 @@ ttt show --label frontend --priority 1                # 找緊急的前端票
 ttt show --remote --status Backlog --user me          # 找指派給你的 Backlog 票
 ttt show --remote --any-cycle --creator me             # 找你建立的票，不限週期
 ttt show --remote --query "print layout" --status Done  # 用關鍵字找已完成的票
+ttt show --remote --any-cycle --user any --status Todo --priority urgent,high --json
 ```
 
 遠端搜尋預設只查目前週期、設定的負責人，以及 Todo／In Progress；`--status` 與 `--user` 可分別取代對應的篩選條件。
-`--user` 接受 `me` 和 `unassigned`；若快取沒有其他負責人的票，請改查遠端。
-`--priority` 接受 `0`（無）、`1`（緊急）、`2`（高）、`3`（中）、`4`（低）。
+只看自己的票用 `--user me`，只看未指派的票用 `--user unassigned`；`--user any` 會一併列出這兩種票和別人的票。
+筆數旁會標明查了誰的票；不加 `--remote` 就只查本機快取。
+多個狀態或優先度用半形逗號分隔，例如 `--status "Todo,In Progress"` 或 `--priority 1,2`。
+優先度可填 `0`／`none`、`1`／`urgent`、`2`／`high`、`3`／`medium`、`4`／`low`；值無效時結束代碼為 2。
+查 Linear 清單時，加上 `--json` 可讀取到期日（若有設定）、子票狀態，以及仍在阻擋這張票的票號。
+若清單或個別票的資料超過上限，ttt 會發出警告，並將 `data.truncated` 設為 `true`。
 
 `--remote --query <text>` 會搜尋 `config.teams` 中所有 Linear 團隊的票，按標題與描述比對，不限週期、狀態或負責人。
 可加上 `--label`、`--status`、`--user`、`--priority` 或 `--creator` 縮小範圍。
@@ -742,7 +750,7 @@ ttt capabilities --toon   # 同樣內容，輸出為一份 TOON 文件
 ```
 
 它只讀已安裝的版本與工作區設定，不連到任務來源，也不寫入檔案。
-`--toon` 印出 `ttt`（版本）、`features`（`capabilities`、`show-toon`、`comment-file`、`comment-read`、`attachments`、`handoff`、`json`、`risk-declaration`、`work-store`、`create-item`）、`sources`，以及 `workspace`：來源、forge 上的專案、代碼與 `auth`，還有來源的能力（`claims`、`reviews`、`cancels` 等）。不在工作區內時，`workspace` 為 `null`。
+`--toon` 印出 `ttt`（版本）、`features`（`capabilities`、`show-toon`、`comment-file`、`comment-read`、`attachments`、`handoff`、`json`、`risk-declaration`、`work-store`、`create-item`、`list-fields`）、`sources`，以及 `workspace`：來源、forge 上的專案、代碼與 `auth`，還有來源的能力（`claims`、`reviews`、`cancels` 等）。不在工作區內時，`workspace` 為 `null`。
 
 ## 設定
 

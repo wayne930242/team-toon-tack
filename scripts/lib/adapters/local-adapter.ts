@@ -359,9 +359,34 @@ export class LocalAdapter implements TaskSourceAdapter {
 			}
 			return true;
 		});
-		return matches
-			.slice(0, options.limit ?? matches.length)
-			.map((issue) => this.toSourceIssue(board, issue, false));
+		// A child or blocker can be outside the requested statuses or assignees.
+		const kinds = new Map(board.statuses.map((s) => [s.name, s.type]));
+		const states = new Map(all.map((i) => [i.identifier, kinds.get(i.state)]));
+		const children = new Map<string, NonNullable<SourceIssue["children"]>>();
+		for (const issue of all) {
+			const statusType = states.get(issue.identifier);
+			if (!issue.parent || !statusType) continue;
+			const siblings = children.get(issue.parent) ?? [];
+			siblings.push({ id: issue.identifier, status: issue.state, statusType });
+			children.set(issue.parent, siblings);
+		}
+		return matches.slice(0, options.limit ?? matches.length).map((issue) => {
+			const waits = issue.relations
+				.filter((r) => r.type === "blocked_by")
+				.map((r) => r.issue);
+			return {
+				...this.toSourceIssue(board, issue, false),
+				createdAt: issue.created_at,
+				children: children.get(issue.identifier) ?? [],
+				// A wait on work outside the board has no visible ticket id.
+				blockers: waits.every((id) => states.has(id))
+					? waits.filter(
+							(id) =>
+								states.get(id) !== "completed" && states.get(id) !== "canceled",
+						)
+					: undefined,
+			};
+		});
 	}
 
 	async getIssue(issueId: string): Promise<SourceIssue | null> {

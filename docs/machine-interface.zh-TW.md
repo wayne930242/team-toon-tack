@@ -147,6 +147,10 @@ stderr 上的錯誤只顯示訊息與代碼；其他物件只顯示種類。
 | `branch` | string，選填 |
 | `estimate` | `{ "hours", "note"?, "updatedAt" }`，選填 |
 | `parentIssueId` | string，選填 |
+| `createdAt` | ISO 8601 時間戳記，選填 |
+| `dueDate` | 日期（`YYYY-MM-DD`）或 Trello 時間戳記，選填 |
+| `children` | `{ "id", "status", "statusType" }[]`，選填；`completed` 和 `canceled` 表示已結束 |
+| `blockers` | string[]，選填：仍在阻擋這張票的未結票號 |
 
 **FullTicket**：Ticket 再加上 `sourceType`、`ref`、`description`、`points`、`relations`、`attachments`、`comments` 與 `subIssues`（Ticket 陣列）。
 
@@ -246,9 +250,14 @@ GitHub、GitLab 與 Trello `--resolve` 印的是 [3.22 以前的文件](#322-以
 
 | 模式 | `data` |
 |------|--------|
-| 搜尋，本機或 `--remote` | `{ "remote", "tickets": Ticket[], "count", "scopeLimitedTo"? }` |
+| 搜尋，本機或 `--remote` | `{ "remote", "tickets": Ticket[], "count", "scopeLimitedTo"?, "truncated"? }` |
 | 單張票 | `{ "remote", "local", "ticket": FullTicket, "risk"? }` |
 | `<id> --remote --toon` | `{ "ticket", "comments", "handoffs", "risk"? }`：TOON 文件的欄位 |
+
+使用 `--user any`、以逗號分隔的優先度與狀態，或上述遠端清單欄位前，先確認 `features` 列有 `list-fields`。
+Linear 沒有子票或阻擋票時，對應的 `children` 或 `blockers` 是空陣列；欄位不存在表示來源未提供資料。
+若 Linear 符合條件的票超過 500 張，或單張票的標籤、子票、指向該票的關聯任一項超過 250 筆，遠端搜尋會將 `truncated` 設為 `true`，並在 stderr 顯示警告。
+此時 `count` 是實際回傳的筆數，不代表符合條件的總數。
 
 `<id> --remote --toon` 的 `ticket.priority` 是從來源讀取的優先序，以數字表示：`0`（未設定）、`1`（緊急）、`2`（高）、`3`（中）或 `4`（低）。
 Trello 的優先序由 ttt 依卡片標籤判斷。

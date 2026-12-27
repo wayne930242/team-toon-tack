@@ -319,6 +319,7 @@ export class GitLabAdapter implements TaskSourceAdapter {
 			statusId: status.id,
 			statusType: status.type,
 			createdAt: raw.created_at,
+			dueDate: raw.due_date ?? undefined,
 			assigneeId: assignees[0] ? String(assignees[0].id) : undefined,
 			assignees: assigneeLogins(raw),
 			ref: {

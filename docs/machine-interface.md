@@ -147,6 +147,10 @@ These commands printed JSON before the envelope existed. On success they print t
 | `branch` | string, optional |
 | `estimate` | `{ "hours", "note"?, "updatedAt" }`, optional |
 | `parentIssueId` | string, optional |
+| `createdAt` | ISO 8601 timestamp, optional |
+| `dueDate` | Date (`YYYY-MM-DD`) or Trello timestamp, optional |
+| `children` | `{ "id", "status", "statusType" }[]`, optional; `completed` and `canceled` are closed types |
+| `blockers` | string[], optional: IDs of open tickets blocking this one |
 
 **FullTicket**: a Ticket with `sourceType`, `ref`, `description`, `points`, `relations`, `attachments`, `comments`, and `subIssues` (Tickets).
 
@@ -246,9 +250,14 @@ A failed ticket sets the exit code from its own `code`. A ticket whose work-stor
 
 | Mode | `data` |
 |------|--------|
-| Search, local or `--remote` | `{ "remote", "tickets": Ticket[], "count", "scopeLimitedTo"? }` |
+| Search, local or `--remote` | `{ "remote", "tickets": Ticket[], "count", "scopeLimitedTo"?, "truncated"? }` |
 | One ticket | `{ "remote", "local", "ticket": FullTicket, "risk"? }` |
 | `<id> --remote --toon` | `{ "ticket", "comments", "handoffs", "risk"? }`: the fields of the TOON document |
+
+Check `features` for `list-fields` before relying on `--user any`, comma-separated priorities and statuses, or the remote list fields above.
+On Linear, `children` and `blockers` are empty arrays when there are none; a missing field means the source did not supply it.
+A remote search sets `truncated` to `true` and warns on stderr if Linear has more than 500 matches or more than 250 labels, children, or incoming relations on a ticket.
+In that case `count` is the number returned, not the total available.
 
 For `<id> --remote --toon`, `ticket.priority` is the numeric priority read from the source: `0` (none), `1` (urgent), `2` (high), `3` (medium), or `4` (low).
 For Trello, ttt derives the priority from the card’s labels.

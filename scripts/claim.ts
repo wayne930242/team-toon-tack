@@ -9,10 +9,12 @@ import {
 import {
 	applyClaims,
 	boardOf,
+	claimUser,
 	connectSource,
 	contested,
 	createdAt,
 	failedCodes,
+	needsAssignment,
 	readAtSource,
 	storeClaims,
 } from "./claim/source.js";
@@ -38,6 +40,7 @@ import { refuseWithout } from "./lib/source-writes.js";
 import { resolveTicketInputs } from "./lib/ticket-input.js";
 import {
 	assigneesOf,
+	getCurrentUserKeys,
 	getSourceName,
 	getUserIdentities,
 	loadConfig,
@@ -154,17 +157,32 @@ async function claim() {
 		const mine = new Set(
 			getUserIdentities(config, localConfig).map((e) => e.toLowerCase()),
 		);
-		const taken = inProgressAtSource.filter(
-			({ task }) => !assigneesOf(task).some((a) => mine.has(a.toLowerCase())),
+		const memberIds = getCurrentUserKeys(localConfig).map(
+			(key) => config.users[key]?.id,
+		);
+		const taken = inProgressAtSource.filter(({ task }) =>
+			task.trelloMemberIds
+				? !task.trelloMemberIds.some((id) => memberIds.includes(id))
+				: !assigneesOf(task).some((a) => mine.has(a.toLowerCase())),
 		);
 		if (taken.length > 0) {
 			const sourceName = getSourceName(config);
+			const repairs: string[] = [];
 			for (const { task } of taken) {
+				const owner = task.assignee ?? task.trelloMemberIds?.[0];
 				console.error(
-					`❌ ${sourceName}: ${task.id} is already ${task.status} at the source${task.assignee ? ` (assigned to ${task.assignee})` : " (unassigned)"}; not claimed. 'ttt sync ${task.id}' refreshes this machine's copy. (claim checks the source first: that narrows, but cannot close, the window in which two machines both claim a ticket.)`,
+					`❌ ${sourceName}: ${task.id} is already ${task.status} at the source${owner ? ` (assigned to ${owner})` : " (unassigned)"}; not claimed. 'ttt sync ${task.id}' refreshes this machine's copy. (claim checks the source first: that narrows, but cannot close, the window in which two machines both claim a ticket.)`,
 				);
+				if (needsAssignment(remote, task)) {
+					const action = task.trelloMemberIds
+						? `join the card ${task.id} in Trello`
+						: `ttt assign ${task.id} -a ${claimUser(config, localConfig).key ?? "<your-user-key>"}`;
+					const repair = `If it is yours: ${action}, then claim again.`;
+					console.error(repair);
+					repairs.push(repair);
+				}
 			}
-			exitAs("conflict", "No ticket claimed.", {
+			exitAs("conflict", ["No ticket claimed.", ...repairs].join(" "), {
 				taken: taken.map(({ task }) => ({
 					id: task.id,
 					status: task.status,
@@ -172,6 +190,17 @@ async function claim() {
 				})),
 			});
 		}
+	}
+
+	if (
+		!dryRun &&
+		toClaim.some((task) => needsAssignment(remote, task)) &&
+		!claimUser(config, localConfig).id
+	) {
+		fail(
+			"refused",
+			"Cannot claim an unassigned ticket: set current_user to a user with a source id. No ticket claimed.",
+		);
 	}
 
 	let refused: Task[] = [];
@@ -257,7 +286,7 @@ async function claim() {
 	if (dryRun) {
 		console.log("(dry-run: no changes made)");
 	} else if (refused.length > 0) {
-		const message = `Not claimed: ${refused.map((t) => t.id).join(", ")} (the source did not take the change; they are unchanged).`;
+		const message = `Not claimed: ${refused.map((t) => t.id).join(", ")} (could not confirm the claim; check the source before retrying).`;
 		console.error(message);
 		// Another claimer took one meanwhile: a conflict, not a refusal
 		// Each ticket keeps its code; the batch exits by the precedence

@@ -393,8 +393,11 @@ ttt claim MP-123 --order auto --project app  # Also record the ticket in a work 
 
 Completed, canceled, in-review, and blocked tickets are reported and skipped.
 In remote mode, claim reads each ticket at the source first, and the source decides, whatever the cache says.
+For an unassigned Linear ticket or Trello card, `claim` sets the status and assignee in one write and reads both back before recording the claim.
+It uses the first configured current user, refuses to write without that user’s source ID, and leaves existing assignees in place.
 A ticket in progress there and assigned to the current user is a re-claim: it is stored as in progress, the source is not written, and claim exits 0.
 A ticket in progress there and not assigned to the current user, including an unassigned one, is refused, and nothing is claimed.
+If an unassigned ticket in progress is yours, run `ttt assign <id> -a <your-user-key>` on Linear or join the card on Trello, then claim again.
 A ticket in review, done, or canceled there is reported and not claimed, and claim exits 3 after claiming the others.
 This narrows the window in which two machines both claim a ticket, but cannot close it, because the source offers no compare-and-set on status.
 A ticket the source refuses to move is left as it was, and claim exits 3.
@@ -469,11 +472,16 @@ ttt show --label frontend --priority 1                # Find urgent frontend iss
 ttt show --remote --status Backlog --user me          # Find your assigned backlog tickets
 ttt show --remote --any-cycle --creator me             # Find tickets you created across cycles
 ttt show --remote --query "print layout" --status Done  # Search completed tickets by keyword
+ttt show --remote --any-cycle --user any --status Todo --priority urgent,high --json
 ```
 
 Remote searches default to the current cycle, configured assignee, and Todo/In Progress; `--status` and `--user` override their respective filters.
-`--user` accepts `me` and `unassigned`; search remotely for another assignee if their tickets are not cached.
-`--priority` takes `0` (none), `1` (urgent), `2` (high), `3` (medium), or `4` (low).
+Use `--user me` for your tickets, `--user unassigned` for tickets without an assignee, or `--user any` to include both and everyone else’s tickets.
+The result count names the assignee filter; without `--remote`, only cached tickets can match.
+Separate multiple statuses or priorities with commas, as in `--status "Todo,In Progress"` or `--priority 1,2`.
+Priorities are `0`/`none`, `1`/`urgent`, `2`/`high`, `3`/`medium`, and `4`/`low`; an invalid value exits 2.
+Linear lists include due dates where set, child statuses, and open blockers in `--json`.
+A warning and `data.truncated: true` mean the list or a ticket’s details hit a limit.
 
 `--remote --query <text>` searches Linear titles and descriptions across all teams in `config.teams`, regardless of cycle, status or assignee.
 Add `--label`, `--status`, `--user`, `--priority` or `--creator` to narrow the results.
@@ -741,7 +749,7 @@ ttt capabilities --toon   # The same as one TOON document
 ```
 
 It reads the installed version and workspace settings without contacting the source or writing files.
-`--toon` prints `ttt` (the version), `features` (`capabilities`, `show-toon`, `comment-file`, `comment-read`, `attachments`, `handoff`, `json`, `risk-declaration`, `work-store`, `create-item`), `sources`, and `workspace`: the source, its project, key, and `auth` on a forge, and its capabilities (`claims`, `reviews`, `cancels`, and the rest). Outside a workspace, `workspace` is `null`.
+`--toon` prints `ttt` (the version), `features` (`capabilities`, `show-toon`, `comment-file`, `comment-read`, `attachments`, `handoff`, `json`, `risk-declaration`, `work-store`, `create-item`, `list-fields`), `sources`, and `workspace`: the source, its project, key, and `auth` on a forge, and its capabilities (`claims`, `reviews`, `cancels`, and the rest). Outside a workspace, `workspace` is `null`.
 
 ## Configuration
 

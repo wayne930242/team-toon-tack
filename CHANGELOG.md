@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `ttt show` accepts `--user any`, multiple statuses, and priorities by name or number (`--priority urgent,high`). Linear filters and returns tickets by page, including child statuses, open blockers and due dates in `--json`. A partial result warns and sets `data.truncated`. Check `ttt capabilities` for `list-fields`.
+- `ttt show` 支援 `--user any`、多個狀態，以及用名稱或數字指定的優先度（例如 `--priority urgent,high`）。Linear 會先篩選再分頁回傳，`--json` 包含子票狀態、未結的阻擋票號及到期日。資料不完整時會顯示警告，並將 `data.truncated` 設為 `true`。可用 `ttt capabilities` 確認是否支援 `list-fields`。
+- `ttt claim` now assigns unassigned Linear tickets and Trello cards in the same write that moves them to In Progress, then verifies both changes. It never takes over an unassigned ticket already in progress.
+- `ttt claim` 領取未指派的 Linear 票或 Trello 卡片時，會一次寫入負責人和進行中狀態，再讀回兩者確認。已在進行中但未指派的票不會自動改派。
+
 ## 4.2.3
 
 - On Linux, and on WSL2 above all, a corrected system clock no longer lets a second process take the lock of a work-store record that another process still holds (`@weihung1017/work-store` 0.2.3). Update every tool that shares the store, sb included: two processes that both run an older version can still take each other's lock.

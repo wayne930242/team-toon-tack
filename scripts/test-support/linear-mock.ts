@@ -52,6 +52,7 @@ interface MockIssue {
 	assigneeId?: string;
 	estimate?: number;
 	createdAt?: string;
+	dueDate?: string;
 }
 
 interface MockState {
@@ -235,6 +236,7 @@ interface Variables {
 		team?: { id?: { in?: string[] } };
 		parent?: { id?: { eq?: string } };
 		state?: { name?: { in?: string[] } };
+		priority?: { in?: number[]; eq?: number };
 	};
 	input?: {
 		id?: string;
@@ -514,63 +516,114 @@ function respond(
 		};
 	}
 	const textSearch = query.includes("query searchIssueText(");
-	if (textSearch || query.includes("query syncDetails(")) {
+	const list =
+		query.includes("query issues(") && query.includes("inverseRelations");
+	const overflow = query.includes("query listRelations(");
+	if (list || textSearch || overflow || query.includes("query syncDetails(")) {
 		const needles = (variables.term ?? "").toLowerCase();
-		const ids = textSearch
-			? allIssues()
-					.filter((node) => {
-						const matches = `${node.title}\n${node.description ?? ""}`
-							.toLowerCase()
-							.includes(needles);
-						const teams = variables.filter?.team?.id?.in;
-						return (
-							(!teams || teams.includes(node.team.id)) &&
-							(matches ||
-								(!query.includes("includeComments: false") &&
-									state.issues[node.identifier].comments?.some((c) =>
-										c.toLowerCase().includes(needles),
-									)))
-						);
-					})
-					.map((n) => n.id)
-			: (variables.ids ?? []);
-		const nodes = ids.flatMap((id) => {
-			const found = findByUuid(state, id);
-			if (!found) return [];
-			const [key, issue] = found;
-			return [
-				{
-					...issueNode(key, issue),
-					state: STATES.find((s) => s.id === issue.state),
-					parent: issue.parent ? { identifier: issue.parent } : null,
-					assignee:
-						issue.assigneeId === "u1"
-							? { id: "u1", email: "me@example.com" }
-							: USERS.find((u) => u.id === issue.assigneeId),
-					labels: {
-						nodes: (state.labels ?? [])
-							.filter((l) => issue.labelIds?.includes(l.id))
-							.slice(0, 50),
-					},
-					attachments: { nodes: [] },
-					comments: {
-						nodes: (issue.comments ?? []).slice(0, 50).map((body, i) => ({
-							id: `comment-${i}`,
-							body,
-							createdAt: "2026-11-01T00:00:00.000Z",
-							user: null,
-						})),
-					},
-				},
-			];
+		const ids =
+			list || textSearch
+				? allIssues()
+						.filter((node) => {
+							const filter = variables.filter;
+							if (
+								filter?.priority?.in &&
+								!filter.priority.in.includes(node.priority)
+							)
+								return false;
+							if (
+								filter?.priority?.eq !== undefined &&
+								filter.priority.eq !== node.priority
+							)
+								return false;
+							if (
+								filter?.state?.name?.in &&
+								!filter.state.name.in.includes(
+									STATES.find((s) => s.id === node.state.id)?.name ?? "",
+								)
+							)
+								return false;
+							const matches = `${node.title}\n${node.description ?? ""}`
+								.toLowerCase()
+								.includes(needles);
+							const teams = variables.filter?.team?.id?.in;
+							return (
+								(!teams || teams.includes(node.team.id)) &&
+								(matches ||
+									(!query.includes("includeComments: false") &&
+										state.issues[node.identifier].comments?.some((c) =>
+											c.toLowerCase().includes(needles),
+										)))
+							);
+						})
+						.map((n) => n.id)
+				: (variables.ids ?? []);
+		const start = Number(variables.after ?? 0);
+		const end = start + (variables.first ?? 50);
+		const related = (identifier: string) => ({
+			identifier,
+			state: STATES.find((s) => s.id === state.issues[identifier].state),
 		});
-		if (textSearch) {
-			const start = Number(variables.after ?? 0);
-			const end = start + (variables.first ?? 50);
+		const nested = <T>(items: T[], limit: number) => ({
+			nodes: items.slice(0, limit),
+			pageInfo: { hasNextPage: items.length > limit },
+		});
+		const nodes = (list || textSearch ? ids.slice(start, end) : ids).flatMap(
+			(id) => {
+				const found = findByUuid(state, id);
+				if (!found) return [];
+				const [key, issue] = found;
+				return [
+					{
+						...issueNode(key, issue),
+						dueDate: issue.dueDate,
+						children: nested(
+							Object.keys(state.issues)
+								.filter((k) => state.issues[k].parent === key)
+								.map(related),
+							overflow ? 250 : 10,
+						),
+						inverseRelations: nested(
+							(state.relations ?? [])
+								.filter((r) => r.relatedIssueId === id)
+								.flatMap((r) => {
+									const source = findByUuid(state, r.issueId);
+									return source
+										? [{ type: r.type, issue: related(source[0]) }]
+										: [];
+								}),
+							overflow ? 250 : 10,
+						),
+						state: STATES.find((s) => s.id === issue.state),
+						parent: issue.parent ? { identifier: issue.parent } : null,
+						assignee:
+							issue.assigneeId === "u1"
+								? { id: "u1", email: "me@example.com" }
+								: USERS.find((u) => u.id === issue.assigneeId),
+						labels: nested(
+							(state.labels ?? []).filter((l) =>
+								issue.labelIds?.includes(l.id),
+							),
+							overflow ? 250 : list || textSearch ? 20 : 50,
+						),
+						attachments: { nodes: [] },
+						comments: {
+							nodes: (issue.comments ?? []).slice(0, 50).map((body, i) => ({
+								id: `comment-${i}`,
+								body,
+								createdAt: "2026-11-01T00:00:00.000Z",
+								user: null,
+							})),
+						},
+					},
+				];
+			},
+		);
+		if (list || textSearch) {
 			return {
-				searchIssues: {
-					nodes: nodes.slice(start, end),
-					pageInfo: { hasNextPage: end < nodes.length, endCursor: String(end) },
+				[list ? "issues" : "searchIssues"]: {
+					nodes,
+					pageInfo: { hasNextPage: end < ids.length, endCursor: String(end) },
 				},
 			};
 		}
@@ -688,6 +741,11 @@ function respond(
 				"assigneeId",
 				"estimate",
 			] as const) {
+				if (
+					field === "assigneeId" &&
+					envList("MOCK_LINEAR_LOSE_ASSIGNEE").includes(identifier)
+				)
+					continue;
 				if (field in input) {
 					(issue as unknown as Record<string, unknown>)[field] =
 						input[field] ?? undefined;

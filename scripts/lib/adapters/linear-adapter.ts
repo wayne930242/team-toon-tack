@@ -10,10 +10,9 @@ import {
 	type LinearClient,
 } from "@linear/sdk";
 import { createLinearClient } from "../linear-auth.js";
-import { fetchIssuesPaged, MAX_FETCHED_ISSUES } from "../linear-paging.js";
 import { failedWrite } from "../machine/index.js";
 import { createLinearIssue } from "./linear-create.js";
-import { creatorCondition } from "./linear-text-search.js";
+import { listLinearIssues } from "./linear-list.js";
 import type {
 	CreateIssueOptions,
 	GetIssuesOptions,
@@ -123,78 +122,7 @@ export class LinearAdapter implements TaskSourceAdapter {
 	}
 
 	async getIssues(options: GetIssuesOptions): Promise<SourceIssue[]> {
-		const filter: Record<string, unknown> = {
-			team: { id: { eq: options.teamId } },
-		};
-
-		if (options.cycleId) {
-			filter.cycle = { id: { eq: options.cycleId } };
-		}
-
-		if (options.statusNames && options.statusNames.length > 0) {
-			filter.state = { name: { in: options.statusNames } };
-		}
-
-		if (options.labelNames && options.labelNames.length > 0) {
-			filter.labels = { name: { in: options.labelNames } };
-		}
-
-		if (options.assigneeEmails && options.assigneeEmails.length > 0) {
-			filter.assignee = { email: { in: options.assigneeEmails } };
-		}
-
-		const creator = creatorCondition(options.creator);
-		if (creator) filter.creator = creator;
-
-		const page = await fetchIssuesPaged(
-			this.client,
-			filter,
-			"fetch issues",
-			options.limit ?? MAX_FETCHED_ISSUES,
-		);
-
-		const issues: SourceIssue[] = [];
-		const excludeLabels = new Set(options.excludeLabels ?? []);
-
-		for (const issue of page.nodes) {
-			// Independent relations - awaiting them in sequence turns a list of
-			// 200 issues into 800 serial round-trips.
-			const [state, assignee, labels, parent] = await Promise.all([
-				issue.state,
-				issue.assignee,
-				issue.labels(),
-				issue.parent,
-			]);
-			const labelNames = labels.nodes.map((l) => l.name);
-
-			// Skip if any label is in excluded list
-			if (labelNames.some((name) => excludeLabels.has(name))) {
-				continue;
-			}
-
-			issues.push({
-				id: issue.identifier,
-				sourceId: issue.id,
-				title: issue.title,
-				description: issue.description ?? undefined,
-				status: state?.name ?? "Unknown",
-				statusId: state?.id ?? "",
-				statusType: state?.type,
-				createdAt: isoOrUndefined(issue.createdAt),
-				assigneeId: assignee?.id,
-				assigneeEmail: assignee?.email ?? undefined,
-				assignees: assignee?.email ? [assignee.email] : [],
-				priority: issue.priority,
-				labels: labelNames,
-				url: issue.url,
-				parentIssueId: parent?.identifier,
-				branchName: issue.branchName,
-				attachments: undefined, // Loaded separately via getIssue()
-				comments: undefined, // Loaded separately via getIssue()
-			});
-		}
-
-		return issues;
+		return listLinearIssues(this.client, options);
 	}
 
 	async getIssue(issueId: string): Promise<SourceIssue | null> {
@@ -286,6 +214,10 @@ export class LinearAdapter implements TaskSourceAdapter {
 		// Full-text search misses tickets it has not indexed yet, or ranks them
 		// out of its first page; Linear also resolves an identifier directly.
 		return this.getIssue(identifier);
+	}
+
+	claimUnassigned(sourceId: string, statusId: string, assigneeId: string) {
+		return this.updateIssue(sourceId, { statusId, assigneeId });
 	}
 
 	async updateIssueStatus(

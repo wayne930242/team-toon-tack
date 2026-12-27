@@ -6,13 +6,18 @@ import {
 	type SourceStatus,
 	sourceCapabilities,
 	sourceOf,
+	STANDARD_PRIORITIES,
 } from "./lib/adapters/index.js";
 import { displayTaskFull } from "./lib/display.js";
 import { commentAuthor } from "./lib/handoff/author.js";
 import { latestRisk } from "./lib/handoff/declaration.js";
 import { encodeRiskDocument as encode } from "./lib/handoff/risk-toon.js";
 import { carryLocalStatus } from "./lib/local-status.js";
-import { fullTicketData, ticketData } from "./lib/machine/data.js";
+import {
+	fullTicketData,
+	type ListedTask,
+	ticketData,
+} from "./lib/machine/data.js";
 import { exitAs, fail, reportError, result } from "./lib/machine/index.js";
 import { assigneeFields, sourceIssueToTask } from "./lib/remote-task.js";
 import { getStatusTransitions, getSyncStatuses } from "./lib/status-helpers.js";
@@ -40,11 +45,40 @@ import {
 interface SearchFilters {
 	query?: string;
 	label?: string;
-	status?: string;
+	statuses?: string[];
 	assignee?: string;
-	priority?: number;
+	priorities?: number[];
 	creator?: string;
 	anyCycle?: boolean;
+}
+
+function parsePriorities(value = ""): number[] {
+	const choices = Object.entries(STANDARD_PRIORITIES);
+	return value.split(",").map((part) => {
+		const word = part.trim().toLowerCase();
+		const match = choices.find(
+			([name, n]) => word === name || word === String(n),
+		);
+		if (!match)
+			fail(
+				"usage",
+				`--priority expects ${choices.map(([name, n]) => `${n}/${name}`).join(", ")} (comma-separated).`,
+			);
+		return match[1];
+	});
+}
+
+function describeScope(scope: AssigneeScope, remote: boolean): string {
+	switch (scope.kind) {
+		case "user":
+			return `assigned to ${scope.emails.join(", ")} only (${remote ? "" : "--remote "}--user any for all)`;
+		case "unassigned":
+			return "unassigned only";
+		case "match":
+			return `assignee matching ${scope.needle}`;
+		case "any":
+			return remote ? "any assignee" : "any assignee in the local cache";
+	}
 }
 
 async function fetchIssueFromRemote(issueId: string): Promise<Task | null> {
@@ -78,6 +112,7 @@ function resolveAssigneeScope(
 	if (!value || value === "me") {
 		return emails.length > 0 ? { kind: "user", emails } : { kind: "any" };
 	}
+	if (value === "any") return { kind: "any" };
 	if (value === "unassigned") {
 		return { kind: "unassigned" };
 	}
@@ -131,7 +166,7 @@ function matchesAssignee(task: Task, scope: AssigneeScope): boolean {
 				scope.emails.includes(a.toLowerCase()),
 			);
 		case "unassigned":
-			return assigneesOf(task).length === 0;
+			return !task.trelloMemberIds?.length && assigneesOf(task).length === 0;
 		case "match":
 			return assigneesOf(task).some((a) =>
 				a.toLowerCase().includes(scope.needle),
@@ -146,10 +181,10 @@ const BARE_NUMBER = /^#?\d+$/;
 
 /** Shared by both search paths so local and --remote filter identically. */
 function applyFilters(
-	tasks: Task[],
+	tasks: ListedTask[],
 	filters: SearchFilters,
 	scope: AssigneeScope,
-): Task[] {
+): ListedTask[] {
 	return tasks.filter((task) => {
 		if (filters.label) {
 			const needle = filters.label.toLowerCase();
@@ -157,15 +192,17 @@ function applyFilters(
 				return false;
 			}
 		}
-		if (filters.status) {
-			if (!task.status.toLowerCase().includes(filters.status.toLowerCase())) {
-				return false;
-			}
-		}
+		if (
+			filters.statuses &&
+			!filters.statuses.some((s) =>
+				task.status.toLowerCase().includes(s.toLowerCase()),
+			)
+		)
+			return false;
 		if (!matchesAssignee(task, scope)) {
 			return false;
 		}
-		if (filters.priority !== undefined && task.priority !== filters.priority) {
+		if (filters.priorities && !filters.priorities.includes(task.priority)) {
 			return false;
 		}
 		return true;
@@ -191,6 +228,7 @@ async function remoteMatches(
 	localConfig: LocalConfig,
 	filters: SearchFilters,
 	scope: AssigneeScope,
+	onTruncated: (reason: string) => void,
 	creator?: CreatorFilter,
 ): Promise<SourceIssue[]> {
 	if (filters.query) {
@@ -205,9 +243,10 @@ async function remoteMatches(
 			teamIds: [...new Set(Object.values(config.teams).map((team) => team.id))],
 			assignee: scope,
 			creator,
-			status: filters.status,
+			statuses: filters.statuses,
 			label: filters.label,
-			priority: filters.priority,
+			priorities: filters.priorities,
+			onTruncated,
 		});
 	}
 	const adapter = createAdapter(config);
@@ -226,19 +265,16 @@ async function remoteMatches(
 		getStatusTransitions(config),
 	);
 	let noCycleScope = !!filters.anyCycle;
-	if (filters.status) {
+	if (filters.statuses) {
 		const statuses = await adapter.getStatuses(teamId);
-		const expanded = expandNames(
-			filters.status,
-			statuses.map((s) => s.name),
+		const names = statuses.map((s) => s.name);
+		const expanded = new Set(
+			filters.statuses.flatMap((s) => expandNames(s, names) ?? []),
 		);
-		if (!expanded) return [];
-		statusNames = expanded;
-		if (
-			statusImpliesNoCycle(statuses.filter((s) => expanded.includes(s.name)))
-		) {
+		if (!expanded.size) return [];
+		statusNames = [...expanded];
+		if (statusImpliesNoCycle(statuses.filter((s) => expanded.has(s.name))))
 			noCycleScope = true;
-		}
 	}
 
 	let labelNames: string[] | undefined;
@@ -258,6 +294,9 @@ async function remoteMatches(
 		statusNames,
 		labelNames,
 		assigneeEmails: scope.kind === "user" ? scope.emails : undefined,
+		assignee: scope,
+		priorities: filters.priorities,
+		onTruncated,
 		creator,
 	});
 }
@@ -266,33 +305,44 @@ async function searchIssuesFromRemote(
 	filters: SearchFilters,
 	scope: AssigneeScope,
 	creator?: CreatorFilter,
-): Promise<Task[]> {
+): Promise<{ tasks: ListedTask[]; truncated: boolean }> {
 	const config = await loadConfig();
 	const localConfig = await loadLocalConfig();
 	const sourceType = getSourceType(config);
 	const me = getUserIdentities(config, localConfig);
+	let truncated = false;
 	const issues = await remoteMatches(
 		config,
 		localConfig,
 		filters,
 		scope,
+		(reason) => {
+			truncated = true;
+			console.warn(`Warning: results truncated. ${reason}`);
+		},
 		creator,
 	);
-	const tasks: Task[] = issues.map((issue) => ({
-		id: issue.id,
-		linearId: issue.sourceId,
-		sourceId: issue.sourceId,
-		sourceType,
-		title: issue.title,
-		status: issue.status,
-		localStatus: "pending",
-		...assigneeFields(issue, me),
-		priority: issue.priority,
-		labels: issue.labels,
-		description: issue.description,
-		parentIssueId: issue.parentIssueId,
-		url: issue.url,
-	}));
+	const tasks = issues.map(
+		(issue): ListedTask => ({
+			id: issue.id,
+			linearId: issue.sourceId,
+			sourceId: issue.sourceId,
+			sourceType,
+			title: issue.title,
+			status: issue.status,
+			localStatus: "pending",
+			...assigneeFields(issue, me),
+			priority: issue.priority,
+			labels: issue.labels,
+			description: issue.description,
+			parentIssueId: issue.parentIssueId,
+			createdAt: issue.createdAt,
+			dueDate: issue.dueDate,
+			children: issue.children,
+			blockers: issue.blockers,
+			url: issue.url,
+		}),
+	);
 
 	// Carry over local status so a remote search reads like the local one.
 	const data = await loadCycleData();
@@ -307,7 +357,7 @@ async function searchIssuesFromRemote(
 		}
 	}
 
-	return applyFilters(tasks, filters, scope);
+	return { tasks: applyFilters(tasks, filters, scope), truncated };
 }
 
 async function show() {
@@ -337,9 +387,9 @@ Options:
                     as one TOON document (ticket, comments) for programs
   --export          Output as markdown format
   --label <label>   Filter by label
-  --status <status> Filter by status
-  --user <email>    Filter by assignee (use "me" for yourself, "unassigned" for no assignee)
-  --priority <n>    Filter by priority (0=None, 1=Urgent, 2=High, 3=Medium, 4=Low)
+  --status <names>  Filter by one or more comma-separated statuses
+  --user <who>      Assignee: me, unassigned, any (all tickets), or an email substring
+  --priority <list> Comma-separated priorities: 0/none, 1/urgent, 2/high, 3/medium, 4/low
   --creator <who>   Filter by creator: "me", an email, or a name (needs --remote,
                     Linear only). Without --user, the assignee scope is lifted so
                     tickets you created for others or left unassigned show up.
@@ -361,6 +411,7 @@ Examples:
   ttt show --label frontend      # Filter local issues by label
   ttt show --status "In Progress" --user me   # My in-progress issues
   ttt show --priority 1          # Show all urgent issues
+  ttt show --remote --any-cycle --user any --status Todo --priority urgent,high --json
   ttt show --user tony --remote  # Someone else's issues (needs --remote)
   ttt show --remote --status Backlog --creator me   # Backlog tickets I created
   ttt show --remote --status Backlog --user me      # Backlog tickets assigned to me
@@ -382,12 +433,15 @@ Examples:
 		const arg = args[i];
 		if (arg === "--label" && args[i + 1]) {
 			filters.label = args[++i];
-		} else if (arg === "--status" && args[i + 1]) {
-			filters.status = args[++i];
+		} else if (arg === "--status") {
+			const statuses = args[++i]?.split(",").map((s) => s.trim());
+			if (!statuses || statuses.some((s) => !s || s.startsWith("--")))
+				fail("usage", "--status needs one or more comma-separated names.");
+			filters.statuses = statuses;
 		} else if (arg === "--user" && args[i + 1]) {
 			filters.assignee = args[++i];
-		} else if (arg === "--priority" && args[i + 1]) {
-			filters.priority = parseInt(args[++i], 10);
+		} else if (arg === "--priority") {
+			filters.priorities = parsePriorities(args[++i]);
 		} else if (arg === "--query") {
 			const value = args[i + 1]?.trim();
 			if (!value || value.startsWith("--"))
@@ -486,7 +540,8 @@ Examples:
 			(filters.query || filters.creator) && !filters.assignee
 				? ({ kind: "any" } as AssigneeScope)
 				: resolveAssigneeScope(filters.assignee, userEmails);
-		let tasks: Task[];
+		let tasks: ListedTask[];
+		let truncated = false;
 
 		if (useRemote) {
 			const config = await loadConfig();
@@ -504,7 +559,11 @@ Examples:
 				creator = resolved;
 			}
 			console.error(`Searching issues from ${sourceName}...`);
-			tasks = await searchIssuesFromRemote(filters, scope, creator);
+			({ tasks, truncated } = await searchIssuesFromRemote(
+				filters,
+				scope,
+				creator,
+			));
 		} else {
 			const data = await loadCycleData();
 			if (!data) fail("not_found", "No cycle data found. Run ttt sync first.");
@@ -519,6 +578,8 @@ Examples:
 				console.error(
 					`Add --remote to search others: ttt show --user ${filters.assignee} --remote`,
 				);
+				if (!exportMarkdown)
+					displayTaskList(tasks, describeScope(scope, false));
 				result({
 					remote: false,
 					tickets: [],
@@ -532,12 +593,13 @@ Examples:
 		if (exportMarkdown) {
 			console.log(tasksToMarkdownList(tasks));
 		} else {
-			displayTaskList(tasks);
+			displayTaskList(tasks, describeScope(scope, useRemote));
 		}
 		result({
 			remote: useRemote,
 			tickets: tasks.map(ticketData),
 			count: tasks.length,
+			...(useRemote ? { truncated } : {}),
 		});
 		return;
 	}

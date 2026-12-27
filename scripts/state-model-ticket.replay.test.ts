@@ -270,20 +270,36 @@ test("CycleCache NoLostLocalChange: status --set keeps an estimate written while
 
 // --- CycleCache: ExclusiveClaim (stale cache on a second machine) -------------
 
-test("CycleCache#3 ExclusiveClaim: a second machine's stale cache cannot claim a ticket already In Progress", async () => {
+test("CycleCache#3 ExclusiveClaim: a second machine's stale cache cannot take another user's claim", async () => {
 	const boxA = makeLinearWorkspace({ "MP-1": { state: "s-todo" } });
 	const boxB = makeLinearWorkspace(
 		{ "MP-1": { state: "s-todo" } },
 		{ sameRemoteAs: boxA },
 	);
+	// Claims now assign the ticket. Two copies of the default user would
+	// exercise a re-claim, not the model's two distinct claimers.
+	const file = path.join(boxB.dir, "config.toon");
+	const config = decode(readFileSync(file, "utf8")) as Record<string, unknown>;
+	config.users = {
+		me: { id: "u-alice", email: "alice@example.com", displayName: "Alice" },
+	};
+	writeFileSync(file, encode(config));
 	const a = await runCli(boxA, "claim.ts", ["MP-1"]);
 	assert.equal(a.exitCode, 0);
 	const b = await runCli(boxB, "claim.ts", ["MP-1"]);
-	// Rule (proposed): two agents never both hold a successful claim of one ticket
-	assert.notEqual(
-		b.exitCode,
-		0,
-		`second claim exited ${b.exitCode}: ${b.stdout.trim().split("\n")[0]}`,
+	assert.equal(b.exitCode, 8, b.stderr);
+	assert.match(b.stderr, /assigned to me@example.com/);
+	assert.equal(
+		b.requests.some((r) => r.name === "updateIssue"),
+		false,
+	);
+	assert.equal(readLocalStatuses(boxB)["MP-1"], "pending");
+
+	const again = await runCli(boxA, "claim.ts", ["MP-1"]);
+	assert.equal(again.exitCode, 0, again.stderr);
+	assert.equal(
+		again.requests.some((r) => r.name === "updateIssue"),
+		false,
 	);
 });
 

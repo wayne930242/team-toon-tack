@@ -202,6 +202,7 @@ export class TrelloAdapter implements TaskSourceAdapter {
 				status: listName,
 				statusId: card.idList,
 				...createdOf(card.id),
+				dueDate: card.due ?? undefined,
 				boardId: card.idBoard,
 				trelloMemberIds: card.idMembers,
 				assigneeId: assignee?.id,
@@ -316,6 +317,22 @@ export class TrelloAdapter implements TaskSourceAdapter {
 			(c) => c.shortLink === identifier || c.id === identifier,
 		);
 		return matchingCard ? this.getIssue(matchingCard.id) : null;
+	}
+
+	async claimUnassigned(
+		sourceId: string,
+		statusId: string,
+		assigneeId: string,
+	): Promise<SourceWrite> {
+		try {
+			await this.client.updateCard(sourceId, {
+				idList: statusId,
+				idMembers: [assigneeId],
+			});
+			return { success: true };
+		} catch (e) {
+			return failedWrite(e);
+		}
 	}
 
 	async updateIssueStatus(
