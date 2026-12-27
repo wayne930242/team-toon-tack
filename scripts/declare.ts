@@ -15,6 +15,7 @@ import { checkRisk } from "./lib/handoff/risk.js";
 import { HandoffRefusal } from "./lib/handoff/verify.js";
 import { reportError, result, writeErrorCode } from "./lib/machine/index.js";
 import { recordPostedRisk } from "./lib/order/risk.js";
+import { listOrders } from "./lib/order/store.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import { getUserIdentities, loadConfig, loadLocalConfig } from "./utils.js";
 
@@ -62,6 +63,8 @@ async function declare(argv: string[]) {
 			"no current user to sign the declaration: set current_user in local.toon.",
 			"not_found",
 		);
+	// The risk goes into the orders after the post: they must read before it
+	await listOrders();
 	const at = args.at ?? localTimestamp();
 	const body = declarationBody({ ticket, by, at, risk });
 	if (parseDeclaration(body)?.risk !== risk)

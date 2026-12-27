@@ -45,7 +45,7 @@ import {
 import { reportError, result, writeErrorCode } from "./lib/machine/index.js";
 import { holdingOrder } from "./lib/order/holding.js";
 import { recordPostedRisk } from "./lib/order/risk.js";
-import { findOrder } from "./lib/order/store.js";
+import { findOrder, listOrders } from "./lib/order/store.js";
 import { resolveTicketInput } from "./lib/ticket-input.js";
 import { isMine } from "./lib/ticket-state.js";
 import {
@@ -341,6 +341,9 @@ async function handoff(): Promise<void> {
 			);
 		}
 	}
+
+	// The risk goes into the orders after the post: they must read before it
+	if (args.risk !== undefined) await listOrders();
 
 	const block = await buildHandoff(args, ticket, me, config);
 	const body = handoffBody(block);

@@ -356,6 +356,47 @@ test("--release is refused while an order file is unreadable, naming it, and pos
 	expect(comments(ws)).toEqual([]);
 });
 
+test("handoff --risk and declare refuse before they post while an order file is unreadable", async () => {
+	const ws = workspace();
+	const risk = `light @ ${repo.pushed} | scope: readers | signals: one route`;
+	const shown = await preview(ws, ["--risk", risk]);
+	const declared = decode(
+		(
+			await runCli(ws, "declare.ts", [
+				"SKALD-3",
+				"--risk",
+				risk,
+				"--dry-run",
+				"--toon",
+			])
+		).stdout,
+	) as { digest: string; at: string };
+	writeOrder(ws);
+	const file = path.join(ws.dir, "orders", `${ORDER}.toon`);
+	writeFileSync(file, "id: [unfinished\n");
+
+	const confirmed = (doc: { digest: string; at: string }) => [
+		"--digest",
+		doc.digest,
+		"--at",
+		doc.at,
+	];
+	const runs = [
+		await run(ws, [...base(["--risk", risk]), ...confirmed(shown)]),
+		await runCli(ws, "declare.ts", [
+			"SKALD-3",
+			"--risk",
+			risk,
+			...confirmed(declared),
+		]),
+	];
+	for (const refused of runs) {
+		expect(refused.exitCode, refused.stderr).toBe(EXIT_CODES.refused);
+		expect(refused.stderr).toContain(file);
+	}
+	expect(comments(ws)).toEqual([]);
+});
+
 test("on GitLab, --pr is an open merge request of the branch, and --release takes back the claim", async () => {
 	const ws = makeGitLabWorkspace(
 		{
