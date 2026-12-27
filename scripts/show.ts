@@ -4,9 +4,9 @@ import {
 	createAdapter,
 	type SourceIssue,
 	type SourceStatus,
+	STANDARD_PRIORITIES,
 	sourceCapabilities,
 	sourceOf,
-	STANDARD_PRIORITIES,
 } from "./lib/adapters/index.js";
 import { displayTaskFull } from "./lib/display.js";
 import { commentAuthor } from "./lib/handoff/author.js";
@@ -50,6 +50,14 @@ interface SearchFilters {
 	priorities?: number[];
 	creator?: string;
 	anyCycle?: boolean;
+	limit?: number;
+}
+
+/** What a remote search reports beside its tickets. */
+interface SearchNotes {
+	onTruncated(reason: string): void;
+	/** A name in a filter that matches nothing the source has */
+	onUnmatched(note: string): void;
 }
 
 function parsePriorities(value = ""): number[] {
@@ -228,16 +236,19 @@ async function remoteMatches(
 	localConfig: LocalConfig,
 	filters: SearchFilters,
 	scope: AssigneeScope,
-	onTruncated: (reason: string) => void,
+	{ onTruncated, onUnmatched }: SearchNotes,
 	creator?: CreatorFilter,
 ): Promise<SourceIssue[]> {
-	if (filters.query) {
-		const search = sourceOf(config).searchText;
-		if (!search)
-			fail(
-				"refused",
-				`--query is not supported for ${getSourceName(config)}; use a Linear workspace.`,
-			);
+	const { textSearch } = sourceCapabilities(config);
+	if (filters.query && !textSearch) {
+		fail(
+			"refused",
+			`--query is not supported for ${getSourceName(config)}; use a Linear, GitHub or GitLab workspace.`,
+		);
+	}
+	const limit = textSearch ? filters.limit : undefined;
+	const search = sourceOf(config).searchText;
+	if (filters.query && search) {
 		return search({
 			term: filters.query,
 			teamIds: [...new Set(Object.values(config.teams).map((team) => team.id))],
@@ -246,6 +257,7 @@ async function remoteMatches(
 			statuses: filters.statuses,
 			label: filters.label,
 			priorities: filters.priorities,
+			limit,
 			onTruncated,
 		});
 	}
@@ -260,10 +272,11 @@ async function remoteMatches(
 	// Resolve substring filters to exact names so the query stays narrow while
 	// keeping the same matching semantics as the local path. Without --status
 	// the scope is what `ttt sync` stores, so an unfiltered --remote search
-	// answers the same question as the unfiltered local one.
-	let statusNames: string[] | undefined = getSyncStatuses(
-		getStatusTransitions(config),
-	);
+	// answers the same question as the unfiltered local one; a text search
+	// looks at every status.
+	let statusNames: string[] | undefined = filters.query
+		? undefined
+		: getSyncStatuses(getStatusTransitions(config));
 	let noCycleScope = !!filters.anyCycle;
 	if (filters.statuses) {
 		const statuses = await adapter.getStatuses(teamId);
@@ -271,8 +284,13 @@ async function remoteMatches(
 		const expanded = new Set<string>();
 		for (const name of filters.statuses) {
 			const matches = expandNames(name, names);
-			if (!matches && filters.statuses.length > 1)
-				console.warn(`Warning: no status matches "${name}".`);
+			if (!matches) {
+				if (filters.statuses.length > 1)
+					console.warn(`Warning: no status matches "${name}".`);
+				onUnmatched(
+					`no status matches "${name}"; statuses: ${names.join(", ")}`,
+				);
+			}
 			for (const match of matches ?? []) expanded.add(match);
 		}
 		if (!expanded.size) return [];
@@ -284,11 +302,14 @@ async function remoteMatches(
 	let labelNames: string[] | undefined;
 	if (filters.label) {
 		const labels = await adapter.getLabels(teamId);
-		const expanded = expandNames(
-			filters.label,
-			labels.map((l) => l.name),
-		);
-		if (!expanded) return [];
+		const names = labels.map((l) => l.name);
+		const expanded = expandNames(filters.label, names);
+		if (!expanded) {
+			onUnmatched(
+				`no label matches "${filters.label}"; labels: ${names.join(", ")}`,
+			);
+			return [];
+		}
 		labelNames = expanded;
 	}
 
@@ -300,6 +321,8 @@ async function remoteMatches(
 		assigneeEmails: scope.kind === "user" ? scope.emails : undefined,
 		assignee: scope,
 		priorities: filters.priorities,
+		text: filters.query,
+		limit,
 		onTruncated,
 		creator,
 	});
@@ -309,21 +332,23 @@ async function searchIssuesFromRemote(
 	filters: SearchFilters,
 	scope: AssigneeScope,
 	creator?: CreatorFilter,
-): Promise<{ tasks: ListedTask[]; truncated: boolean }> {
+): Promise<{ tasks: ListedTask[]; truncated: boolean; unmatched: string[] }> {
 	const config = await loadConfig();
 	const localConfig = await loadLocalConfig();
 	const sourceType = getSourceType(config);
 	const me = getUserIdentities(config, localConfig);
 	let truncated = false;
+	const unmatched: string[] = [];
+	const onTruncated = (reason: string) => {
+		truncated = true;
+		console.warn(`Warning: results truncated. ${reason}`);
+	};
 	const issues = await remoteMatches(
 		config,
 		localConfig,
 		filters,
 		scope,
-		(reason) => {
-			truncated = true;
-			console.warn(`Warning: results truncated. ${reason}`);
-		},
+		{ onTruncated, onUnmatched: (note) => unmatched.push(note) },
 		creator,
 	);
 	const tasks = issues.map(
@@ -361,7 +386,12 @@ async function searchIssuesFromRemote(
 		}
 	}
 
-	return { tasks: applyFilters(tasks, filters, scope), truncated };
+	let matches = applyFilters(tasks, filters, scope);
+	if (filters.limit !== undefined && matches.length > filters.limit) {
+		onTruncated(`${matches.length} issues match; raise --limit.`);
+		matches = matches.slice(0, filters.limit);
+	}
+	return { tasks: matches, truncated, unmatched };
 }
 
 async function show() {
@@ -398,8 +428,11 @@ Options:
                     Linear only). Without --user, the assignee scope is lifted so
                     tickets you created for others or left unassigned show up.
   --any-cycle       Search outside the current cycle (needs --remote)
-  --query <text>    Search Linear titles and descriptions across all teams in config,
-                    cycles and statuses (needs --remote); add --user to narrow by assignee.
+  --query <text>    Search titles and descriptions across all teams in config, cycles
+                    and statuses, closed ones too (needs --remote; Linear, GitHub,
+                    GitLab); add --user to narrow by assignee.
+  --limit <n>       At most n tickets; a cut warns, and sets truncated in --json
+                    (needs --remote)
 
 Without --query, searches are scoped the same way ttt sync is: current cycle, current_user,
 and Todo/In Progress. --status and --user replace the corresponding scope.
@@ -420,6 +453,7 @@ Examples:
   ttt show --remote --status Backlog --creator me   # Backlog tickets I created
   ttt show --remote --status Backlog --user me      # Backlog tickets assigned to me
   ttt show --remote --any-cycle --creator me        # My tickets in any cycle
+  ttt show --remote --query "map marker" --status Closed --limit 20
   ttt show --export              # Export all issues as markdown`);
 		process.exit(0);
 	}
@@ -458,6 +492,11 @@ Examples:
 				fail("usage", "--creator needs a value: me, an email, or a name.");
 			}
 			filters.creator = args[++i];
+		} else if (arg === "--limit") {
+			const value = args[++i] ?? "";
+			if (!/^[1-9]\d*$/.test(value))
+				fail("usage", "--limit needs a whole number above 0.");
+			filters.limit = Number(value);
 		} else if (arg === "--any-cycle") {
 			filters.anyCycle = true;
 			continue;
@@ -510,13 +549,17 @@ Examples:
 			? "--creator"
 			: filters.anyCycle
 				? "--any-cycle"
-				: undefined;
+				: filters.limit !== undefined
+					? "--limit"
+					: undefined;
 	if (remoteOnlyFlag && (!useRemote || issueId)) {
 		fail(
 			"usage",
 			issueId
 				? `${remoteOnlyFlag} only applies to searches, not to a single issue.`
-				: `${remoteOnlyFlag} needs --remote: the local cache holds neither creators nor issues outside the cycle.`,
+				: remoteOnlyFlag === "--limit"
+					? "--limit needs --remote."
+					: `${remoteOnlyFlag} needs --remote: the local cache holds neither creators nor issues outside the cycle.`,
 		);
 	}
 
@@ -546,6 +589,7 @@ Examples:
 				: resolveAssigneeScope(filters.assignee, userEmails);
 		let tasks: ListedTask[];
 		let truncated = false;
+		let unmatched: string[] = [];
 
 		if (useRemote) {
 			const config = await loadConfig();
@@ -563,7 +607,7 @@ Examples:
 				creator = resolved;
 			}
 			console.error(`Searching issues from ${sourceName}...`);
-			({ tasks, truncated } = await searchIssuesFromRemote(
+			({ tasks, truncated, unmatched } = await searchIssuesFromRemote(
 				filters,
 				scope,
 				creator,
@@ -604,6 +648,7 @@ Examples:
 			tickets: tasks.map(ticketData),
 			count: tasks.length,
 			...(useRemote ? { truncated } : {}),
+			...(unmatched.length > 0 ? { unmatched } : {}),
 		});
 		return;
 	}

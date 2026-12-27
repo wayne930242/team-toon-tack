@@ -436,6 +436,7 @@ ttt done MP-123 MP-124 --message 'Merged'    # 兩張票共用一則說明
 ttt done MP-123 --from-remote                 # 略過快取，或直接從 Todo 完成
 ttt done MP-123 --commit 1a2b3c4 --repo ~/projects/app  # 記下另一個工作副本裡較早的 commit
 ttt done MP-123 --force                       # 完成仍在工單上的票
+ttt done --list closes.json                   # 多張票，各附自己的 commit 和說明
 ```
 
 不用 `--from-remote` 時，除非票已符合略過條件，否則必須在進行中；用 `--from-remote` 可以直接完成 Todo 的票，不必先轉為 In Progress。
@@ -448,6 +449,21 @@ ttt done MP-123 --force                       # 完成仍在工單上的票
 每張票都有一行結果；驗證通過後，單張票的失敗不會中斷其餘票，但只要有失敗，結束代碼就不為零。
 加上 `--message` 時，結束代碼為 0 代表來源上已有完成留言；若狀態已移動但留言失敗，`done` 會回報 `the completion comment is missing` 並以 3 結束，重跑時只會補貼一次留言。
 列車合併後若要整批結案，請用 [`ttt order`](#ttt-order)。
+在 Linear 上，最後一張未結的子票結案時若連帶移動了母票，該子票的結果行會寫出母票。
+
+`--list <file|->` 從檔案或 stdin 讀取 JSON 陣列，適合每張票各有 commit、儲存庫或說明的情況：
+
+```json
+[
+  { "id": "MP-123", "commit": "1a2b3c4", "repo": "apps/web", "message": "Fixed the redirect" },
+  { "id": "MP-124", "message": "Shipped in 1.2.0" }
+]
+```
+
+只有 `id` 必填；`repo` 以目前目錄為準，省略時就是目前目錄。`commit` 記在完成留言裡，所以必須同時提供 `message`。
+每張票都直接從來源讀取，與 `--from-remote` 相同，不必先領票。
+清單格式錯誤或重複列出同一張票時，會在任何變更前以 2 結束。
+之後每張票各自處理：找不到、仍由工單持有或被來源拒絕的票會列為失敗，其餘照常結案，結束代碼不為零。
 本機工單仍持有的票（工單未結案，票在進行中或審查中，已交接的唯讀副本也算）會在任何變更前被拒絕：這種票由工單的寫入者在合併後用 `ttt order close` 結案。`--force` 會照樣完成，並印出警告。
 
 ### `ttt status`
@@ -479,6 +495,7 @@ ttt show --remote --status Backlog --user me          # 找指派給你的 Backl
 ttt show --remote --any-cycle --creator me             # 找你建立的票，不限週期
 ttt show --remote --query "print layout" --status Done  # 用關鍵字找已完成的票
 ttt show --remote --any-cycle --user any --status Todo --priority urgent,high --json
+ttt show --remote --query "map marker" --status Closed --limit 20  # GitHub 或 GitLab：找已關閉的 issue，最多 20 張
 ```
 
 遠端搜尋預設只查目前週期、設定的負責人，以及 Todo／In Progress；`--status` 與 `--user` 可分別取代對應的篩選條件。
@@ -489,8 +506,11 @@ ttt show --remote --any-cycle --user any --status Todo --priority urgent,high --
 查 Linear 清單時，加上 `--json` 可讀取到期日（若有設定）、子票狀態，以及仍在阻擋這張票的票號。
 若清單或個別票的資料超過上限，ttt 會發出警告，並將 `data.truncated` 設為 `true`。
 
-`--remote --query <text>` 會搜尋 `config.teams` 中所有 Linear 團隊的票，按標題與描述比對，不限週期、狀態或負責人。
+`--remote --query <text>` 會在來源搜尋標題與描述，不限週期、狀態或負責人：Linear 搜尋 `config.teams` 中的所有團隊，GitHub 和 GitLab 搜尋設定的儲存庫或專案，已關閉的 issue 也包括在內。Trello 和本機看板不支援。
+GitHub 的搜尋索引可能比剛建立或修改的 issue 慢一點。
 可加上 `--label`、`--status`、`--user`、`--priority` 或 `--creator` 縮小範圍。
+`--limit <n>` 讓遠端搜尋最多回傳 `n` 張票，還有其他符合的票時會發出警告。
+`--status` 或 `--label` 的名稱在來源找不到對應時，`--json` 的 `data.unmatched` 會指出這個名稱，並列出可用的名稱。
 `--creator` 和 `--any-cycle` 都須搭配 `--remote`；`--creator` 僅支援 Linear，接受 `me`、電子郵件地址或姓名。
 有 `--creator` 而沒有 `--user` 時，不會按負責人篩選。
 `--status Backlog` 會解除遠端的週期限制；Trello 沒有週期，`--any-cycle` 對它沒有作用。
@@ -632,7 +652,8 @@ ttt edit MP-123 --estimate 3 --blocks MP-124 --blocked-by MP-120 --related MP-12
 ```
 
 省略 ID 時，會修改目前的任務。
-`--label` 會取代現有標籤；關聯參數會新增關聯，多個 ID 用半形逗號分隔。
+`--label` 會取代現有標籤。設定裡沒有的名稱會略過並警告；加上 `--strict-labels` 則改到來源查詢，仍找不到就拒絕修改。
+關聯參數會新增關聯，多個 ID 用半形逗號分隔。
 Trello 不支援任務關聯或來源的估計點數。
 
 ### `ttt cancel`
@@ -755,7 +776,7 @@ ttt capabilities --toon   # 同樣內容，輸出為一份 TOON 文件
 ```
 
 它只讀已安裝的版本與工作區設定，不連到任務來源，也不寫入檔案。
-`--toon` 印出 `ttt`（版本）、`features`（`capabilities`、`show-toon`、`comment-file`、`comment-read`、`attachments`、`handoff`、`json`、`risk-declaration`、`work-store`、`create-item`、`list-fields`）、`sources`，以及 `workspace`：來源、forge 上的專案、代碼與 `auth`，還有來源的能力（`claims`、`reviews`、`cancels` 等）。不在工作區內時，`workspace` 為 `null`。
+`--toon` 印出 `ttt`（版本）、`features`（`capabilities`、`show-toon`、`comment-file`、`comment-read`、`attachments`、`handoff`、`json`、`risk-declaration`、`work-store`、`create-item`、`list-fields`、`source-search`、`done-list`、`strict-labels`）、`sources`，以及 `workspace`：來源、forge 上的專案、代碼與 `auth`，還有來源的能力（`claims`、`reviews`、`cancels` 等）。不在工作區內時，`workspace` 為 `null`。
 
 ## 設定
 

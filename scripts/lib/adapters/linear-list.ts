@@ -194,7 +194,7 @@ export async function listLinearIssues(
 		if (options.assigneeEmails?.length)
 			filter.assignee = { email: { in: options.assigneeEmails } };
 	}
-	const cap = (!search ? options.limit : undefined) ?? MAX_FETCHED_ISSUES;
+	const cap = options.limit ?? MAX_FETCHED_ISSUES;
 	const excluded = new Set(search ? [] : options.excludeLabels);
 	const matches: SourceIssue[] = [];
 	let after: string | undefined;

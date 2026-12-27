@@ -5,6 +5,7 @@
  * Entry point that delegates to source-specific completion handlers
  */
 
+import { readFileSync } from "node:fs";
 import { createAdapter, sourceCapabilities } from "./lib/adapters/index.js";
 import {
 	crossSourceOf,
@@ -19,6 +20,7 @@ import {
 	parseArgs,
 	printHelp,
 } from "./lib/done/index.js";
+import { type DoneListEntry, parseDoneList } from "./lib/done/list.js";
 import {
 	describeNotInProgress,
 	syncUntilStatus,
@@ -40,7 +42,7 @@ import { describeHeld, holdingOrder } from "./lib/order/holding.js";
 import { sourceIssueToTask } from "./lib/remote-task.js";
 import { getStatusTransitions } from "./lib/status-helpers.js";
 import { fetchIssueDetail, syncSingleIssue } from "./lib/sync/single.js";
-import { resolveTicketInputs } from "./lib/ticket-input.js";
+import { parseTicketId, resolveTicketInputs } from "./lib/ticket-input.js";
 import {
 	type Config,
 	type CycleData,
@@ -55,7 +57,12 @@ import {
 } from "./utils.js";
 
 /** What `ttt done` did with one requested ticket. */
-type DoneOutcome =
+type DoneOutcome = {
+	/** The parent ticket that moved along with it */
+	parent?: CompletionResult["parent"];
+	/** `--list`: the commit recorded for this ticket */
+	commit?: string;
+} & (
 	| { id: string; kind: "done"; task: Task; status?: string }
 	| {
 			id: string;
@@ -63,7 +70,8 @@ type DoneOutcome =
 			status: string;
 			task: Task;
 	  }
-	| { id: string; kind: "failed"; reason: string; code: ErrorCode };
+	| { id: string; kind: "failed"; reason: string; code: ErrorCode }
+);
 
 interface DoneRun {
 	config: Config;
@@ -94,6 +102,12 @@ function failedItems(
 
 /** One outcome as `--json` reports it. */
 function outcomeData(outcome: DoneOutcome) {
+	const { parent, commit } = outcome;
+	const extra = { ...(parent && { parent }), ...(commit && { commit }) };
+	return { ...outcomeFields(outcome), ...extra };
+}
+
+function outcomeFields(outcome: DoneOutcome) {
 	switch (outcome.kind) {
 		case "done":
 			return {
@@ -289,12 +303,15 @@ async function completeTask(task: Task, run: DoneRun): Promise<DoneOutcome> {
 		if (!completionResult.success) {
 			// Failed before the status moved: by its cause; after it, with
 			// the comment missing: a refusal (the handler says which)
-			return failed(
-				task.id,
-				completionResult.message ||
-					`Failed to update remote status for ${task.id}.`,
-				completionResult.errorCode,
-			);
+			return {
+				...failed(
+					task.id,
+					completionResult.message ||
+						`Failed to update remote status for ${task.id}.`,
+					completionResult.errorCode,
+				),
+				...(completionResult.parent && { parent: completionResult.parent }),
+			};
 		}
 	} else if (statusSource === "local") {
 		const sourceName = getSourceName(config);
@@ -357,7 +374,13 @@ async function completeTask(task: Task, run: DoneRun): Promise<DoneOutcome> {
 		}
 	}
 
-	return { id: task.id, kind: "done", task, status: completionResult?.status };
+	return {
+		id: task.id,
+		kind: "done",
+		task,
+		status: completionResult?.status,
+		...(completionResult?.parent && { parent: completionResult.parent }),
+	};
 }
 
 /**
@@ -396,7 +419,7 @@ async function ensureCompletionComment(
 function describeOutcome(outcome: DoneOutcome): string {
 	switch (outcome.kind) {
 		case "done":
-			return `✅ ${outcome.id} → ${outcome.status ?? "completed"}`;
+			return `✅ ${outcome.id} → ${outcome.status ?? "completed"}${outcome.parent ? ` (parent ${outcome.parent.id} → ${outcome.parent.status})` : ""}`;
 		case "already-done":
 			return `⏭️ ${outcome.id} already ${outcome.status} (skipped)`;
 		case "failed":
@@ -424,6 +447,146 @@ function printSingleSummary(
 	console.log(`\n🎉 任務完成！`);
 }
 
+function printBatchSummary(outcomes: DoneOutcome[]): void {
+	console.log(`\n${"═".repeat(50)}`);
+	for (const outcome of outcomes) {
+		console.log(describeOutcome(outcome));
+	}
+	const count = (kind: DoneOutcome["kind"]) =>
+		outcomes.filter((o) => o.kind === kind).length;
+	console.log(
+		`\nDone: ${count("done")}, already done: ${count("already-done")}, failed: ${count("failed")}`,
+	);
+}
+
+/** A run with a failed ticket exits by the batch's code, its result kept. */
+function exitOnFailures(outcomes: DoneOutcome[]): void {
+	const failures = failedItems(outcomes);
+	if (failures.length === 0) return;
+	exitAs(
+		batchCode(failures.map((item) => item.code)),
+		`Failed: ${failures.map((item) => item.id).join(", ")}`,
+		{ items: failures },
+	);
+}
+
+/**
+ * The work store follows the source: a ticket closed there (by this run or
+ * before it) ends its record. In local mode the source is not written until
+ * 'sync --update', and the sync that reads it closed ends it.
+ */
+async function endRecords(
+	outcomes: DoneOutcome[],
+	config: Config,
+	localConfig: LocalConfig,
+): Promise<void> {
+	if ((localConfig.status_source || "remote") !== "remote") return;
+	await recordCloses(
+		config,
+		localConfig,
+		outcomes.flatMap((o) =>
+			(o.kind === "done" && o.status) || o.kind === "already-done"
+				? [taskFacts(o.task, config, localConfig, { status: o.status })]
+				: [],
+		),
+	);
+}
+
+/** Close one entry of `--list`, under the guards a named ticket passes. */
+async function closeEntry(
+	entry: DoneListEntry,
+	config: Config,
+	localConfig: LocalConfig,
+	force: boolean,
+): Promise<DoneOutcome> {
+	const parsed = parseTicketId(config, entry.id);
+	if (!parsed.ok) return failed(entry.id, parsed.reason, "usage");
+	const commit = entry.commit
+		? getLatestCommit({ ref: entry.commit, cwd: entry.repo })
+		: null;
+	if (entry.commit && !commit) {
+		return failed(
+			parsed.id,
+			`Cannot read commit ${entry.commit} from ${entry.repo ?? "the current directory"}; ${parsed.id} was not changed.`,
+			"not_found",
+		);
+	}
+	const run: DoneRun = {
+		config,
+		localConfig,
+		data: null,
+		fromRemote: true,
+		commit,
+		promptMessage: entry.message ?? "",
+	};
+	const resolved = await resolveTask(parsed.id, run);
+	const id = "task" in resolved ? resolved.task.id : resolved.outcome.id;
+	if ("outcome" in resolved && resolved.outcome.kind === "failed") {
+		return resolved.outcome;
+	}
+	const order = await holdingOrder(id);
+	if (order && !force) {
+		return failed(
+			id,
+			`${describeHeld(order, id)} Pass --force to complete it anyway.`,
+		);
+	}
+	if (order) {
+		console.error(
+			`⚠️ ${describeHeld(order, id)} Completing it anyway (--force).`,
+		);
+	}
+	const crossed = await crossSourceOf(config, id, "close");
+	if (crossed) return failed(id, crossed);
+
+	const outcome =
+		"task" in resolved
+			? await completeTask(resolved.task, run)
+			: resolved.outcome.kind === "already-done"
+				? await ensureCompletionComment(resolved.outcome, run)
+				: resolved.outcome;
+	return { ...outcome, ...(commit && { commit: commit.fullHash }) };
+}
+
+/**
+ * `ttt done --list`: each ticket on its own, in the order given. A ticket's
+ * failure is its result, and the next one still runs; each record ends as
+ * its ticket closes, so a run cut short leaves nothing behind.
+ */
+async function doneList(
+	file: string,
+	config: Config,
+	localConfig: LocalConfig,
+	force: boolean,
+): Promise<void> {
+	let text: string;
+	try {
+		text = readFileSync(file === "-" ? 0 : file, "utf8");
+	} catch (error) {
+		const { message } = classify(error);
+		fail("not_found", `Cannot read --list ${file}: ${message}`, { file });
+	}
+	const entries = parseDoneList(text, (id) => {
+		const parsed = parseTicketId(config, id);
+		return parsed.ok ? parsed.id : id;
+	});
+	const outcomes: DoneOutcome[] = [];
+	for (const entry of entries) {
+		let outcome: DoneOutcome;
+		try {
+			outcome = await closeEntry(entry, config, localConfig, force);
+		} catch (error) {
+			const { code, message } = classify(error);
+			outcome = failed(entry.id, message, code);
+		}
+		outcomes.push(outcome);
+		await endRecords([outcome], config, localConfig);
+	}
+	printBatchSummary(outcomes);
+	result({ tickets: outcomes.map(outcomeData), commit: null, message: null });
+	exitOnFailures(outcomes);
+}
+
 async function doneJob() {
 	const args = process.argv.slice(2);
 
@@ -438,11 +601,13 @@ async function doneJob() {
 		fromRemote,
 		commit: commitRef,
 		repo,
+		list,
 		force,
 	} = parseArgs(args);
 
 	const config = await loadConfig();
 	const localConfig = await loadLocalConfig();
+	if (list !== undefined) return doneList(list, config, localConfig, force);
 	const data = await loadCycleData();
 
 	let issueIds = resolveTicketInputs(config, argIssueIds);
@@ -567,20 +732,7 @@ async function doneJob() {
 		}
 	}
 
-	// The work store follows the source: a ticket closed there (by this run
-	// or before it) ends its record. In local mode the source is not
-	// written until 'sync --update', and the sync that reads it closed ends it
-	if ((localConfig.status_source || "remote") === "remote") {
-		await recordCloses(
-			config,
-			localConfig,
-			outcomes.flatMap((o) =>
-				(o.kind === "done" && o.status) || o.kind === "already-done"
-					? [taskFacts(o.task, config, localConfig, { status: o.status })]
-					: [],
-			),
-		);
-	}
+	await endRecords(outcomes, config, localConfig);
 
 	if (outcomes.length === 1) {
 		const [outcome] = outcomes;
@@ -590,15 +742,7 @@ async function doneJob() {
 			console.log(describeOutcome(outcome));
 		}
 	} else {
-		console.log(`\n${"═".repeat(50)}`);
-		for (const outcome of outcomes) {
-			console.log(describeOutcome(outcome));
-		}
-		const count = (kind: DoneOutcome["kind"]) =>
-			outcomes.filter((o) => o.kind === kind).length;
-		console.log(
-			`\nDone: ${count("done")}, already done: ${count("already-done")}, failed: ${count("failed")}`,
-		);
+		printBatchSummary(outcomes);
 	}
 
 	result({
@@ -613,14 +757,7 @@ async function doneJob() {
 			: null,
 		message: promptMessage || null,
 	});
-	const failures = failedItems(outcomes);
-	if (failures.length > 0) {
-		exitAs(
-			batchCode(failures.map((item) => item.code)),
-			`Failed: ${failures.map((item) => item.id).join(", ")}`,
-			{ items: failures },
-		);
-	}
+	exitOnFailures(outcomes);
 }
 
 doneJob().catch(reportError);

@@ -108,7 +108,11 @@ test("upstream_strict keeps Done when the parent moves to testing", async () => 
 	);
 
 	assert.deepEqual(writes, ["Done"]);
-	assert.deepEqual(result, { success: true, status: "Done" });
+	assert.deepEqual(result, {
+		success: true,
+		status: "Done",
+		parent: { id: "PM-9", status: "Testing" },
+	});
 });
 
 test("upstream_not_strict without a parent still ends in Done", async () => {

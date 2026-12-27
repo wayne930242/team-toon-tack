@@ -29,6 +29,7 @@ const FORGE_OFF = {
 	priorities: false,
 	multiAssignee: true,
 	linearConfig: false,
+	textSearch: true,
 	pullDescriptions: true,
 };
 
@@ -54,6 +55,9 @@ test("ttt capabilities --toon names the version, features, sources, and the work
 			"work-store",
 			"create-item",
 			"list-fields",
+			"source-search",
+			"done-list",
+			"strict-labels",
 		],
 		sources: ["linear", "trello", "local", "github", "gitlab"],
 		workspace: {

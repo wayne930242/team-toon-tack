@@ -160,30 +160,38 @@ export class GitLabAdapter implements TaskSourceAdapter {
 	}
 
 	/**
-	 * Plain issues by status, label, and assignee username; other issue
-	 * types are dropped. Every page is read, up to `limit` issues.
+	 * Plain issues by status, label, assignee username, and text in the title
+	 * or description; other issue types are dropped. Every page is read, up
+	 * to `limit` issues.
 	 */
 	async getIssues(options: GetIssuesOptions): Promise<SourceIssue[]> {
-		const { closedWanted, keep, onlyAssignee, limit } = forgeIssueFilter(
-			options,
-			forgeStatuses(this.labels),
-		);
+		const filter = forgeIssueFilter(options, forgeStatuses(this.labels));
+		const { state, onlyAssignee, unassigned, onlyLabel } = filter;
 		const plain = (raw: GlIssue) => (raw.issue_type ?? "issue") === "issue";
 		const matching = (items: GlIssue[]) =>
 			items
 				.filter(plain)
 				.map((raw) => this.toIssue(raw))
-				.filter(keep);
-		const byAssignee = onlyAssignee
-			? `&assignee_username=${encodeURIComponent(onlyAssignee)}`
-			: "";
+				.filter(filter.keep);
+		const query = [
+			`state=${state === "open" ? "opened" : state}`,
+			"issue_type=issue",
+			...(onlyAssignee
+				? [`assignee_username=${encodeURIComponent(onlyAssignee)}`]
+				: []),
+			...(unassigned ? ["assignee_id=None"] : []),
+			...(onlyLabel ? [`labels=${encodeURIComponent(onlyLabel)}`] : []),
+			...(options.text
+				? [`search=${encodeURIComponent(options.text)}`, "in=title,description"]
+				: []),
+		].join("&");
 		const raw = await fetchAllPages<GlIssue>(
 			this.transport,
-			`${this.base}/issues?state=${closedWanted ? "all" : "opened"}&issue_type=issue${byAssignee}`,
+			`${this.base}/issues?${query}`,
 			"listing issues",
-			{ until: (items) => matching(items).length >= limit },
+			{ until: (items) => filter.enough(matching(items).length) },
 		);
-		return matching(raw).slice(0, limit);
+		return filter.take(matching(raw));
 	}
 
 	/**

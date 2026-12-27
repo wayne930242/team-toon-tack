@@ -7,8 +7,9 @@
  */
 import type { UserConfig } from "../../utils.js";
 import type { ForgeClaimIssue } from "./forge/claim.js";
+import { GITHUB_SEARCH_CAP, githubSearchQuery } from "./forge/github-search.js";
 import { ForgeLabelApi } from "./forge/labels.js";
-import { forgeIssueFilter } from "./forge/list.js";
+import { type ForgeIssueFilter, forgeIssueFilter } from "./forge/list.js";
 import {
 	type ForgeLabels,
 	forgeStatuses,
@@ -30,6 +31,7 @@ import {
 	assigneeLogins,
 	type GhComment,
 	type GhIssue,
+	type GhSearchPage,
 	type GhUser,
 	labelName,
 } from "./github-types.js";
@@ -164,26 +166,74 @@ export class GitHubAdapter implements TaskSourceAdapter {
 	}
 
 	/**
-	 * Issues by status, label, and assignee login; pull requests are
+	 * Issues by status, label, assignee login, and text; pull requests are
 	 * dropped. Every page is read, up to `limit` issues.
 	 */
 	async getIssues(options: GetIssuesOptions): Promise<SourceIssue[]> {
-		const { closedWanted, keep, onlyAssignee, limit } = forgeIssueFilter(
-			options,
-			forgeStatuses(this.labels),
-		);
+		const filter = forgeIssueFilter(options, forgeStatuses(this.labels));
 		const matching = (items: GhIssue[]) =>
-			items.map((raw) => this.toIssue(raw)).filter(keep);
-		const byAssignee = onlyAssignee
-			? `&assignee=${encodeURIComponent(onlyAssignee)}`
-			: "";
+			items.map((raw) => this.toIssue(raw)).filter(filter.keep);
+		const until = (items: GhIssue[]) => filter.enough(matching(items).length);
+		if (options.text) {
+			const found = await this.searchText(options.text, filter, until);
+			if (found.cut && !filter.enough(matching(found.items).length)) {
+				options.onTruncated?.(found.cut);
+			}
+			return filter.take(matching(found.items));
+		}
+		const { state, onlyAssignee, unassigned, onlyLabel } = filter;
+		const assignee = onlyAssignee ?? (unassigned ? "none" : undefined);
+		const query = [
+			`state=${state}`,
+			...(assignee ? [`assignee=${encodeURIComponent(assignee)}`] : []),
+			...(onlyLabel ? [`labels=${encodeURIComponent(onlyLabel)}`] : []),
+		].join("&");
 		const raw = await fetchAllPages<GhIssue>(
 			this.transport,
-			`${this.base}/issues?state=${closedWanted ? "all" : "open"}${byAssignee}`,
+			`${this.base}/issues?${query}`,
 			"listing issues",
-			{ until: (items) => matching(items).length >= limit },
+			{ until },
 		);
-		return matching(raw).slice(0, limit);
+		return filter.take(matching(raw));
+	}
+
+	/**
+	 * Issues of the repo whose title or body holds `text`, through GitHub's
+	 * search API. Its index lags a write by moments, and it serves 1000
+	 * results at most: `cut` says when some are missing.
+	 */
+	private async searchText(
+		text: string,
+		filter: ForgeIssueFilter,
+		until: (items: GhIssue[]) => boolean,
+	): Promise<{ items: GhIssue[]; cut?: string }> {
+		const q = githubSearchQuery({
+			project: this.repo.project,
+			text,
+			state: filter.state,
+			assignee: filter.onlyAssignee,
+			unassigned: filter.unassigned,
+			label: filter.onlyLabel,
+		});
+		let cut: string | undefined;
+		const items = await fetchAllPages<GhIssue>(
+			this.transport,
+			`search/issues?q=${encodeURIComponent(q)}&sort=created&order=desc`,
+			"searching issues",
+			{
+				listOf: (body) => {
+					const page = body as GhSearchPage;
+					if (page.total_count > GITHUB_SEARCH_CAP) {
+						cut = `GitHub serves the first ${GITHUB_SEARCH_CAP} of ${page.total_count} results; narrow the search.`;
+					} else if (page.incomplete_results) {
+						cut = "GitHub's search timed out before it read every issue.";
+					}
+					return page.items;
+				},
+				until: (all) => all.length >= GITHUB_SEARCH_CAP || until(all),
+			},
+		);
+		return { items, cut };
 	}
 
 	/**

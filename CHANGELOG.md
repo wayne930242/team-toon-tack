@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- `ttt show --remote --query` now searches GitHub and GitLab issues by title and description, closed ones included, and combines with `--status`, `--label` and `--user`. The forge does the filtering where it can. Check `ttt capabilities` for `source-search`.
+- `ttt show --remote --query` 現在也能搜尋 GitHub 和 GitLab issue 的標題與描述，包括已關閉的 issue，並可搭配 `--status`、`--label` 和 `--user`；能由平台篩選的條件都交給平台處理。可用 `ttt capabilities` 確認是否支援 `source-search`。
+- `ttt show --remote --limit <n>` caps a list and says when more match. In `--json`, `data.unmatched` names a status or label the source does not have.
+- `ttt show --remote --limit <n>` 限制清單筆數，還有其他符合的票時會提示。`--json` 的 `data.unmatched` 會指出來源沒有的狀態或標籤名稱。
+- `ttt done --list <file|->` closes several tickets, each with its own commit, repository and message, whether or not anyone claimed them. One failure does not stop the others. Check for `done-list`.
+- `ttt done --list <file|->` 一次結案多張票，每張各附 commit、儲存庫和說明，沒人領過的票也可以；一張失敗不影響其他票。可確認是否支援 `done-list`。
+- `ttt done` names the Linear parent that moved with its last child (`tickets[].parent` in `--json`).
+- 最後一張子票結案時若連帶移動了 Linear 母票，`ttt done` 會寫出該母票（`--json` 的 `tickets[].parent`）。
+- `ttt edit --strict-labels` refuses an edit whose `-l` names an unknown label. Without it, the label is still skipped with a warning.
+- `ttt edit --strict-labels` 遇到 `-l` 指定不存在的標籤時會拒絕修改；不加時仍會略過該標籤並警告。
+
 ## 4.3.0
 
 - On a second machine with the same login, `ttt claim` reports “already yours” and sets `data.reclaimed: true` rather than counting the ticket as a new claim.

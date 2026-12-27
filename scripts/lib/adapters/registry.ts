@@ -64,6 +64,12 @@ export interface SourceCapabilities {
 	multiAssignee: boolean;
 	/** `ttt config teams|filters|status` (Linear teams and workflow states) apply */
 	linearConfig: boolean;
+	/**
+	 * `ttt show --remote --query` searches titles and descriptions there. Such
+	 * a source applies every list filter itself, so `--limit` can stop its
+	 * paging; the others answer their whole board
+	 */
+	textSearch: boolean;
 	/** Pull or merge request descriptions hold work orders (`export --to-pr`) */
 	pullDescriptions: boolean;
 }
@@ -102,7 +108,11 @@ export interface SourceEntry {
 	capabilitiesOf: (config: Config) => SourceCapabilities;
 	/** The adapter every command reaches the source through */
 	createAdapter: (config: Config) => TaskSourceAdapter;
-	/** Search titles and descriptions across configured teams, when supported. */
+	/**
+	 * Search titles and descriptions across configured teams, for a source
+	 * whose search is another call than its list; a forge's adapter takes the
+	 * text in getIssues
+	 */
 	searchText?: (options: IssueTextSearch) => Promise<SourceIssue[]>;
 	/** The init flow, loaded when `ttt init` runs */
 	loadInit: () => Promise<InitFlow>;
@@ -244,6 +254,7 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 			priorities: true,
 			multiAssignee: false,
 			linearConfig: true,
+			textSearch: true,
 			pullDescriptions: false,
 		}),
 		createAdapter: () => new LinearAdapter(),
@@ -276,6 +287,7 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 			priorities: true,
 			multiAssignee: false,
 			linearConfig: false,
+			textSearch: false,
 			pullDescriptions: false,
 		}),
 		createAdapter: trelloAdapter,
@@ -309,6 +321,7 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 			priorities: true,
 			multiAssignee: false,
 			linearConfig: false,
+			textSearch: false,
 			pullDescriptions: false,
 		}),
 		createAdapter: (config) => new LocalAdapter(config),

@@ -63,12 +63,19 @@ export function expectOk(
 	);
 }
 
-/** Every item of a paged list: `per_page=100&page=n` until a short page. */
+/**
+ * Every item of a paged list: `per_page=100&page=n` until a short page.
+ * `listOf` takes the items out of an answer that is not a plain list.
+ */
 export async function fetchAllPages<T>(
 	transport: ForgeTransport,
 	path: string,
 	what: string,
-	options: { pageSize?: number; until?: (items: T[]) => boolean } = {},
+	options: {
+		pageSize?: number;
+		until?: (items: T[]) => boolean;
+		listOf?: (body: unknown) => unknown;
+	} = {},
 ): Promise<T[]> {
 	const pageSize = options.pageSize ?? 100;
 	const separator = path.includes("?") ? "&" : "?";
@@ -78,7 +85,8 @@ export async function fetchAllPages<T>(
 			"GET",
 			`${path}${separator}per_page=${pageSize}&page=${page}`,
 		);
-		const body = expectOk(response, what, transport.forge);
+		const answer = expectOk(response, what, transport.forge);
+		const body = options.listOf ? options.listOf(answer) : answer;
 		if (!Array.isArray(body)) {
 			throw new Error(
 				`${transport.forge} API answered ${what} with a non-list body.`,

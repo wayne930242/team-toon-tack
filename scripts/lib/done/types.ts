@@ -15,6 +15,8 @@ export interface DoneArgs {
 	commit?: string;
 	/** Git repository to read the commit from */
 	repo?: string;
+	/** `--list`: a file, or `-` for stdin, naming each ticket with its own options */
+	list?: string;
 	/** Complete a ticket an unclosed local work order holds anyway */
 	force: boolean;
 }
@@ -32,14 +34,18 @@ export interface CompletionContext {
  * exit-code table (a failure before the status write by its cause; a
  * missing comment after the status moved is a refusal).
  */
-export type CompletionResult =
+export type CompletionResult = {
+	/** The parent ticket this completion moved, and to which status */
+	parent?: { id: string; status: string };
+} & (
 	| { success: true; status?: string; message?: string }
 	| {
 			success: false;
 			status?: string;
 			message: string;
 			errorCode: ErrorCode;
-	  };
+	  }
+);
 
 export interface ParentUpdateResult {
 	success: boolean;

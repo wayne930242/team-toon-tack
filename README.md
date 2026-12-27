@@ -435,6 +435,7 @@ ttt done MP-123 MP-124 --message 'Merged'    # Use one message for both tickets
 ttt done MP-123 --from-remote                 # Bypass the cache or complete directly from Todo
 ttt done MP-123 --commit 1a2b3c4 --repo ~/projects/app  # Record an earlier commit in another checkout
 ttt done MP-123 --force                       # Complete a ticket a work order still holds
+ttt done --list closes.json                   # Several tickets, each with its own commit and message
 ```
 
 Without `--from-remote`, tickets must be in progress unless they qualify for a skip; `--from-remote` can complete a Todo ticket without an intermediate In Progress transition.
@@ -447,6 +448,21 @@ Tickets already done, or already at the testing status under `strict_review`, ar
 Each ticket gets a result line; after validation, a failing ticket does not stop the rest, and any failure gives a nonzero exit code.
 With `--message`, exit 0 means the completion comment exists at the source; if the status moved but the comment failed, `done` reports `the completion comment is missing` and exits 3, and a rerun posts the comment once.
 Use [`ttt order`](#ttt-order) to close an entire train batch after merge.
+On Linear, a parent that moves because its last open child closed is named on that child's result line.
+
+`--list <file|->` reads a JSON array from a file or stdin, for tickets that each have their own commit, repository, or message:
+
+```json
+[
+  { "id": "MP-123", "commit": "1a2b3c4", "repo": "apps/web", "message": "Fixed the redirect" },
+  { "id": "MP-124", "message": "Shipped in 1.2.0" }
+]
+```
+
+Only `id` is required; `repo` is relative to the current directory and defaults to it, and a `commit` needs a `message`, because the completion comment records it.
+Each ticket is read at the source, as with `--from-remote`, so none needs a claim.
+A malformed list, or one that names a ticket twice, exits 2 before anything changes.
+After that each ticket stands alone: one that is unknown, held by a work order, or refused by the source is reported as failed, the rest still close, and the exit code is nonzero.
 A ticket that a work order on this machine still holds (in progress or in review, the order not closed, a handed-off copy included) is refused before anything moves: the order's writer closes it after the merge with `ttt order close`. `--force` completes it anyway, with a warning.
 
 ### `ttt status`
@@ -478,6 +494,7 @@ ttt show --remote --status Backlog --user me          # Find your assigned backl
 ttt show --remote --any-cycle --creator me             # Find tickets you created across cycles
 ttt show --remote --query "print layout" --status Done  # Search completed tickets by keyword
 ttt show --remote --any-cycle --user any --status Todo --priority urgent,high --json
+ttt show --remote --query "map marker" --status Closed --limit 20  # GitHub or GitLab: closed issues, 20 at most
 ```
 
 Remote searches default to the current cycle, configured assignee, and Todo/In Progress; `--status` and `--user` override their respective filters.
@@ -488,8 +505,11 @@ Priorities are `0`/`none`, `1`/`urgent`, `2`/`high`, `3`/`medium`, and `4`/`low`
 Linear lists include due dates where set, child statuses, and open blockers in `--json`.
 A warning and `data.truncated: true` mean the list or a ticket’s details hit a limit.
 
-`--remote --query <text>` searches Linear titles and descriptions across all teams in `config.teams`, regardless of cycle, status or assignee.
+`--remote --query <text>` searches titles and descriptions at the source, regardless of cycle, status or assignee: on Linear across all teams in `config.teams`, on GitHub and GitLab in the configured repository or project, closed issues included. Trello and the local board refuse it.
+GitHub's search index can lag a new or edited issue by a moment.
 Add `--label`, `--status`, `--user`, `--priority` or `--creator` to narrow the results.
+`--limit <n>` returns at most `n` tickets from a remote search and warns when more match.
+If a `--status` or `--label` name matches nothing at the source, `data.unmatched` in `--json` says so and lists the names there are.
 `--creator` and `--any-cycle` require `--remote`; `--creator` is Linear-only and accepts `me`, an email, or a name.
 With `--creator` and no `--user`, the search is not scoped by assignee.
 `--status Backlog` lifts the remote cycle filter; `--any-cycle` has no effect on Trello, which has no cycles.
@@ -631,7 +651,8 @@ ttt edit MP-123 --estimate 3 --blocks MP-124 --blocked-by MP-120 --related MP-12
 ```
 
 Without an ID, edits apply to the current task.
-`--label` replaces existing labels; relation flags add links and take comma-separated IDs.
+`--label` replaces existing labels. A name missing from the config is skipped with a warning; add `--strict-labels` to look it up at the source and refuse the edit if it is not there either.
+Relation flags add links and take comma-separated IDs.
 Trello does not support relations or source estimate points.
 
 ### `ttt cancel`
@@ -754,7 +775,7 @@ ttt capabilities --toon   # The same as one TOON document
 ```
 
 It reads the installed version and workspace settings without contacting the source or writing files.
-`--toon` prints `ttt` (the version), `features` (`capabilities`, `show-toon`, `comment-file`, `comment-read`, `attachments`, `handoff`, `json`, `risk-declaration`, `work-store`, `create-item`, `list-fields`), `sources`, and `workspace`: the source, its project, key, and `auth` on a forge, and its capabilities (`claims`, `reviews`, `cancels`, and the rest). Outside a workspace, `workspace` is `null`.
+`--toon` prints `ttt` (the version), `features` (`capabilities`, `show-toon`, `comment-file`, `comment-read`, `attachments`, `handoff`, `json`, `risk-declaration`, `work-store`, `create-item`, `list-fields`, `source-search`, `done-list`, `strict-labels`), `sources`, and `workspace`: the source, its project, key, and `auth` on a forge, and its capabilities (`claims`, `reviews`, `cancels`, and the rest). Outside a workspace, `workspace` is `null`.
 
 ## Configuration
 

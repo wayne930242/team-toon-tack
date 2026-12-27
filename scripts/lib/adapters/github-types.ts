@@ -28,6 +28,14 @@ export interface GhIssue {
 	created_at?: string;
 }
 
+/** One page of `GET /search/issues`. */
+export interface GhSearchPage {
+	total_count: number;
+	/** GitHub stopped the search before it read every issue */
+	incomplete_results?: boolean;
+	items: GhIssue[];
+}
+
 export interface GhComment {
 	id: number;
 	body?: string | null;

@@ -232,6 +232,61 @@ function answerWrite(
 	return issueWrite(state, method, issuePath[1], issuePath[2] ?? "", body);
 }
 
+/** A double-quoted phrase, a qualifier with a quoted or bare value, or a word. */
+const SEARCH_TOKEN = /"[^"]*"|[a-z]+:(?:"[^"]*"|\S+)|\S+/g;
+
+/**
+ * GitHub's issue search, as far as ttt asks of it: repo:, is:, state:,
+ * in:title,body, assignee:, no:assignee and label: (all must hold), and
+ * every other word or phrase as a substring of the title or body. A second
+ * repo: widens the search, as at GitHub. Only the first 1000 are served.
+ */
+function searchIssues(state: ForgeState, query: URLSearchParams): ForgeAnswer {
+	const words: string[] = [];
+	const all: [string, string][] = [];
+	for (const token of query.get("q")?.match(SEARCH_TOKEN) ?? []) {
+		const [, name, value] = /^([a-z]+):(.+)$/.exec(token) ?? [];
+		if (name) all.push([name, value.replaceAll('"', "")]);
+		else words.push(token.replaceAll('"', "").toLowerCase());
+	}
+	const values = (name: string) =>
+		all.filter(([n]) => n === name).map(([, value]) => value);
+	const repos = values("repo");
+	if (repos.length !== 1 || !same(repos[0], state.repo)) {
+		return { status: 422, body: { message: "Mock: search left the repo" } };
+	}
+	const found = Object.entries(state.issues)
+		.sort(([a], [b]) => Number(b) - Number(a))
+		.filter(([, seed]) => {
+			if (values("is").includes("issue") && seed.pull) return false;
+			if (values("state").some((s) => s !== (seed.state ?? "open")))
+				return false;
+			const logins = seed.assignees ?? [];
+			if (values("no").includes("assignee") && logins.length) return false;
+			if (values("assignee").some((a) => !logins.some((l) => same(l, a))))
+				return false;
+			const labels = seed.labels ?? [];
+			if (values("label").some((a) => !labels.some((l) => same(l, a))))
+				return false;
+			const text = `${seed.title ?? ""}\n${seed.body ?? ""}`.toLowerCase();
+			return words.every((word) => text.includes(word));
+		});
+	const at = Number(query.get("page") ?? 1);
+	if ((at - 1) * Number(query.get("per_page") ?? 30) >= 1000) {
+		const message = "Only the first 1000 search results are available";
+		return { status: 422, body: { message } };
+	}
+	const nodes = found.map(([number, seed]) => issueNode(state, number, seed));
+	return {
+		status: 200,
+		body: {
+			total_count: found.length,
+			incomplete_results: false,
+			items: page(nodes, query),
+		},
+	};
+}
+
 /** Answer one REST request against `state`; a write changes it in place. */
 export function answer(
 	state: ForgeState,
@@ -252,6 +307,9 @@ export function answer(
 		};
 	}
 	if (path === "/user") return { status: 200, body: userOf(state.login) };
+	if (path === "/search/issues" && method === "GET") {
+		return searchIssues(state, query);
+	}
 	const base = `/repos/${state.repo}`;
 	if (path.toLowerCase() === base.toLowerCase()) {
 		if (process.env.MOCK_FORGE_FAIL_REPO) {
@@ -288,6 +346,7 @@ export function answer(
 	if (rest === "/issues") {
 		const wanted = query.get("state") ?? "open";
 		const assignee = query.get("assignee");
+		const labels = (query.get("labels") ?? "").split(",").filter(Boolean);
 		const all = Object.entries(state.issues)
 			.sort(([a], [b]) => Number(b) - Number(a))
 			.filter(
@@ -295,7 +354,13 @@ export function answer(
 			)
 			.filter(
 				([, seed]) =>
-					!assignee || (seed.assignees ?? []).some((a) => same(a, assignee)),
+					!assignee ||
+					(assignee === "none"
+						? !seed.assignees?.length
+						: (seed.assignees ?? []).some((a) => same(a, assignee))),
+			)
+			.filter(([, seed]) =>
+				labels.every((l) => (seed.labels ?? []).some((n) => same(n, l))),
 			)
 			.map(([number, seed]) => issueNode(state, number, seed));
 		return { status: 200, body: page(all, query) };

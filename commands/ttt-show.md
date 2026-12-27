@@ -21,7 +21,7 @@ arguments:
     description: Read from the source; with one issue ID, show its details and comments
     required: false
   - name: query
-    description: Search titles and descriptions across configured teams. Needs remote; Linear only
+    description: Search titles and descriptions, closed tickets included. Needs remote; Linear, GitHub or GitLab
     required: false
   - name: creator
     description: "Filter by creator ('me', email, or name). Needs remote; Linear only"
@@ -95,8 +95,10 @@ Options:
   --creator <who>       Filter by creator ("me", email, or name). Needs --remote,
                         Linear only. Without --user, the assignee scope is lifted
   --any-cycle           Search outside the current cycle. Needs --remote
-  --query <text>        Search Linear titles and descriptions in all configured teams.
+  --query <text>        Search titles and descriptions at the source (Linear: all configured
+                        teams; GitHub, GitLab: the repository or project).
                         Needs --remote; no default cycle, status or assignee filter.
+  --limit <n>           At most n tickets; warns when more match. Needs --remote
 ```
 
 `--status Backlog` implies `--any-cycle`. `--creator` and `--any-cycle` fail

@@ -63,6 +63,7 @@ async function handleSimpleCompletion(
 	}
 
 	// Also mark parent as done if exists
+	let parent: CompletionResult["parent"];
 	if (task.parentIssueId) {
 		const result = await updateParentStatus(
 			task.parentIssueId,
@@ -73,12 +74,13 @@ async function handleSimpleCompletion(
 		);
 		if (result.success) {
 			console.log(`Linear: Parent ${task.parentIssueId} → ${transitions.done}`);
+			parent = { id: task.parentIssueId, status: transitions.done };
 		} else if (result.unfinishedChildren?.length) {
 			logParentUnchanged(task.parentIssueId, result.unfinishedChildren);
 		}
 	}
 
-	return { success: true, status: transitions.done };
+	return { success: true, status: transitions.done, ...(parent && { parent }) };
 }
 
 /**
@@ -114,6 +116,7 @@ async function handleStrictReview(
 		}
 
 		// Also mark parent to testing if exists
+		let parent: CompletionResult["parent"];
 		if (task.parentIssueId && localConfig.qa_pm_teams?.length) {
 			const result = await updateParentToTesting(
 				task.parentIssueId,
@@ -126,12 +129,20 @@ async function handleStrictReview(
 				console.log(
 					`Linear: Parent ${task.parentIssueId} → ${result.testingStatus}`,
 				);
+				parent = {
+					id: task.parentIssueId,
+					status: result.testingStatus ?? devTestingStatus,
+				};
 			} else if (result.unfinishedChildren?.length) {
 				logParentUnchanged(task.parentIssueId, result.unfinishedChildren);
 			}
 		}
 
-		return { success: true, status: devTestingStatus };
+		return {
+			success: true,
+			status: devTestingStatus,
+			...(parent && { parent }),
+		};
 	}
 
 	// Fallback to done if no testing status configured
@@ -277,7 +288,13 @@ export async function handleUpstreamCompletion(
 		};
 	}
 
-	return { success: true, status: transitions.done };
+	return {
+		success: true,
+		status: transitions.done,
+		...(parentUpdateSuccess && task.parentIssueId && parentTestingStatus
+			? { parent: { id: task.parentIssueId, status: parentTestingStatus } }
+			: {}),
+	};
 }
 
 /**
@@ -328,7 +345,10 @@ export async function handleLinearCompletion(
 			promptMessage,
 		);
 		if (!comment.ok) {
-			return commentMissing(task, result.status ?? task.status, comment.reason);
+			return {
+				...commentMissing(task, result.status ?? task.status, comment.reason),
+				...(result.parent && { parent: result.parent }),
+			};
 		}
 		console.log(
 			comment.posted ? "Linear: 已新增完成留言" : "Linear: 完成留言已存在",

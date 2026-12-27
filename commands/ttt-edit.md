@@ -49,6 +49,7 @@ Options:
   -d, --description <text>  New description (empty string clears it)
   -p, --priority <0-4>      New priority (0=none, 1=urgent, 2=high, 3=medium, 4=low)
   -l, --label <names>       Set labels (comma-separated, replaces existing)
+  --strict-labels           Refuse the edit when a label is unknown, instead of skipping it
   --no-interactive          Skip interactive prompts
 ```
 
@@ -65,5 +66,5 @@ Report:
 | `Priority must be 0-4` | Use valid priority value |
 | `No in-progress task` | Specify issue ID |
 | `Issue not found` | Verify the ID exists in Linear/Trello |
-| `Warning: label "<name>" not found` | Label missing from config — will be skipped |
+| `Warning: label "<name>" not found` | Label missing from config — will be skipped; add `--strict-labels` to look it up at the source, or refuse |
 | `Warning: remote update succeeded but failed to refresh local cache` | Run `ttt sync` to reconcile |

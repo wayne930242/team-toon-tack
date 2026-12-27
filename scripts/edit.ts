@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { resolveLabelIds } from "./create.js";
 import { createAdapter } from "./lib/adapters/index.js";
 import type {
 	SourceRelationType,
@@ -22,8 +23,10 @@ import {
 	getSourceName,
 	getSourceType,
 	getTaskSourceId,
+	getTeamId,
 	loadConfig,
 	loadCycleData,
+	loadLocalConfig,
 	sourceIssueToTask,
 	type Task,
 } from "./utils.js";
@@ -36,6 +39,8 @@ interface EditArgs {
 	label?: string;
 	estimate?: number;
 	relations: { type: SourceRelationType; issueId: string }[];
+	/** An unknown label refuses the edit instead of being skipped */
+	strictLabels?: boolean;
 	interactive: boolean;
 }
 
@@ -55,7 +60,7 @@ function parseEstimate(value: string | undefined): number {
 
 function parseArgs(args: string[]): EditArgs {
 	const parsed = parseCommandArgs("edit", args, {
-		switches: ["--no-interactive"],
+		switches: ["--no-interactive", "--strict-labels"],
 		values: [
 			["--title", "-t"],
 			["--description", "-d"],
@@ -94,6 +99,9 @@ function parseArgs(args: string[]): EditArgs {
 			}
 			case "--label":
 				result.label = value;
+				break;
+			case "--strict-labels":
+				result.strictLabels = true;
 				break;
 			case "--estimate":
 				result.estimate = parseEstimate(value);
@@ -170,6 +178,8 @@ Options:
   -d, --description <text>  New description
   -p, --priority <0-4>      New priority
   -l, --label <names>       Set labels (comma-separated, replaces existing)
+  --strict-labels           Refuse the edit when a label of -l is neither in config
+                            nor at the source, instead of skipping that label
   --estimate <points>       Set the source's estimate points (Linear, local)
   --blocks <ids>            Add "blocks" relations to these issues (comma-separated)
   --blocked-by <ids>        Add "blocked by" relations
@@ -236,7 +246,19 @@ Examples:
 		fields.priority = parsed.priority;
 		hasChanges = true;
 	}
-	if (parsed.label !== undefined) {
+	if (parsed.label !== undefined && parsed.strictLabels) {
+		fields.labelIds =
+			(await resolveLabelIds(
+				config,
+				parsed.label,
+				async () =>
+					createAdapter(config).getLabels(
+						getTeamId(config, (await loadLocalConfig()).team),
+					),
+				"Nothing changed.",
+			)) ?? [];
+		hasChanges = true;
+	} else if (parsed.label !== undefined) {
 		const names = parsed.label.split(",").map((n) => n.trim());
 		const ids: string[] = [];
 		if (config.labels) {

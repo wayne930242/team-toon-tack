@@ -232,6 +232,9 @@ function answerRead(
 		const wanted = query.get("state") ?? "all";
 		const type = query.get("issue_type");
 		const assignee = query.get("assignee_username");
+		const unassigned = query.get("assignee_id") === "None";
+		const labels = split(query.get("labels"));
+		const search = (query.get("search") ?? "").toLowerCase();
 		const all = Object.entries(state.issues)
 			.sort(([a], [b]) => Number(b) - Number(a))
 			.filter(([, seed]) => {
@@ -239,6 +242,11 @@ function answerRead(
 				if (wanted === "opened" && !open) return false;
 				if (wanted === "closed" && open) return false;
 				if (type && (seed.kind ?? "issue") !== type) return false;
+				if (unassigned && seed.assignees?.length) return false;
+				if (!labels.every((l) => (seed.labels ?? []).some((n) => same(n, l))))
+					return false;
+				const text = `${seed.title ?? ""}\n${seed.body ?? ""}`.toLowerCase();
+				if (!text.includes(search)) return false;
 				return (
 					!assignee || (seed.assignees ?? []).some((a) => same(a, assignee))
 				);

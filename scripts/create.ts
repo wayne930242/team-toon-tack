@@ -177,12 +177,14 @@ async function resolveStatusId(
  * Resolve `-l` names to label ids. Config is checked first (key or display
  * name); anything it does not know is looked up live in the source, so a
  * label added after `ttt init` still works. A name found nowhere, or a
- * lookup that fails, throws: the create never drops a label.
+ * lookup that fails, throws: the create never drops a label. `outcome` ends
+ * the message: what the caller left undone.
  */
 export async function resolveLabelIds(
 	config: Config,
 	labelArg: string | undefined,
 	fetchSourceLabels: () => Promise<SourceLabel[]>,
+	outcome = "Nothing created.",
 ): Promise<string[] | undefined> {
 	if (!labelArg) return undefined;
 	const names = labelArg
@@ -215,7 +217,7 @@ export async function resolveLabelIds(
 			const { code, message } = classify(error);
 			throw new TttError(
 				code,
-				`label ${unresolved.map((n) => `"${n}"`).join(", ")} is not in config, and the source's labels could not be read: ${message}. Nothing created.`,
+				`label ${unresolved.map((n) => `"${n}"`).join(", ")} is not in config, and the source's labels could not be read: ${message}. ${outcome}`,
 				{ labels: unresolved },
 			);
 		}
@@ -230,7 +232,7 @@ export async function resolveLabelIds(
 		if (missing.length > 0) {
 			throw new TttError(
 				"not_found",
-				`label ${missing.map((n) => `"${n}"`).join(", ")} is not in config or in the source. Available: ${sourceLabels.map((l) => l.name).join(", ") || "none"}. Nothing created.`,
+				`label ${missing.map((n) => `"${n}"`).join(", ")} is not in config or in the source. Available: ${sourceLabels.map((l) => l.name).join(", ") || "none"}. ${outcome}`,
 				{ labels: missing, available: sourceLabels.map((l) => l.name) },
 			);
 		}

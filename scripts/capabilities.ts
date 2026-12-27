@@ -24,7 +24,10 @@ import type { Config } from "./utils.js";
  * `show-toon` (`ttt show <id> --remote --toon`), `comment-file`
  * (`ttt comment <id> --file <path|->`), `handoff` (`ttt handoff`, and the
  * `handoffs` of `show-toon`), `json` (the global `--json` envelope and the
- * exit-code table, docs/machine-interface.md).
+ * exit-code table, docs/machine-interface.md), `source-search` (`ttt show
+ * --remote` with `--query` on a source whose `textSearch` is on, and
+ * `--limit`), `done-list` (`ttt done --list <file|->`), `strict-labels`
+ * (`ttt edit --strict-labels`).
  */
 export const FEATURES = [
 	"capabilities",
@@ -38,6 +41,9 @@ export const FEATURES = [
 	"work-store",
 	"create-item",
 	"list-fields",
+	"source-search",
+	"done-list",
+	"strict-labels",
 ];
 
 const HELP = `ttt capabilities - what this ttt and the workspace's source can do

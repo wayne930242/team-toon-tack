@@ -250,7 +250,8 @@ export type AssigneeScope =
 interface ListOptions {
 	priorities?: number[];
 	creator?: CreatorFilter;
-	/** A source limit cut the list or its nested fields short. */
+	limit?: number; // Max number of issues to return
+	/** A limit cut the list, or a source limit its nested fields, short. */
 	onTruncated?: (reason: string) => void;
 }
 
@@ -273,7 +274,8 @@ export interface GetIssuesOptions extends ListOptions {
 	assigneeEmails?: string[]; // Filter by assignee (OR logic)
 	assignee?: AssigneeScope; // Includes substring and unassigned searches
 	excludeLabels?: string[]; // Exclude issues with these labels
-	limit?: number; // Max number of issues to return
+	/** Text in the title or description; only forges read it (textSearch) */
+	text?: string;
 }
 
 /**

@@ -231,12 +231,18 @@ GitHub、GitLab 與 Trello `--resolve` 印的是 [3.22 以前的文件](#322-以
 
 | 欄位 | 型別 |
 |------|------|
-| `tickets` | `[{ "id", "outcome", "status"?, "localStatus"?, "code"?, "reason"? }]`；`outcome` 為 `done`、`already-done` 或 `failed` |
+| `tickets` | `[{ "id", "outcome", "status"?, "localStatus"?, "code"?, "reason"?, "parent"?: { "id", "status" }, "commit"? }]`；`outcome` 為 `done`、`already-done` 或 `failed` |
 | `commit` | `{ "hash", "shortHash", "message", "url" }` 或 null |
 | `message` | string 或 null |
 | `inProgress` | `0`，只在沒有進行中的票時出現 |
 
-失敗的票以它自己的 `code` 決定結束碼。工作存放區紀錄綁到別的來源的票，在任何票變更之前就被拒絕（結束碼 3）；`error.details.crossSource` 列出 `[{ "id", "reason" }]`。
+`parent` 是因最後一張未結子票結案而連帶移動的母票。
+
+失敗的票以它自己的 `code` 決定結束碼，完整結果則放在 `error.details.result`。工作存放區紀錄綁到別的來源的票，在任何票變更之前就被拒絕（結束碼 3）；`error.details.crossSource` 列出 `[{ "id", "reason" }]`。
+
+使用 `ttt done --list <file|->` 前，先確認 `features` 列有 `done-list`。輸入格式為 `[{ "id", "commit"?, "repo"?, "message"? }]`。
+此時每張票的 `commit` 是記在該票上的完整 hash，最外層的 `commit` 和 `message` 為 null；所有拒絕，包括綁到別的來源的票，都是該票自己的 `failed` 結果。
+只有清單格式錯誤（結束碼 2）或檔案無法讀取（結束碼 7）會在任何票變更前中止。
 
 ### `status`
 
@@ -251,14 +257,18 @@ GitHub、GitLab 與 Trello `--resolve` 印的是 [3.22 以前的文件](#322-以
 
 | 模式 | `data` |
 |------|--------|
-| 搜尋，本機或 `--remote` | `{ "remote", "tickets": Ticket[], "count", "scopeLimitedTo"?, "truncated"? }` |
+| 搜尋，本機或 `--remote` | `{ "remote", "tickets": Ticket[], "count", "scopeLimitedTo"?, "truncated"?, "unmatched"?: string[] }` |
 | 單張票 | `{ "remote", "local", "ticket": FullTicket, "risk"? }` |
 | `<id> --remote --toon` | `{ "ticket", "comments", "handoffs", "risk"? }`：TOON 文件的欄位 |
 
 使用 `--user any`、以逗號分隔的優先度與狀態，或上述遠端清單欄位前，先確認 `features` 列有 `list-fields`。
 Linear 沒有子票或阻擋票時，對應的 `children` 或 `blockers` 是空陣列；欄位不存在表示來源未提供資料。
 若 Linear 符合條件的票超過 500 張，或單張票的標籤、子票、指向該票的關聯任一項超過 250 筆，遠端搜尋會將 `truncated` 設為 `true`，並在 stderr 顯示警告。
+`--limit` 截斷清單，或 GitHub 搜尋結果超過可提供的 1000 筆時也一樣。
 此時 `count` 是實際回傳的筆數，不代表符合條件的總數。
+
+使用 `--limit`、`unmatched`，或在 GitHub、GitLab 上使用 `--query` 前，先確認 `features` 列有 `source-search`。目前工作區的來源能否搜尋文字，則看 `workspace.capabilities.textSearch`。
+`unmatched` 會說明哪個 `--status` 或 `--label` 名稱在來源沒有對應，避免把空清單誤認為沒有這種票。
 
 `<id> --remote --toon` 的 `ticket.priority` 是從來源讀取的優先序，以數字表示：`0`（未設定）、`1`（緊急）、`2`（高）、`3`（中）或 `4`（低）。
 Trello 的優先序由 ttt 依卡片標籤判斷。
@@ -326,6 +336,8 @@ digest 與預覽不符時，結束碼為 8。
 ### `edit`
 
 `{ "id", "changed": string[], "fields", "relations", "cached", "ticket"? }`
+
+傳入 `--strict-labels` 前，先確認 `features` 列有 `strict-labels`：加上後，`-l` 的名稱若在設定和來源都找不到，就拒絕修改（結束碼 7），票不會有任何變更。
 
 ### `cancel`
 

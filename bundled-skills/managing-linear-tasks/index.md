@@ -50,7 +50,7 @@ ttt show                    # List all local issues
 ttt show MP-624             # Show issue details
 ttt show --user me          # My issues
 ttt show --remote --user any --priority urgent,high  # Include others and unassigned
-ttt show --remote --query "print layout"  # Linear titles and descriptions across teams and cycles; add filters as needed
+ttt show --remote --query "print layout"  # Titles and descriptions at Linear, GitHub or GitLab, closed ones too; add filters or --limit as needed
 ttt show --remote --status Backlog --creator me  # Backlog tickets I created (any cycle)
 ttt show --remote --status Backlog --user me     # Backlog tickets assigned to me
 ttt claim next              # Claim highest priority pending task
@@ -71,6 +71,7 @@ ttt done -m "summary"       # Complete with message
 ttt done MP-624 --commit <sha> [--repo <path>]  # Attach this commit; omit --commit for a message-only close
 ttt done MP-624 --from-remote  # Complete a Todo ticket without claiming it first
 ttt done MP-624 MP-625 -m "summary"  # Complete several tickets; done ones are skipped, exit non-zero if any failed
+ttt done --list closes.json # Several tickets, each its own commit: [{"id","commit","repo","message"}]; none needs a claim
                             # exit 0 with -m means the completion comment is at the source; "comment is missing" → rerun the same command
 ttt claim MP-624 --order auto --project app  # Claim into the project's open work order
 ttt order close app/2026-11-11-a --merged <sha> --version v1.2.0  # After the merge: whole batch → Done

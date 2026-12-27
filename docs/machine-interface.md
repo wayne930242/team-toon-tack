@@ -231,12 +231,18 @@ Exit 3 when a ticket moved on at the source or the source refused it; exit 8 whe
 
 | Field | Type |
 |-------|------|
-| `tickets` | `[{ "id", "outcome", "status"?, "localStatus"?, "code"?, "reason"? }]`; `outcome` is `done`, `already-done`, or `failed` |
+| `tickets` | `[{ "id", "outcome", "status"?, "localStatus"?, "code"?, "reason"?, "parent"?: { "id", "status" }, "commit"? }]`; `outcome` is `done`, `already-done`, or `failed` |
 | `commit` | `{ "hash", "shortHash", "message", "url" }` or null |
 | `message` | string or null |
 | `inProgress` | `0`, only when no ticket was in progress |
 
-A failed ticket sets the exit code from its own `code`. A ticket whose work-store record is bound to another source is refused (exit 3) before any ticket changes; `error.details.crossSource` lists `[{ "id", "reason" }]`.
+`parent` is the parent ticket that moved because this was its last open child.
+
+A failed ticket sets the exit code from its own `code`. The full result is then at `error.details.result`. A ticket whose work-store record is bound to another source is refused (exit 3) before any ticket changes; `error.details.crossSource` lists `[{ "id", "reason" }]`.
+
+Check `features` for `done-list` before using `ttt done --list <file|->`, which takes `[{ "id", "commit"?, "repo"?, "message"? }]`.
+There each ticket's `commit` is the full hash recorded for it, the top-level `commit` and `message` are null, and every refusal, a ticket bound to another source included, is that ticket's own `failed` outcome.
+Only a malformed list (exit 2) or an unreadable file (exit 7) stops the run, before any ticket changes.
 
 ### `status`
 
@@ -251,14 +257,18 @@ A failed ticket sets the exit code from its own `code`. A ticket whose work-stor
 
 | Mode | `data` |
 |------|--------|
-| Search, local or `--remote` | `{ "remote", "tickets": Ticket[], "count", "scopeLimitedTo"?, "truncated"? }` |
+| Search, local or `--remote` | `{ "remote", "tickets": Ticket[], "count", "scopeLimitedTo"?, "truncated"?, "unmatched"?: string[] }` |
 | One ticket | `{ "remote", "local", "ticket": FullTicket, "risk"? }` |
 | `<id> --remote --toon` | `{ "ticket", "comments", "handoffs", "risk"? }`: the fields of the TOON document |
 
 Check `features` for `list-fields` before relying on `--user any`, comma-separated priorities and statuses, or the remote list fields above.
 On Linear, `children` and `blockers` are empty arrays when there are none; a missing field means the source did not supply it.
 A remote search sets `truncated` to `true` and warns on stderr if Linear has more than 500 matches or more than 250 labels, children, or incoming relations on a ticket.
+It does the same when `--limit` cuts the list, and when GitHub's search holds more than the 1000 results it serves.
 In that case `count` is the number returned, not the total available.
+
+Check `features` for `source-search` before relying on `--limit`, `unmatched`, or `--query` on GitHub and GitLab. Whether the workspace's own source can search text is `workspace.capabilities.textSearch`.
+`unmatched` explains each `--status` or `--label` name that matches nothing at the source, so an empty list is not read as “no such tickets”.
 
 For `<id> --remote --toon`, `ticket.priority` is the numeric priority read from the source: `0` (none), `1` (urgent), `2` (high), `3` (medium), or `4` (low).
 For Trello, ttt derives the priority from the card’s labels.
@@ -326,6 +336,8 @@ Preview `ttt declare <id> --risk "<line>" --dry-run`, then repeat the same decla
 ### `edit`
 
 `{ "id", "changed": string[], "fields", "relations", "cached", "ticket"? }`
+
+Check `features` for `strict-labels` before passing `--strict-labels`: with it, an `-l` name found neither in the config nor at the source refuses the edit (exit 7) and changes nothing.
 
 ### `cancel`
 
