@@ -27,6 +27,15 @@ test("a line that starts with a documented quick action is refused, with the way
 		"```\n/close",
 		"1. item\n   ```\n/close\n   ```",
 		"~~~\n```\n~~~\n/close",
+		// Names the documentation leaves out
+		"/promote",
+		"/remove_epic",
+		"/spent 1h",
+		"/request_changes",
+		// The first fence is indented, so the second one closes it
+		"  ```\ncode\n```\n/close\n```\nmore\n```",
+		// A line with no indent ends the list item, and the fence in it
+		"- ```\n  code\n  ```\n\n/close\n\n```\nmore\n```",
 	]) {
 		expect(quickActionRefusal(text), text).toMatch(
 			/quick action.*[Ii]ndent.*backticks or a code fence/,
@@ -51,6 +60,10 @@ test("the same words elsewhere pass", () => {
 		"```\n/close\n```",
 		"~~~sh\n/assign @x\n~~~~\nafter",
 		"````\n```\n/close\n````",
+		" ```\n/close\n```",
+		"   ~~~\n/close\n  ~~~",
+		"- a list\n\nText after it.\n\n  ```\n/close\n  ```",
+		"/quit is a word",
 	]) {
 		expect(quickActionRefusal(text), String(text)).toBeUndefined();
 	}
