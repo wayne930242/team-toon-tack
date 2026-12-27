@@ -20,7 +20,7 @@ export function configHome(
 	const p = platform === "win32" ? path.win32 : path.posix;
 	if (env.TTT_CONFIG_HOME) return p.resolve(env.TTT_CONFIG_HOME);
 	// A test file that would read or write the real config folder (and its
-	// work store) stops here: scripts/test-support/personal-home.ts sets a
+	// work store) stops here: scripts/test-support/preload.ts sets a
 	// disposable one, and bunfig.toml preloads it from the repo root. Only
 	// the test runner's own process: a CLI a test spawns, or ttt run with
 	// NODE_ENV=test, is not a test file

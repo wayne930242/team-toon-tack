@@ -15,6 +15,7 @@
 		"node_modules",
 		"dist",
 		"scripts/**/*.test.ts",
-		"scripts/**/*.cases.ts"
+		"scripts/**/*.cases.ts",
+		"scripts/test-support/preload.ts"
 	]
 }
