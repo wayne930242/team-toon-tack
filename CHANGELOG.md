@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 4.3.0
 
 - On a second machine with the same login, `ttt claim` reports “already yours” and sets `data.reclaimed: true` rather than counting the ticket as a new claim.
 - 在另一台機器用同一帳號重新領票時，`ttt claim` 會顯示「already yours」並回傳 `data.reclaimed: true`，不計入新領的票。
