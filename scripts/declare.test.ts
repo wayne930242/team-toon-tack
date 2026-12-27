@@ -74,9 +74,11 @@ test("declare requires a matching preview, posts that body once, and never relea
 	expect(doc.comment[0].body).toContain(risk);
 	expect((await run("--digest", "wrong", "--at", doc.at)).exitCode).not.toBe(0);
 	expect(readForge(ws).issues["3"].comments ?? []).toEqual([]);
-	for (let i = 0; i < 2; i++) {
+	// pi-team-work reads "posted already" from stderr
+	for (const said of ["declaration posted.", "declaration posted already;"]) {
 		const post = await run("--digest", doc.digest, "--at", doc.at);
 		expect(post.exitCode, post.stderr).toBe(0);
+		expect(post.stderr).toContain(said);
 	}
 	expect(readForge(ws).issues["3"].comments).toEqual([doc.comment[0].body]);
 	expect(readForge(ws).issues["3"].assignees).toEqual(["octocat"]);

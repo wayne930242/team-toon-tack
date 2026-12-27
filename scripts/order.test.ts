@@ -222,6 +222,27 @@ test("a work order carries a batch from claim on the box to Done on the Mac", as
 	assert.equal(refused.exitCode, EXIT_CODES.refused);
 	assert.match(refused.stderr, /read-only.*ttt order reclaim/);
 	assert.equal(readOrder(box).tickets[0].mr, "!812");
+	// pi-team-work finds the ticket's order in these two outputs
+	const line = (ws: LinearWorkspace) =>
+		order(ws, ["list"]).then((r) => r.stdout.split("  2 ")[0]);
+	assert.equal(await line(box), `${ORDER}  sealed (handed off)`);
+	const shown = await order(box, ["show", ORDER, "--toon"]);
+	const doc = decode(shown.stdout) as unknown as WorkOrder;
+	assert.deepEqual(
+		{ id: doc.id, stage: doc.stage, owner: doc.owner, tickets: states(doc) },
+		{
+			id: ORDER,
+			stage: "sealed",
+			owner: "tester@box",
+			tickets: {
+				"MP-1": "in-review",
+				"MP-2": "in-review",
+				"MP-3": "dropped",
+			},
+		},
+	);
+	assert.equal(doc.handed_off?.by, "tester@box");
+	assert.ok(!Number.isNaN(Date.parse(doc.handed_off?.at ?? "")));
 
 	// Integrator, on another machine, reads the block out of the MR text
 	const mac = makeLinearWorkspace({}, { sameRemoteAs: box });
@@ -257,6 +278,10 @@ test("a work order carries a batch from claim on the box to Done on the Mac", as
 	assert.match(partial.stdout, /✅ MP-1 → Done/);
 	assert.match(partial.stdout, /❌ MP-2 Failed to move MP-2 to Done/);
 	assert.equal(readOrder(mac).stage, "merged");
+	assert.match(
+		(await order(mac, ["list"])).stdout,
+		new RegExp(`^${ORDER}  merged  1 in-review, 1 dropped, 1 done`),
+	);
 	assert.equal(
 		readRemote(mac)["PM-9"].status,
 		"In Progress",

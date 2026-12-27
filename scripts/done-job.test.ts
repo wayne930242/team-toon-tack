@@ -439,3 +439,63 @@ test("ttt done refuses a ticket canceled on the local board", async () => {
 	assert.equal(run.exitCode, EXIT_CODES.refused, run.stderr);
 	assert.match(run.stderr, /MP-1 is canceled at the local board/);
 });
+
+test("ttt done moves the ticket and its parent where completion_mode says", async () => {
+	const qa = (team: string) => ({
+		qa_pm_teams: [{ team, testing_status: "Code Review" }],
+	});
+	// [mode, the parent's QA team, the ticket ends in, its parent, printed]
+	for (const [mode, team, ticket, parent, printed] of [
+		[
+			"upstream_strict",
+			"dev",
+			"Done",
+			"Code Review",
+			["MP-1 → Done", "Parent PM-9 → Code Review"],
+		],
+		// The parent's team is no QA team: strict falls back to testing
+		[
+			"upstream_strict",
+			"pm",
+			"In Review",
+			"In Progress",
+			["MP-1 → Done", "MP-1 → In Review (fallback: parent PM-9"],
+		],
+		["upstream_not_strict", "pm", "Done", "In Progress", ["MP-1 → Done"]],
+		[
+			"strict_review",
+			"dev",
+			"In Review",
+			"Code Review",
+			["MP-1 → In Review", "Parent PM-9 → Code Review"],
+		],
+	] as const) {
+		const ws = makeLinearWorkspace(
+			{
+				"PM-9": { state: "s-progress" },
+				"MP-1": { state: "s-progress", parent: "PM-9" },
+				// Handed off to testing: it does not hold the parent back
+				"MP-2": { state: "s-review", parent: "PM-9" },
+			},
+			{ localConfig: { completion_mode: mode, ...qa(team) }, localIds: [] },
+		);
+		const run = await runCli(ws, "done-job.ts", ["MP-1", "--from-remote"]);
+		const label = `${mode} ${team}: ${run.stdout}${run.stderr}`;
+		assert.equal(run.exitCode, 0, label);
+		const remote = readRemote(ws);
+		assert.deepEqual(
+			[remote["MP-1"].status, remote["PM-9"].status],
+			[ticket, parent],
+			label,
+		);
+		assert.deepEqual(
+			run.stdout
+				.split("\n")
+				.filter((line) => line.startsWith("Linear: "))
+				.map((line, i) => line.slice(8, 8 + (printed[i]?.length ?? 99))),
+			[...printed],
+			label,
+		);
+		assert.match(run.stdout, new RegExp(`Synced: MP-1 → ${ticket} `), label);
+	}
+});
