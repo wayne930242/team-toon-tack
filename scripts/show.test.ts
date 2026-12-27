@@ -489,6 +489,15 @@ test("ttt show <id> --remote --toon prints the ticket and its comments as one TO
 	assert.equal(done.ticket.status, "Closed");
 });
 
+test("ttt show --remote --toon reads a Linear Duplicate as closed", async () => {
+	const ws = makeLinearWorkspace({ "MP-1": { state: "s-duplicate" } });
+	const run = await runCli(ws, "show.ts", ["MP-1", "--remote", "--toon"]);
+	assert.equal(run.exitCode, 0, run.stderr);
+	const doc = decode(run.stdout) as { ticket: Record<string, unknown> };
+	assert.equal(doc.ticket.status, "Duplicate");
+	assert.equal(doc.ticket.state, "closed");
+});
+
 test("ttt show --toon needs --remote and one ticket", async () => {
 	const ws = makeGitHubWorkspace({ "3": {} });
 	const run = await runCli(ws, "show.ts", ["SKALD-3", "--toon"]);

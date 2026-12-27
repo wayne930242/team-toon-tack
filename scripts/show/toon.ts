@@ -12,6 +12,7 @@ import type {
 import { trustedHandoffs } from "../lib/handoff/block.js";
 import { latestRisk } from "../lib/handoff/declaration.js";
 import { encodeRiskDocument as encode } from "../lib/handoff/risk-toon.js";
+import { closedAs } from "../lib/ticket-state.js";
 
 /** open or closed, from the status's type; unknown without one. */
 export function stateOf(
@@ -20,7 +21,7 @@ export function stateOf(
 ): "open" | "closed" | "unknown" {
 	const type = statuses.find((s) => s.name === status)?.type;
 	if (!type) return "unknown";
-	return type === "completed" || type === "canceled" ? "closed" : "open";
+	return closedAs(type) ? "closed" : "open";
 }
 
 /**

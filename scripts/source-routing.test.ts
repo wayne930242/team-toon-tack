@@ -84,7 +84,6 @@ const STATE_RULES: {
 		name: "closed, by the source's type: closedAs, isClosedStatus, isDoneStatus",
 		copy: CLOSED_TYPE,
 		drift: [
-			'show/toon.ts: return type === "completed" || type === "canceled" ? "closed" : "open";',
 			'lib/adapters/linear-list.ts: !["completed", "canceled"].includes(r.issue.state.type),',
 		],
 	},
