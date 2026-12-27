@@ -77,15 +77,10 @@ const STATE_RULES: {
 	copy: RegExp;
 	/** Allowed for good, with the reason */
 	keep?: Record<string, string>;
-	/** Allowed until its fix lands */
-	drift?: string[];
 }[] = [
 	{
 		name: "closed, by the source's type: closedAs, isClosedStatus, isDoneStatus",
 		copy: CLOSED_TYPE,
-		drift: [
-			'lib/adapters/linear-list.ts: !["completed", "canceled"].includes(r.issue.state.type),',
-		],
 	},
 	{
 		name: "closed, by the done name: isClosedStatus, isDoneStatus",
@@ -133,9 +128,9 @@ function stateCopies(dir: string): Record<string, string[]> {
 
 test("what a ticket's state means is written in ticket-state.ts only", () => {
 	const allowed = Object.fromEntries(
-		STATE_RULES.map(({ name, keep = {}, drift = [] }) => [
+		STATE_RULES.map(({ name, keep = {} }) => [
 			name,
-			[...Object.keys(keep), ...drift].sort(),
+			Object.keys(keep).sort(),
 		]).filter(([, lines]) => lines.length > 0),
 	);
 	const found = Object.fromEntries(

@@ -1,6 +1,7 @@
 import type { LinearClient } from "@linear/sdk";
 import { ISSUE_PAGE_SIZE, MAX_FETCHED_ISSUES } from "../linear-paging.js";
 import { withRetry } from "../retry.js";
+import { closedAs } from "../ticket-state.js";
 import type {
 	GetIssuesOptions,
 	IssueTextSearch,
@@ -171,9 +172,7 @@ function toIssue(issue: Match): SourceIssue {
 		})),
 		blockers: issue.inverseRelations.nodes
 			.filter(
-				(r) =>
-					r.type === "blocks" &&
-					!["completed", "canceled"].includes(r.issue.state.type),
+				(r) => r.type === "blocks" && closedAs(r.issue.state.type) === null,
 			)
 			.map((r) => r.issue.identifier),
 	};

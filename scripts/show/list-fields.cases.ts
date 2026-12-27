@@ -119,6 +119,26 @@ test("show: numeric priorities, multiple statuses, children and only incoming op
 	});
 });
 
+test("show: a Linear duplicate blocks nothing", async () => {
+	const ws = makeLinearWorkspace({
+		"MP-1": { state: "s-todo", priority: 1 },
+		"MP-2": { state: "s-duplicate" },
+		"MP-3": { state: "s-todo" },
+	});
+	const remote = JSON.parse(readFileSync(ws.statePath, "utf8"));
+	remote.relations = [2, 3].map((n) => ({
+		type: "blocks",
+		issueId: `uuid-MP-${n}`,
+		relatedIssueId: "uuid-MP-1",
+	}));
+	writeFileSync(ws.statePath, JSON.stringify(remote));
+	const run = await runCli(ws, "../bin/cli.ts", list);
+	assert.equal(run.exitCode, 0, run.stderr);
+	const { tickets } = JSON.parse(run.stdout).data;
+	const one = tickets.find((t: { id: string }) => t.id === "MP-1");
+	assert.deepEqual(one.blockers, ["MP-3"]);
+});
+
 test("show: an empty result names the default scope; any lifts it", async () => {
 	const ws = makeLinearWorkspace({
 		"MP-1": { state: "s-todo", assigneeId: "u-alice" },
