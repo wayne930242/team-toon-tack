@@ -20,6 +20,7 @@ import {
 	assertAcceptsTickets,
 	assertSegment,
 	hasLeft,
+	isSegment,
 	localDate,
 	newOrder,
 	nextCode,
@@ -174,6 +175,8 @@ function noneIfAbsent(error: NodeJS.ErrnoException): [] {
 	throw error;
 }
 
+// A name ttt could never have written, such as Finder's "a copy.toon" or
+// "._a.toon", is no order; every other file must read
 async function listProjects(): Promise<string[]> {
 	const entries = await fs
 		.readdir(ordersDir(), { withFileTypes: true })
@@ -181,6 +184,7 @@ async function listProjects(): Promise<string[]> {
 	return entries
 		.filter((e) => e.isDirectory())
 		.map((e) => e.name)
+		.filter(isSegment)
 		.sort();
 }
 
@@ -191,6 +195,7 @@ async function listCodes(project: string): Promise<string[]> {
 	return files
 		.filter((f) => f.endsWith(".toon"))
 		.map((f) => f.slice(0, -".toon".length))
+		.filter(isSegment)
 		.sort();
 }
 

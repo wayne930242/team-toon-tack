@@ -17,6 +17,7 @@ export {
 	describeStaleness,
 	findTicket,
 	hasLeft,
+	isSegment,
 	localDate,
 	newOrder,
 	nextCode,

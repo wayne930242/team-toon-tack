@@ -222,6 +222,26 @@ test.each([
 	assert.deepEqual((await loadOrder(opened.id)).tickets[0].tests, []);
 });
 
+test("a file ttt could never have written is no order; one with a valid name must read", async () => {
+	const opened = await openOrder({ project: "app" }, stamp);
+	const orders = path.join(dir, "orders");
+	for (const name of ["2026-11-11-a copy.toon", "._2026-11-11-a.toon"]) {
+		writeFileSync(path.join(orders, "app", name), "\u0000not toon");
+	}
+	mkdirSync(path.join(orders, "app copy"));
+	writeFileSync(path.join(orders, "app copy", "2026-11-11-a.toon"), "x");
+	assert.deepEqual(
+		(await listOrders()).map((o) => o.id),
+		[opened.id],
+	);
+
+	const broken = path.join(orders, "app", "2026-11-11-b.toon");
+	writeFileSync(broken, "\u0000not toon");
+	await assert.rejects(listOrders(), (error: Error) =>
+		error.message.includes(broken),
+	);
+});
+
 test("an order file that lost a row is refused", async () => {
 	const opened = await openOrder({ project: "app" }, stamp);
 	await updateOrder(opened.id, (o) => {

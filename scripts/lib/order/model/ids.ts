@@ -13,8 +13,13 @@ export interface Stamp {
 const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const SHA = /^[0-9a-f]{7,40}$/i;
 
+/** Whether ttt could have named a project or an order code this. */
+export function isSegment(value: string): boolean {
+	return SEGMENT.test(value);
+}
+
 export function assertSegment(value: string, what: string): void {
-	if (!SEGMENT.test(value)) {
+	if (!isSegment(value)) {
 		throw new OrderError(
 			`Invalid ${what} "${value}": use letters, digits, ".", "_" or "-", starting with a letter or digit.`,
 			"usage",
