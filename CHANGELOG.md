@@ -1,5 +1,18 @@
 # Changelog
 
+## 4.4.1
+
+- `ttt sync` ends local work on a ticket the source closed, on every source. A GitHub or GitLab issue closed as not planned no longer keeps its local claim and fails each `ttt sync --update` with exit 3, and `--update` no longer reopens a Linear ticket marked Duplicate. The run says “closed there; not pushed” and exits 0.
+- 來源已關閉的票，`ttt sync` 會結束本機的工作，各來源都一樣。GitHub 或 GitLab 上以「不處理」關閉的 issue，不再保留本機的領取，也不再讓每次 `ttt sync --update` 以結束代碼 3 失敗；`--update` 也不再重新開啟 Linear 上標為 Duplicate 的票。執行時會顯示「closed there; not pushed」，結束代碼為 0。
+- On Linear, a cached ticket in any status of type completed, such as “Released”, now syncs as `completed` instead of `pending`.
+- 在 Linear 上，快取的票若處於任何「completed」類型的狀態（例如「Released」），同步後現在是 `completed`，不再變回 `pending`。
+- `ttt sync <id>` and `ttt done` find a Linear ticket that search has not indexed yet, instead of exiting 7. When the parent is the one missing from search, `ttt done` now moves it too.
+- Linear 的搜尋還沒收錄某張票時，`ttt sync <id>` 和 `ttt done` 現在也找得到，不再以結束代碼 7 結束。若搜尋缺的是母票，`ttt done` 現在也會一併移動它。
+- A commit link and a `git fetch` error no longer show a token that stands before an encoded `@` (`%40`), after a slash in the password, or in the query string of the `origin` URL.
+- `origin` 網址中的權杖若在編碼過的 `@`（`%40`）之前、密碼的斜線之後，或在查詢字串裡，現在也不會出現在 commit 連結和 `git fetch` 的錯誤訊息中。
+- On GitLab, `/promote`, `/remove_epic`, `/spent` and the other quick actions its documentation leaves out are refused as well. A code fence indented by up to three spaces now counts as one.
+- 在 GitLab 上，`/promote`、`/remove_epic`、`/spent` 等官方文件沒列出的快速操作現在也會拒絕。縮排三個空格以內的程式碼區塊現在也算程式碼區塊。
+
 ## 4.4.0
 
 - `ttt show --remote --query` now searches GitHub and GitLab issues by title and description, closed ones included, and combines with `--status`, `--label` and `--user`. The forge does the filtering where it can. Check `ttt capabilities` for `source-search`.
