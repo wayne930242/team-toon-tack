@@ -66,6 +66,8 @@ type DoneOutcome = {
 	title?: string;
 	/** This run posted the completion comment */
 	commented?: boolean;
+	/** The kind of `status`, where the source gave it (see closedAs) */
+	statusType?: string;
 	/** `status_source: local`: recorded here, the source not written */
 	localOnly?: boolean;
 } & (
@@ -220,10 +222,15 @@ function completionTarget(
 async function fetchFromSource(
 	issueId: string,
 	config: Config,
-): Promise<Task | null> {
+): Promise<{ task: Task; type?: string } | null> {
 	if (sourceCapabilities(config).fullReadBack) return fetchIssueDetail(issueId);
 	const issue = await createAdapter(config).searchIssue(issueId);
-	return issue ? sourceIssueToTask(issue, getSourceType(config)) : null;
+	return (
+		issue && {
+			task: sourceIssueToTask(issue, getSourceType(config)),
+			type: issue.statusType,
+		}
+	);
 }
 
 /**
@@ -241,9 +248,9 @@ async function resolveTask(
 	if (run.fromRemote) {
 		const sourceName = getSourceName(run.config);
 		console.log(`Fetching ${issueId} from ${sourceName}...`);
-		const remoteTask = await fetchFromSource(issueId, run.config);
+		const read = await fetchFromSource(issueId, run.config);
 
-		if (!remoteTask) {
+		if (!read) {
 			return {
 				failure: failed(
 					issueId,
@@ -252,12 +259,20 @@ async function resolveTask(
 				),
 			};
 		}
-		if (remoteTask.status === doneStatus || remoteTask.status === target) {
+		const { task: remoteTask, type } = read;
+		// A team may name several states of type completed; the ticket stays
+		// in the one it is in, whatever the completion mode
+		if (
+			type === "completed" ||
+			remoteTask.status === doneStatus ||
+			remoteTask.status === target
+		) {
 			return {
 				already: {
 					id: remoteTask.id,
 					kind: "already-done",
 					status: remoteTask.status,
+					statusType: type,
 					task: remoteTask,
 				},
 			};
@@ -439,6 +454,7 @@ async function completeTask(task: Task, run: DoneRun): Promise<DoneOutcome> {
 		kind: "done",
 		task,
 		status: completionResult?.status,
+		statusType: completionResult?.statusType,
 		parent: completionResult?.parent,
 		commented: completionResult?.commented,
 		localOnly: statusSource === "local",
@@ -550,7 +566,12 @@ async function endRecords(
 		localConfig,
 		outcomes.flatMap((o) =>
 			(o.kind === "done" && o.status) || o.kind === "already-done"
-				? [taskFacts(o.task, config, localConfig, { status: o.status })]
+				? [
+						taskFacts(o.task, config, localConfig, {
+							status: o.status,
+							type: o.statusType,
+						}),
+					]
 				: [],
 		),
 	);

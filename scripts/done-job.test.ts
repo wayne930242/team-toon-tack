@@ -16,6 +16,7 @@ import {
 import {
 	makeLocalWorkspace,
 	runLocal,
+	workStore,
 } from "./test-support/local-workspace.js";
 
 /** Trello + status_source=local workspace so `ttt done` never reaches a remote. */
@@ -569,5 +570,55 @@ test("ttt done leaves a canceled or duplicate parent, and one with such a child 
 		assert.equal(run.exitCode, 0, run.stderr);
 		assert.equal(readRemote(ws)["MP-1"].status, "Done", label);
 		assert.equal(readRemote(ws)["PM-9"].status, ends, label);
+	}
+});
+
+test("ttt done leaves a ticket in any completed status there, in every completion mode, and posts the message (R4-F004)", async () => {
+	const key = { MOCK_LINEAR_TEAM_KEY: "MP" };
+	const qa = { qa_pm_teams: [{ team: "dev", testing_status: "Code Review" }] };
+	for (const [localConfig, parent] of [
+		[{ completion_mode: "simple" }, "Done"],
+		[{ completion_mode: "strict_review", ...qa }, "Code Review"],
+		[{ completion_mode: "upstream_strict", ...qa }, "Code Review"],
+		[{ completion_mode: "upstream_strict" }, "In Progress"],
+		[{ completion_mode: "upstream_not_strict", ...qa }, "Code Review"],
+	] as const) {
+		for (const state of ["s-released", "s-done"]) {
+			for (const claimed of [false, true]) {
+				const ws = makeLinearWorkspace(
+					{
+						"PM-9": { state: "s-progress" },
+						"MP-1": { state: "s-todo", assigneeId: "u1", parent: "PM-9" },
+					},
+					{ localIds: [], localConfig },
+				);
+				if (claimed) {
+					await runCli(ws, "sync.ts", ["MP-1"], key);
+					await runCli(ws, "claim.ts", ["MP-1"], key);
+				}
+				moveRemote(ws, "MP-1", state);
+				const run = await runCli(
+					ws,
+					"done-job.ts",
+					["MP-1", "-m", "Shipped", ...(claimed ? [] : ["--from-remote"])],
+					key,
+				);
+				const label = `${JSON.stringify(localConfig)} ${state} claimed=${claimed}: ${run.stdout}${run.stderr}`;
+				assert.equal(run.exitCode, 0, label);
+				const remote = readRemote(ws);
+				assert.equal(
+					remote["MP-1"].status,
+					state === "s-done" ? "Done" : "Released",
+					label,
+				);
+				assert.equal(remote["MP-1"].comments.length, 1, label);
+				if (!claimed) continue;
+				// A ticket claimed here still takes its parent along, as before
+				assert.equal(remote["PM-9"].status, parent, label);
+				assert.equal(readLocalStatuses(ws)["MP-1"], "completed", label);
+				const [record] = workStore(ws).list({ archived: true }).records;
+				assert.equal(record.local.state, "done", label);
+			}
+		}
 	}
 });

@@ -293,6 +293,8 @@ Trello 和本機看板一律採簡單完成：把票移到 Done，並留言記�
 | `upstream_strict` | 把票移到 Done、上層任務移到測試；沒有上層任務時，直接把票移到開發團隊的測試狀態。有 QA 團隊時的預設模式。 |
 | `upstream_not_strict` | 把票移到 Done、上層任務移到測試；沒有上層任務時，不會改走開發團隊的測試流程。 |
 
+票若已處於完成類型的狀態（例如 Released），不論哪種模式都維持原狀態；已取消或標為重複的上層任務不會移動。
+
 ## 日常流程
 
 在 Claude Code 使用 `/ttt:sync`、`/ttt:work-on next`、`/ttt:estimate MP-123 6` 和 `/ttt:done`。

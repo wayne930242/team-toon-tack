@@ -292,6 +292,8 @@ Trello and local boards use simple completion: move the ticket to Done and comme
 | `upstream_strict` | Move the ticket to Done and its parent to testing; without a parent, move the ticket directly to dev testing instead. Default with a QA team. |
 | `upstream_not_strict` | Move the ticket to Done and its parent to testing; without a parent, there is no fallback. |
 
+A ticket already in a completed status, such as Released, keeps it in every mode; a canceled or duplicate parent is not moved.
+
 ## Daily workflow
 
 In Claude Code, use `/ttt:sync`, `/ttt:work-on next`, `/ttt:estimate MP-123 6`, and `/ttt:done`.

@@ -10,10 +10,7 @@ import {
 import { findLinearIssue } from "../adapters/linear-adapter.js";
 import { fieldsOf, type TicketWrite, writeTickets } from "../cycle-cache.js";
 import { applyLocalStatus } from "../local-status.js";
-import {
-	getStatusTransitions,
-	mapRemoteToLocalStatus,
-} from "../status-helpers.js";
+import { getStatusTransitions, localStatusOf } from "../status-helpers.js";
 import { sortByPriority } from "./merge.js";
 
 export interface FetchIssueOptions {
@@ -34,7 +31,7 @@ export interface SyncIssueOptions {
 export async function fetchIssueDetail(
 	issueId: string,
 	options: FetchIssueOptions = {},
-): Promise<Task | null> {
+): Promise<{ task: Task; type?: string } | null> {
 	const client = options.client ?? getLinearClient();
 
 	const found = await findLinearIssue(client, issueId);
@@ -99,7 +96,7 @@ export async function fetchIssueDetail(
 		comments: comments.length > 0 ? comments : undefined,
 	};
 
-	return task;
+	return { task, type: state?.type };
 }
 
 /**
@@ -119,19 +116,20 @@ export async function syncSingleIssue(
 	const client = options.client ?? getLinearClient();
 
 	// Fetch issue details using shared function
-	const read = await fetchIssueDetail(issueId, { client });
+	const detail = await fetchIssueDetail(issueId, { client });
 
-	if (!read) {
+	if (!detail) {
 		console.error(`Issue ${issueId} not found in Linear.`);
 		return null;
 	}
 
+	const read = detail.task;
 	if (!preserveLocalStatus) {
 		const transitions = getStatusTransitions(config);
 		applyLocalStatus(
 			read,
 			"pull",
-			mapRemoteToLocalStatus(read.status, transitions, localConfig),
+			localStatusOf(read.status, detail.type, transitions, localConfig),
 		);
 	}
 	const fields: TicketWrite<"done">["fields"] = preserveLocalStatus

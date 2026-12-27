@@ -2,7 +2,7 @@
  * Linear completion handler
  */
 
-import type { CompletionMode } from "../../utils.js";
+import { type CompletionMode, getLinearClient } from "../../utils.js";
 import { createAdapter } from "../adapters/index.js";
 import { updateIssueStatus } from "../linear.js";
 import { writeErrorCode } from "../machine/index.js";
@@ -34,6 +34,81 @@ function logParentUnchanged(
 	);
 }
 
+/** Mark the parent, if any, as done once all its sub-issues are finished. */
+async function moveParentToDone({
+	task,
+	config,
+	localConfig,
+}: CompletionContext): Promise<CompletionResult["parent"]> {
+	if (!task.parentIssueId) return undefined;
+	const { done } = getStatusTransitions(config);
+	const result = await updateParentStatus(
+		task.parentIssueId,
+		task.id,
+		done,
+		localConfig.qa_pm_teams,
+		config,
+	);
+	if (result.success) {
+		console.log(`Linear: Parent ${task.parentIssueId} → ${done}`);
+		return { id: task.parentIssueId, status: done };
+	}
+	if (result.unfinishedChildren?.length) {
+		logParentUnchanged(task.parentIssueId, result.unfinishedChildren);
+	}
+	return undefined;
+}
+
+/** Hand the parent, if any, to its QA team's testing status, as above. */
+async function moveParentToTesting({
+	task,
+	config,
+	localConfig,
+}: CompletionContext): Promise<CompletionResult["parent"]> {
+	if (!task.parentIssueId || !localConfig.qa_pm_teams?.length) return undefined;
+	const result = await updateParentToTesting(
+		task.parentIssueId,
+		task.id,
+		localConfig.qa_pm_teams,
+		config,
+		localConfig.dev_testing_status || getStatusTransitions(config).testing,
+	);
+	if (result.success && result.testingStatus) {
+		console.log(
+			`Linear: Parent ${task.parentIssueId} → ${result.testingStatus}`,
+		);
+		return { id: task.parentIssueId, status: result.testingStatus };
+	}
+	if (result.unfinishedChildren?.length) {
+		logParentUnchanged(task.parentIssueId, result.unfinishedChildren);
+	}
+	return undefined;
+}
+
+/**
+ * A ticket the source already has in a status of type completed stays in
+ * it, whatever the mode; only its parent moves. Undefined for any other.
+ */
+async function keepCompleted(
+	context: CompletionContext,
+	mode: CompletionMode,
+): Promise<CompletionResult | undefined> {
+	const { task } = context;
+	const issue = await getLinearClient().issue(task.linearId);
+	const state = await issue.state;
+	if (state?.type !== "completed") return undefined;
+	console.log(`Linear: ${task.id} is already ${state.name}`);
+	const parent = await (mode === "simple"
+		? moveParentToDone(context)
+		: moveParentToTesting(context));
+	return {
+		success: true,
+		status: state.name,
+		statusType: state.type,
+		...(parent && { parent }),
+	};
+}
+
 /**
  * Handle simple completion mode
  * Mark task as done, also mark parent as done once all its sub-issues are finished
@@ -62,24 +137,7 @@ async function handleSimpleCompletion(
 		};
 	}
 
-	// Also mark parent as done if exists
-	let parent: CompletionResult["parent"];
-	if (task.parentIssueId) {
-		const result = await updateParentStatus(
-			task.parentIssueId,
-			task.id,
-			transitions.done,
-			localConfig.qa_pm_teams,
-			config,
-		);
-		if (result.success) {
-			console.log(`Linear: Parent ${task.parentIssueId} → ${transitions.done}`);
-			parent = { id: task.parentIssueId, status: transitions.done };
-		} else if (result.unfinishedChildren?.length) {
-			logParentUnchanged(task.parentIssueId, result.unfinishedChildren);
-		}
-	}
-
+	const parent = await moveParentToDone(context);
 	return { success: true, status: transitions.done, ...(parent && { parent }) };
 }
 
@@ -115,29 +173,7 @@ async function handleStrictReview(
 			};
 		}
 
-		// Also mark parent to testing if exists
-		let parent: CompletionResult["parent"];
-		if (task.parentIssueId && localConfig.qa_pm_teams?.length) {
-			const result = await updateParentToTesting(
-				task.parentIssueId,
-				task.id,
-				localConfig.qa_pm_teams,
-				config,
-				devTestingStatus,
-			);
-			if (result.success) {
-				console.log(
-					`Linear: Parent ${task.parentIssueId} → ${result.testingStatus}`,
-				);
-				parent = {
-					id: task.parentIssueId,
-					status: result.testingStatus ?? devTestingStatus,
-				};
-			} else if (result.unfinishedChildren?.length) {
-				logParentUnchanged(task.parentIssueId, result.unfinishedChildren);
-			}
-		}
-
+		const parent = await moveParentToTesting(context);
 		return {
 			success: true,
 			status: devTestingStatus,
@@ -267,7 +303,7 @@ export async function handleUpstreamCompletion(
 		);
 		if (fallbackSuccessWrite.success) {
 			console.log(
-				`Linear: ${task.id} → ${devTestingStatus} (fallback: parent ${task.parentIssueId} could not be moved to testing - its team is not in qa_pm_teams or the update failed; ${STRICT_FALLBACK_HINT})`,
+				`Linear: ${task.id} → ${devTestingStatus} (fallback: parent ${task.parentIssueId} could not be moved to testing - it is canceled, its team is not in qa_pm_teams, or the update failed; ${STRICT_FALLBACK_HINT})`,
 			);
 			return { success: true, status: devTestingStatus };
 		}
@@ -297,6 +333,22 @@ export async function handleUpstreamCompletion(
 	};
 }
 
+function completeByMode(
+	context: CompletionContext,
+	mode: CompletionMode,
+): Promise<CompletionResult> {
+	switch (mode) {
+		case "strict_review":
+			return handleStrictReview(context);
+		case "upstream_strict":
+			return handleUpstreamCompletion(context, true);
+		case "upstream_not_strict":
+			return handleUpstreamCompletion(context, false);
+		default:
+			return handleSimpleCompletion(context);
+	}
+}
+
 /**
  * Handle Linear task completion with complex completion modes
  */
@@ -312,30 +364,8 @@ export async function handleLinearCompletion(
 			? "upstream_strict"
 			: "simple");
 
-	let result: CompletionResult;
-
-	// Execute based on completion mode
-	switch (completionMode) {
-		case "simple":
-			result = await handleSimpleCompletion(context);
-			break;
-
-		case "strict_review":
-			result = await handleStrictReview(context);
-			break;
-
-		case "upstream_strict":
-			result = await handleUpstreamCompletion(context, true);
-			break;
-
-		case "upstream_not_strict":
-			result = await handleUpstreamCompletion(context, false);
-			break;
-
-		default:
-			result = await handleSimpleCompletion(context);
-	}
-
+	const kept = await keepCompleted(context, completionMode);
+	const result = kept ?? (await completeByMode(context, completionMode));
 	// A message stands on its own; a commit is optional.
 	if (result.success && promptMessage) {
 		const comment = await postCompletionComment(
