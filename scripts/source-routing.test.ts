@@ -158,6 +158,47 @@ test.each([
 	expect(Object.values(stateCopies(dir))).toEqual([[`planted.ts: ${line}`]]);
 });
 
+/**
+ * A Linear ticket is read and written through its adapter. The raw client
+ * is for setup, one-time paths and the full sync; this list only shrinks.
+ */
+const RAW_LINEAR = [
+	"config/",
+	"lib/adapters/linear-",
+	"lib/init/",
+	// The workflow states `ttt config status` offers
+	"lib/linear.ts",
+	"lib/migrate/",
+	"migrate.ts",
+	"lib/sync/linear.ts",
+	// Only to give `done --from-remote` its hint when no key is set
+	"lib/sync/single.ts",
+	// Where the two are defined
+	"lib/linear-auth.ts",
+	"utils.ts",
+];
+
+function rawLinearClients(dir: string): string[] {
+	return sources(dir)
+		.map((file) => path.relative(dir, file).split(path.sep).join("/"))
+		.filter((file) => !RAW_LINEAR.some((allowed) => file.startsWith(allowed)))
+		.filter((file) =>
+			/\b(?:getLinearClient|createLinearClient|new LinearClient)\(/.test(
+				readFileSync(path.join(dir, file), "utf8"),
+			),
+		);
+}
+
+test("only setup and the full sync reach Linear past its adapter", () => {
+	expect(rawLinearClients(scriptsDir)).toEqual([]);
+	const dir = mkdtempSync(path.join(tmpdir(), "ttt-routing-"));
+	writeFileSync(
+		path.join(dir, "planted.ts"),
+		"await getLinearClient().issue(id);\n",
+	);
+	expect(rawLinearClients(dir)).toEqual(["planted.ts"]);
+});
+
 /** Modules that belong to one provider: only the registry wires them in. */
 const PROVIDER_MODULE =
 	/from "[^"]*(?:-adapter|-init|sync\/linear|sync\/trello|sync\/github)\.js"/;

@@ -1,12 +1,10 @@
 /**
- * Parent issue update logic for Linear
+ * The parent of a ticket `ttt done` completes on Linear: it moves along
+ * once every other sub-issue is finished.
  */
 
-import type { LinearClient } from "@linear/sdk";
-import type { Config, QaPmTeamConfig } from "../../utils.js";
-import { getLinearClient } from "../../utils.js";
-import { findLinearIssue } from "../adapters/linear-adapter.js";
-import { getWorkflowStates } from "../linear.js";
+import type { Config } from "../../utils.js";
+import type { LinearAdapter } from "../adapters/linear-adapter.js";
 import { describeError } from "../machine/index.js";
 import { closedAs } from "../ticket-state.js";
 import type { ParentUpdateResult } from "./types.js";
@@ -39,183 +37,53 @@ export function listUnfinishedSiblings(
 		.map((child) => child.identifier);
 }
 
-export async function findUnfinishedSiblings(
-	client: LinearClient,
-	parentId: string,
-	childIssueId: string,
-	handoffStatuses: readonly string[],
-): Promise<string[]> {
-	const children = await client.issues({
-		filter: { parent: { id: { eq: parentId } } },
-		first: 250,
-	});
-	const childStates = await Promise.all(
-		children.nodes.map(async (child) => {
-			const state = await child.state;
-			return {
-				identifier: child.identifier,
-				state: state ? { name: state.name, type: state.type } : undefined,
-			};
-		}),
-	);
-	return listUnfinishedSiblings(childStates, childIssueId, handoffStatuses);
+export interface ParentMove {
+	parentId: string;
+	/** The completing sub-issue */
+	childId: string;
+	/** The status for a parent of this team; undefined leaves it */
+	statusFor: (teamKey: string) => string | undefined;
+	/** Statuses that count a sub-issue as finished though it is open */
+	handoffStatuses: readonly string[];
 }
 
-/** True, and said, when the parent was canceled or is a duplicate: it stays so. */
-async function parentDropped(
-	parentIssue: NonNullable<Awaited<ReturnType<typeof findLinearIssue>>>,
-): Promise<boolean> {
-	const state = await parentIssue.state;
-	if (closedAs(state?.type) !== "dropped") return false;
-	console.log(
-		`Linear: Parent ${parentIssue.identifier} unchanged (${state?.name})`,
-	);
-	return true;
-}
-
-/** Linear answers a move it did not make with success=false. */
-async function moveParent(client: LinearClient, id: string, stateId: string) {
-	const { success } = await client.updateIssue(id, { stateId });
-	if (!success) {
-		throw new Error(`Linear mutation returned success=false for ${id}`);
-	}
-}
-
-/**
- * Update parent issue to a specific status once all its sub-issues are finished
- */
-export async function updateParentStatus(
-	parentIssueId: string,
-	childIssueId: string,
-	targetStatus: string,
-	_qaPmTeams: QaPmTeamConfig[] | undefined,
+/** Move the parent, unless it was dropped or another sub-issue is open. */
+export async function updateParent(
+	adapter: LinearAdapter,
 	config: Config,
+	{ parentId, childId, statusFor, handoffStatuses }: ParentMove,
 ): Promise<ParentUpdateResult> {
 	try {
-		const client = getLinearClient();
-		const parentIssue = await findLinearIssue(client, parentIssueId);
-
-		if (!parentIssue || (await parentDropped(parentIssue))) {
+		const parent = await adapter.readState({ identifier: parentId });
+		if (!parent) return { success: false };
+		if (closedAs(parent.state?.type) === "dropped") {
+			console.log(
+				`Linear: Parent ${parent.identifier} unchanged (${parent.state?.name})`,
+			);
 			return { success: false };
 		}
 
-		const parentTeam = await parentIssue.team;
-		if (!parentTeam) {
-			return { success: false };
-		}
-
-		// Find the matching team configuration
-		const teamEntries = Object.entries(config.teams);
-		const matchingTeamEntry = teamEntries.find(
-			([_, t]) => t.id === parentTeam.id,
+		const { teamId } = parent;
+		const team = Object.entries(config.teams).find(([, t]) => t.id === teamId);
+		const status = team && statusFor(team[0]);
+		if (!teamId || !status) return { success: false };
+		const target = (await adapter.getStatuses(teamId)).find(
+			(s) => s.name === status,
 		);
+		if (!target) return { success: false };
 
-		if (!matchingTeamEntry) {
-			return { success: false };
-		}
-
-		const [parentTeamKey] = matchingTeamEntry;
-
-		// Get workflow states for the parent's team
-		const parentStates = await getWorkflowStates(config, parentTeamKey);
-		const targetState = parentStates.find((s) => s.name === targetStatus);
-
-		if (!targetState) {
-			return { success: false };
-		}
-
-		const unfinishedChildren = await findUnfinishedSiblings(
-			client,
-			parentIssue.id,
-			childIssueId,
-			[],
-		);
-		if (unfinishedChildren.length > 0) {
-			return { success: false, unfinishedChildren };
-		}
-
-		// Update the parent issue
-		await moveParent(client, parentIssue.id, targetState.id);
-
-		return { success: true, status: targetStatus };
-	} catch (error) {
-		console.error(`Failed to update parent issue: ${describeError(error)}`);
-		return { success: false };
-	}
-}
-
-/**
- * Update parent issue to testing status (uses QA team config) once all its
- * sub-issues are finished or handed off to testing
- */
-export async function updateParentToTesting(
-	parentIssueId: string,
-	childIssueId: string,
-	qaPmTeams: QaPmTeamConfig[],
-	config: Config,
-	devTestingStatus: string | undefined,
-): Promise<ParentUpdateResult> {
-	try {
-		const client = getLinearClient();
-		const parentIssue = await findLinearIssue(client, parentIssueId);
-
-		if (!parentIssue || (await parentDropped(parentIssue))) {
-			return { success: false };
-		}
-
-		const parentTeam = await parentIssue.team;
-		if (!parentTeam) {
-			return { success: false };
-		}
-
-		// Find the matching QA/PM team configuration
-		const teamEntries = Object.entries(config.teams);
-		const matchingTeamEntry = teamEntries.find(
-			([_, t]) => t.id === parentTeam.id,
-		);
-
-		if (!matchingTeamEntry) {
-			return { success: false };
-		}
-
-		const [parentTeamKey] = matchingTeamEntry;
-
-		// Find the QA/PM team config for this parent's team
-		const qaPmConfig = qaPmTeams.find((qp) => qp.team === parentTeamKey);
-
-		if (!qaPmConfig) {
-			// Parent's team is not in the configured QA/PM teams
-			return { success: false };
-		}
-
-		// Get workflow states for the parent's team
-		const parentStates = await getWorkflowStates(config, parentTeamKey);
-		const testingState = parentStates.find(
-			(s) => s.name === qaPmConfig.testing_status,
-		);
-
-		if (!testingState) {
-			return { success: false };
-		}
-
-		const handoffStatuses = qaPmTeams.map((qp) => qp.testing_status);
-		if (devTestingStatus) {
-			handoffStatuses.push(devTestingStatus);
-		}
-		const unfinishedChildren = await findUnfinishedSiblings(
-			client,
-			parentIssue.id,
-			childIssueId,
+		const unfinishedChildren = listUnfinishedSiblings(
+			await adapter.readChildStates(parent.id),
+			childId,
 			handoffStatuses,
 		);
 		if (unfinishedChildren.length > 0) {
 			return { success: false, unfinishedChildren };
 		}
 
-		// Update the parent issue
-		await moveParent(client, parentIssue.id, testingState.id);
-
-		return { success: true, testingStatus: qaPmConfig.testing_status };
+		const moved = await adapter.updateIssueStatus(parent.id, target.id);
+		if (!moved.success) throw new Error(moved.error);
+		return { success: true, status };
 	} catch (error) {
 		console.error(`Failed to update parent issue: ${describeError(error)}`);
 		return { success: false };

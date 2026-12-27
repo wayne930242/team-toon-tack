@@ -53,8 +53,8 @@ export type CompletionResult = {
 
 export interface ParentUpdateResult {
 	success: boolean;
+	/** The status the parent moved to */
 	status?: string;
-	testingStatus?: string;
 	/** Other sub-issues still open; the parent was left unchanged */
 	unfinishedChildren?: string[];
 }

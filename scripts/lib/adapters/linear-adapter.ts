@@ -86,12 +86,9 @@ export function isoOrUndefined(at: Date | undefined): string | undefined {
 export class LinearAdapter implements TaskSourceAdapter {
 	readonly type = "linear" as const;
 	readonly supportsEstimate = true;
-	private client: LinearClient;
 
-	constructor() {
-		// LINEAR_API_KEY, LINEAR_ACCESS_TOKEN or OAuth client credentials
-		this.client = createLinearClient();
-	}
+	/** By default with LINEAR_API_KEY, LINEAR_ACCESS_TOKEN or OAuth client credentials. */
+	constructor(private client: LinearClient = createLinearClient()) {}
 
 	/** Only proves the credential works: `viewer` is the app under an OAuth app actor, and nothing here treats it as "me". */
 	async validateConnection(): Promise<void> {
@@ -243,6 +240,36 @@ export class LinearAdapter implements TaskSourceAdapter {
 		return this.getIssue(hit?.id ?? identifier);
 	}
 
+	/** Where a ticket stands, without its content; null when there is none. */
+	async readState(ref: { sourceId: string } | { identifier: string }) {
+		const issue =
+			"sourceId" in ref
+				? await this.client.issue(ref.sourceId)
+				: await findLinearIssue(this.client, ref.identifier);
+		if (!issue) return null;
+		const { id, teamId } = issue;
+		return {
+			id,
+			identifier: issue.identifier,
+			teamId,
+			state: await issue.state,
+		};
+	}
+
+	/** The state of each sub-issue, of whatever team. */
+	async readChildStates(parentId: string) {
+		const children = await this.client.issues({
+			filter: { parent: { id: { eq: parentId } } },
+			first: 250,
+		});
+		return Promise.all(
+			children.nodes.map(async (child) => ({
+				identifier: child.identifier,
+				state: await child.state,
+			})),
+		);
+	}
+
 	async readClaimState(sourceId: string) {
 		const { data } = await this.client.client.rawRequest<
 			{
@@ -292,10 +319,9 @@ export class LinearAdapter implements TaskSourceAdapter {
 
 	/** Linear itself would move a canceled ticket to Done; the forges refuse. */
 	async refuseCompletion(sourceId: string): Promise<string | undefined> {
-		const issue = await this.client.issue(sourceId);
-		const state = await issue.state;
-		return state && closedAs(state.type) === "dropped"
-			? canceledRefusal(issue.identifier, "Linear", state.name)
+		const issue = await this.readState({ sourceId });
+		return issue?.state && closedAs(issue.state.type) === "dropped"
+			? canceledRefusal(issue.identifier, "Linear", issue.state.name)
 			: undefined;
 	}
 

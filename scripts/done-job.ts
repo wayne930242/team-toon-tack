@@ -333,12 +333,7 @@ async function recordCompletion(
 		// Let remote status determine local status; wait out read-after-write lag
 		// so a stale read is not recorded as the local state
 		const syncedTask = await syncUntilStatus(
-			() =>
-				syncSingleIssue(task.id, {
-					config,
-					localConfig,
-					preserveLocalStatus: false,
-				}),
+			() => syncSingleIssue(task.id, config, localConfig),
 			completionResult?.status,
 		);
 		if (syncedTask) {

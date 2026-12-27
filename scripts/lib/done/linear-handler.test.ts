@@ -98,7 +98,7 @@ test("upstream_strict with a parent that cannot move falls back and explains the
 test("upstream_strict keeps Done when the parent moves to testing", async () => {
 	const { deps, writes } = fakeDeps({
 		success: true,
-		testingStatus: "Testing",
+		status: "Testing",
 	});
 
 	const result = await handleUpstreamCompletion(

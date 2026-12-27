@@ -2,205 +2,127 @@
  * Linear completion handler
  */
 
-import { type CompletionMode, getLinearClient } from "../../utils.js";
-import { createAdapter } from "../adapters/index.js";
-import { updateIssueStatus } from "../linear.js";
-import { writeErrorCode } from "../machine/index.js";
+import { type CompletionMode, getTeamId } from "../../utils.js";
+import { LinearAdapter } from "../adapters/linear-adapter.js";
+import type { SourceWrite } from "../adapters/types.js";
+import {
+	describeError,
+	failedWrite,
+	writeErrorCode,
+} from "../machine/index.js";
 import { closedAs, getStatusTransitions } from "../ticket-state.js";
 import { commentMissing, postCompletionComment } from "./comment.js";
-import { updateParentStatus, updateParentToTesting } from "./parent-issue.js";
-import type { CompletionContext, CompletionResult } from "./types.js";
+import { updateParent } from "./parent-issue.js";
+import type {
+	CompletionContext,
+	CompletionResult,
+	ParentUpdateResult,
+} from "./types.js";
 
-/** Linear calls the completion handlers make; injectable so tests need no network. */
+/** The writes a completion makes at Linear; injectable so tests need no network. */
 export interface CompletionDeps {
-	updateIssueStatus: typeof updateIssueStatus;
-	updateParentToTesting: typeof updateParentToTesting;
+	/** Move the ticket to one of its team's statuses, by name */
+	updateIssueStatus: (linearId: string, status: string) => Promise<SourceWrite>;
+	/** Hand the parent to its QA team's testing status */
+	updateParentToTesting: () => Promise<ParentUpdateResult>;
 }
 
-const defaultDeps: CompletionDeps = {
-	updateIssueStatus,
-	updateParentToTesting,
-};
+type Failure = Extract<CompletionResult, { success: false }>;
 
 const STRICT_FALLBACK_HINT =
 	'completion_mode is upstream_strict; set it to "upstream_not_strict" or "simple" (ttt config) to keep Done';
 
-function logParentUnchanged(
-	parentIssueId: string,
-	unfinishedChildren: string[],
-): void {
-	console.log(
-		`Linear: Parent ${parentIssueId} unchanged (unfinished sub-issues: ${unfinishedChildren.join(", ")})`,
-	);
-}
+/** The testing status of the dev team, where one is configured. */
+const devTestingOf = ({ config, localConfig }: CompletionContext) =>
+	localConfig.dev_testing_status || getStatusTransitions(config).testing;
 
-/** Mark the parent, if any, as done once all its sub-issues are finished. */
-async function moveParentToDone({
-	task,
-	config,
-	localConfig,
-}: CompletionContext): Promise<CompletionResult["parent"]> {
-	if (!task.parentIssueId) return undefined;
-	const { done } = getStatusTransitions(config);
-	const result = await updateParentStatus(
-		task.parentIssueId,
-		task.id,
-		done,
-		localConfig.qa_pm_teams,
-		config,
-	);
-	if (result.success) {
-		console.log(`Linear: Parent ${task.parentIssueId} → ${done}`);
-		return { id: task.parentIssueId, status: done };
-	}
-	if (result.unfinishedChildren?.length) {
-		logParentUnchanged(task.parentIssueId, result.unfinishedChildren);
-	}
-	return undefined;
-}
+/** The parent to hand to a QA team, where any is configured. */
+const qaParentOf = ({ task, localConfig }: CompletionContext) =>
+	localConfig.qa_pm_teams?.length ? task.parentIssueId : undefined;
 
-/** Hand the parent, if any, to its QA team's testing status, as above. */
-async function moveParentToTesting({
-	task,
-	config,
-	localConfig,
-}: CompletionContext): Promise<CompletionResult["parent"]> {
-	if (!task.parentIssueId || !localConfig.qa_pm_teams?.length) return undefined;
-	const result = await updateParentToTesting(
-		task.parentIssueId,
-		task.id,
-		localConfig.qa_pm_teams,
-		config,
-		localConfig.dev_testing_status || getStatusTransitions(config).testing,
-	);
-	if (result.success && result.testingStatus) {
-		console.log(
-			`Linear: Parent ${task.parentIssueId} → ${result.testingStatus}`,
-		);
-		return { id: task.parentIssueId, status: result.testingStatus };
-	}
-	if (result.unfinishedChildren?.length) {
-		logParentUnchanged(task.parentIssueId, result.unfinishedChildren);
-	}
-	return undefined;
-}
-
-/**
- * A ticket the source already has in a status of type completed stays in
- * it, whatever the mode; only its parent moves. Undefined for any other.
- */
-async function keepCompleted(
+function linearDeps(
+	adapter: LinearAdapter,
 	context: CompletionContext,
-	mode: CompletionMode,
-): Promise<CompletionResult | undefined> {
-	const { task } = context;
-	const issue = await getLinearClient().issue(task.linearId);
-	const state = await issue.state;
-	if (!state || closedAs(state.type) !== "done") return undefined;
-	console.log(`Linear: ${task.id} is already ${state.name}`);
-	const parent = await (mode === "simple"
-		? moveParentToDone(context)
-		: moveParentToTesting(context));
+): CompletionDeps & { updateParentToDone: () => Promise<ParentUpdateResult> } {
+	const { task, config, localConfig } = context;
+	const parent = { parentId: task.parentIssueId ?? "", childId: task.id };
+	const qaTeams = localConfig.qa_pm_teams ?? [];
+	const devTesting = devTestingOf(context);
 	return {
-		success: true,
-		status: state.name,
-		statusType: state.type,
-		...(parent && { parent }),
+		updateIssueStatus: async (linearId, status) => {
+			try {
+				const teamId = getTeamId(config, localConfig.team);
+				const states = await adapter.getStatuses(teamId);
+				const target = states.find((s) => s.name === status);
+				if (!target) return { success: false, errorCode: "not_found" };
+				const write = await adapter.updateIssueStatus(linearId, target.id);
+				if (!write.success) {
+					// Without a code Linear answered, and did not make the move
+					const why = write.errorCode
+						? write.error
+						: `mutation returned success=false for ${linearId} → ${status}`;
+					console.error(`Failed to update Linear: ${why}`);
+				}
+				return write;
+			} catch (e) {
+				console.error(`Failed to update Linear: ${describeError(e)}`);
+				return failedWrite(e);
+			}
+		},
+		updateParentToDone: () =>
+			updateParent(adapter, config, {
+				...parent,
+				statusFor: () => getStatusTransitions(config).done,
+				handoffStatuses: [],
+			}),
+		updateParentToTesting: () =>
+			updateParent(adapter, config, {
+				...parent,
+				statusFor: (team) =>
+					qaTeams.find((qa) => qa.team === team)?.testing_status,
+				handoffStatuses: [
+					...qaTeams.map((qa) => qa.testing_status),
+					...(devTesting ? [devTesting] : []),
+				],
+			}),
 	};
 }
 
-/**
- * Handle simple completion mode
- * Mark task as done, also mark parent as done once all its sub-issues are finished
- */
-async function handleSimpleCompletion(
-	context: CompletionContext,
-): Promise<CompletionResult> {
-	const { task, config, localConfig } = context;
-	const transitions = getStatusTransitions(config);
-
-	// Mark task as done
-	const successWrite = await updateIssueStatus(
-		task.linearId,
-		transitions.done,
-		config,
-		localConfig.team,
-	);
-	if (successWrite.success) {
-		console.log(`Linear: ${task.id} → ${transitions.done}`);
-	} else {
-		return {
-			success: false,
-			status: task.status,
-			message: `Failed to move ${task.id} to ${transitions.done}`,
-			errorCode: writeErrorCode(successWrite),
-		};
+/** Move the ticket to `status` and say so; the failure when it did not move. */
+async function moveTicket(
+	{ task }: CompletionContext,
+	status: string,
+	deps: Pick<CompletionDeps, "updateIssueStatus">,
+	note = "",
+): Promise<Failure | undefined> {
+	const write = await deps.updateIssueStatus(task.linearId, status);
+	if (write.success) {
+		console.log(`Linear: ${task.id} → ${status}${note}`);
+		return undefined;
 	}
-
-	const parent = await moveParentToDone(context);
-	return { success: true, status: transitions.done, ...(parent && { parent }) };
+	return {
+		success: false,
+		status: task.status,
+		message: `Failed to move ${task.id} to ${status}`,
+		errorCode: writeErrorCode(write),
+	};
 }
 
-/**
- * Handle strict review completion mode
- * Mark task to dev team's testing status
- */
-async function handleStrictReview(
-	context: CompletionContext,
-): Promise<CompletionResult> {
-	const { task, config, localConfig } = context;
-	const transitions = getStatusTransitions(config);
-
-	// Get the testing status to use (from dev team)
-	const devTestingStatus =
-		localConfig.dev_testing_status || transitions.testing;
-
-	if (devTestingStatus) {
-		const successWrite = await updateIssueStatus(
-			task.linearId,
-			devTestingStatus,
-			config,
-			localConfig.team,
+/** Say what became of the parent; its id and status when it moved. */
+function reportParent(
+	id: string,
+	{ success, status, unfinishedChildren }: ParentUpdateResult,
+): CompletionResult["parent"] {
+	if (success && status) {
+		console.log(`Linear: Parent ${id} → ${status}`);
+		return { id, status };
+	}
+	if (unfinishedChildren?.length) {
+		console.log(
+			`Linear: Parent ${id} unchanged (unfinished sub-issues: ${unfinishedChildren.join(", ")})`,
 		);
-		if (successWrite.success) {
-			console.log(`Linear: ${task.id} → ${devTestingStatus}`);
-		} else {
-			return {
-				success: false,
-				status: task.status,
-				message: `Failed to move ${task.id} to ${devTestingStatus}`,
-				errorCode: writeErrorCode(successWrite),
-			};
-		}
-
-		const parent = await moveParentToTesting(context);
-		return {
-			success: true,
-			status: devTestingStatus,
-			...(parent && { parent }),
-		};
 	}
-
-	// Fallback to done if no testing status configured
-	console.warn("No dev testing status configured, falling back to done");
-	const successWrite = await updateIssueStatus(
-		task.linearId,
-		transitions.done,
-		config,
-		localConfig.team,
-	);
-	if (successWrite.success) {
-		console.log(`Linear: ${task.id} → ${transitions.done}`);
-	} else {
-		return {
-			success: false,
-			status: task.status,
-			message: `Failed to move ${task.id} to ${transitions.done}`,
-			errorCode: writeErrorCode(successWrite),
-		};
-	}
-
-	return { success: true, status: transitions.done };
+	return undefined;
 }
 
 /**
@@ -210,143 +132,98 @@ async function handleStrictReview(
 export async function handleUpstreamCompletion(
 	context: CompletionContext,
 	isStrict: boolean,
-	deps: CompletionDeps = defaultDeps,
+	deps: CompletionDeps,
 ): Promise<CompletionResult> {
-	const { task, config, localConfig } = context;
-	const transitions = getStatusTransitions(config);
-
-	// Get the testing status to use (from dev team)
-	const devTestingStatus =
-		localConfig.dev_testing_status || transitions.testing;
-
-	const canUpdateParent = Boolean(
-		task.parentIssueId && localConfig.qa_pm_teams?.length,
-	);
+	const { done } = getStatusTransitions(context.config);
+	const qaParent = qaParentOf(context);
+	const devTesting = devTestingOf(context);
+	const toTesting = async (status: string, reason: string) =>
+		(await moveTicket(
+			context,
+			status,
+			deps,
+			` (${reason}; ${STRICT_FALLBACK_HINT})`,
+		)) ?? { success: true as const, status };
 
 	// upstream_strict with nothing to hand off to ends in testing anyway, so go
 	// there directly instead of writing Done and overwriting it a moment later
-	if (isStrict && !canUpdateParent && devTestingStatus) {
-		const reason = task.parentIssueId
-			? "qa_pm_teams is not configured"
-			: "no parent issue";
-		const successWrite = await deps.updateIssueStatus(
-			task.linearId,
-			devTestingStatus,
-			config,
-			localConfig.team,
+	if (isStrict && !qaParent && devTesting) {
+		return toTesting(
+			devTesting,
+			context.task.parentIssueId
+				? "qa_pm_teams is not configured"
+				: "no parent issue",
 		);
-		if (successWrite.success) {
-			console.log(
-				`Linear: ${task.id} → ${devTestingStatus} (${reason}; ${STRICT_FALLBACK_HINT})`,
-			);
-			return { success: true, status: devTestingStatus };
-		}
-		return {
-			success: false,
-			status: task.status,
-			message: `Failed to move ${task.id} to ${devTestingStatus}`,
-			errorCode: writeErrorCode(successWrite),
-		};
 	}
 
-	// First, mark as done
-	const doneSuccessWrite = await deps.updateIssueStatus(
-		task.linearId,
-		transitions.done,
-		config,
-		localConfig.team,
-	);
-	if (doneSuccessWrite.success) {
-		console.log(`Linear: ${task.id} → ${transitions.done}`);
-	}
-
-	// Try to update parent to testing
-	let parentUpdateSuccess = false;
-	let parentTestingStatus: string | undefined;
-	// Parent is valid but waits for its other sub-issues; it moves when the last one completes
-	let parentAwaitingSiblings = false;
-
-	if (task.parentIssueId && canUpdateParent) {
-		const result = await deps.updateParentToTesting(
-			task.parentIssueId,
-			task.id,
-			localConfig.qa_pm_teams ?? [],
-			config,
-			devTestingStatus,
-		);
-		parentUpdateSuccess = result.success;
-		parentTestingStatus = result.testingStatus;
-
-		if (parentUpdateSuccess) {
-			console.log(
-				`Linear: Parent ${task.parentIssueId} → ${parentTestingStatus}`,
+	const failure = await moveTicket(context, done, deps);
+	let parent: CompletionResult["parent"];
+	if (qaParent) {
+		const result = await deps.updateParentToTesting();
+		parent = reportParent(qaParent, result);
+		// A parent that waits for its other sub-issues moves with the last one
+		const waits = Boolean(result.unfinishedChildren?.length);
+		if (isStrict && !parent && !waits && devTesting) {
+			return toTesting(
+				devTesting,
+				`fallback: parent ${qaParent} could not be moved to testing - it is canceled, its team is not in qa_pm_teams, or the update failed`,
 			);
-		} else if (result.unfinishedChildren?.length) {
-			parentAwaitingSiblings = true;
-			logParentUnchanged(task.parentIssueId, result.unfinishedChildren);
 		}
 	}
-
-	// Fallback logic for upstream_strict
-	if (
-		isStrict &&
-		!parentUpdateSuccess &&
-		!parentAwaitingSiblings &&
-		devTestingStatus
-	) {
-		// Parent could not be moved to testing, fallback to testing
-		const fallbackSuccessWrite = await deps.updateIssueStatus(
-			task.linearId,
-			devTestingStatus,
-			config,
-			localConfig.team,
-		);
-		if (fallbackSuccessWrite.success) {
-			console.log(
-				`Linear: ${task.id} → ${devTestingStatus} (fallback: parent ${task.parentIssueId} could not be moved to testing - it is canceled, its team is not in qa_pm_teams, or the update failed; ${STRICT_FALLBACK_HINT})`,
-			);
-			return { success: true, status: devTestingStatus };
-		}
-		return {
-			success: false,
-			status: task.status,
-			message: `Failed to move ${task.id} to ${devTestingStatus}`,
-			errorCode: writeErrorCode(fallbackSuccessWrite),
-		};
-	}
-
-	if (!doneSuccessWrite.success) {
-		return {
-			success: false,
-			status: task.status,
-			message: `Failed to move ${task.id} to ${transitions.done}`,
-			errorCode: writeErrorCode(doneSuccessWrite),
-		};
-	}
-
-	return {
-		success: true,
-		status: transitions.done,
-		...(parentUpdateSuccess && task.parentIssueId && parentTestingStatus
-			? { parent: { id: task.parentIssueId, status: parentTestingStatus } }
-			: {}),
-	};
+	return failure ?? { success: true, status: done, ...(parent && { parent }) };
 }
 
-function completeByMode(
+/**
+ * Move the ticket and its parent where the completion mode says. One the
+ * source already has in a status of type completed stays in it, whatever
+ * the mode; only its parent moves.
+ */
+async function moveByMode(
 	context: CompletionContext,
 	mode: CompletionMode,
+	adapter: LinearAdapter,
 ): Promise<CompletionResult> {
-	switch (mode) {
-		case "strict_review":
-			return handleStrictReview(context);
-		case "upstream_strict":
-			return handleUpstreamCompletion(context, true);
-		case "upstream_not_strict":
-			return handleUpstreamCompletion(context, false);
-		default:
-			return handleSimpleCompletion(context);
+	const { task, config } = context;
+	const deps = linearDeps(adapter, context);
+	const parentToTesting = async () => {
+		const id = qaParentOf(context);
+		return id && reportParent(id, await deps.updateParentToTesting());
+	};
+	const parentToDone = async () => {
+		const id = task.parentIssueId;
+		return id && reportParent(id, await deps.updateParentToDone());
+	};
+
+	const now = await adapter.readState({ sourceId: task.linearId });
+	const state = now?.state;
+	if (state && closedAs(state.type) === "done") {
+		console.log(`Linear: ${task.id} is already ${state.name}`);
+		const parent = await (mode === "simple" ? parentToDone : parentToTesting)();
+		return {
+			success: true,
+			status: state.name,
+			statusType: state.type,
+			...(parent && { parent }),
+		};
 	}
+	if (mode === "upstream_strict" || mode === "upstream_not_strict") {
+		return handleUpstreamCompletion(context, mode === "upstream_strict", deps);
+	}
+
+	const review = mode === "strict_review";
+	const devTesting = review ? devTestingOf(context) : undefined;
+	if (review && !devTesting) {
+		console.warn("No dev testing status configured, falling back to done");
+	}
+	const status = devTesting || getStatusTransitions(config).done;
+	const failure = await moveTicket(context, status, deps);
+	if (failure) return failure;
+	const parent = devTesting
+		? await parentToTesting()
+		: review
+			? undefined
+			: await parentToDone();
+	return { success: true, status, ...(parent && { parent }) };
 }
 
 /**
@@ -356,20 +233,16 @@ export async function handleLinearCompletion(
 	context: CompletionContext,
 ): Promise<CompletionResult> {
 	const { task, localConfig, commit, promptMessage } = context;
-
-	// Determine completion mode
-	const completionMode: CompletionMode =
+	const mode: CompletionMode =
 		localConfig.completion_mode ||
-		(localConfig.qa_pm_teams && localConfig.qa_pm_teams.length > 0
-			? "upstream_strict"
-			: "simple");
+		(localConfig.qa_pm_teams?.length ? "upstream_strict" : "simple");
 
-	const kept = await keepCompleted(context, completionMode);
-	const result = kept ?? (await completeByMode(context, completionMode));
+	const adapter = new LinearAdapter();
+	const result = await moveByMode(context, mode, adapter);
 	// A message stands on its own; a commit is optional.
 	if (result.success && promptMessage) {
 		const comment = await postCompletionComment(
-			createAdapter(context.config),
+			adapter,
 			task,
 			commit,
 			promptMessage,
