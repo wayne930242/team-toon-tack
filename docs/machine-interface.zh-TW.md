@@ -102,7 +102,7 @@ stdout 的文件只遮字串值，不動 ttt 文件的鍵與 JSON 語法，所�
 stderr 上的錯誤只顯示訊息與代碼；其他物件只顯示種類。
 以下的值出現在任何字串值裡（標題、描述、留言、標籤、路徑、錯誤訊息、提示訊息）或 stderr 上，都會遮掉：
 
-- `LINEAR_API_KEY`、`LINEAR_ACCESS_TOKEN`、`LINEAR_CLIENT_SECRET`、`TRELLO_API_KEY`、`TRELLO_TOKEN`、`GH_TOKEN`、`GITHUB_TOKEN`、`GITLAB_TOKEN`，以及 `gh`、`glab` 讀取的其他 token 變數的值；
+- `LINEAR_API_KEY`、`LINEAR_ACCESS_TOKEN`、`LINEAR_CLIENT_SECRET`、`TRELLO_API_KEY`、`TRELLO_TOKEN`、`ITSAPLAN_API_KEY`（或 `itsaplan_api_key_env` 指定的變數）、`GH_TOKEN`、`GITHUB_TOKEN`、`GITLAB_TOKEN`，以及 `gh`、`glab` 讀取的其他 token 變數的值；
 - `.ttt/.env` 中的每個值、傳輸層或 Linear OAuth 流程讀到的每個 token，以及 ttt 組出的每個 Basic 憑證的 base64 傳輸形式；
 - 以上各值的 URL 編碼、表單編碼、JSON 跳脫與 base64 形式。
 
@@ -170,7 +170,7 @@ stderr 上的錯誤只顯示訊息與代碼；其他物件只顯示種類。
 |------|------|
 | `initialized` | boolean |
 | `aborted` | boolean，只在拒絕覆寫時出現 |
-| `source` | `linear`、`trello`、`local`、`github` 或 `gitlab` |
+| `source` | `linear`、`trello`、`local`、`itsaplan`、`github` 或 `gitlab` |
 | `team` | string |
 | `user` | string 或 string[] |
 | `shared` | boolean：`project.toon` 共用 |

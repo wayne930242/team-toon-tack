@@ -21,6 +21,11 @@ import {
 } from "./forge/ticket-ref.js";
 import { GitHubAdapter } from "./github-adapter.js";
 import { GitLabAdapter } from "./gitlab-adapter.js";
+import {
+	ITSAPLAN_TICKET_ID,
+	itsaplanTargetOf,
+	workspaceItsaplanAdapter,
+} from "./itsaplan-adapter.js";
 import { LinearAdapter } from "./linear-adapter.js";
 import { searchLinearText } from "./linear-text-search.js";
 import { LocalAdapter } from "./local-adapter.js";
@@ -209,6 +214,37 @@ function localTicketInput(input: string, config: Config): TicketInput {
 	return keyedTicketInput(input);
 }
 
+/**
+ * An It's a Plan ticket is `<KEY>-<number>` of the workspace's project, so a
+ * bare `n` or `#n` names `<KEY>-n`; a key in any case is upper-cased.
+ */
+function itsaplanTicketInput(input: string, config: Config): TicketInput {
+	const typed = input.trim();
+	const number = /^#?(\d+)$/.exec(typed)?.[1];
+	if (number)
+		return { ok: true, id: `${itsaplanTargetOf(config).key}-${number}` };
+	return {
+		ok: true,
+		id: ITSAPLAN_TICKET_ID.test(typed) ? typed.toUpperCase() : typed,
+	};
+}
+
+/** Why a cancel refuses on a project without a canceled column. */
+function itsaplanMissingCapability(
+	capability: CapabilityNeed,
+	config: Config,
+): string | undefined {
+	if (capability !== "cancels" || itsaplanCancels(config)) return undefined;
+	return "This It's a Plan project has no column of type canceled: add one there, then rerun 'ttt init' so config.toon lists it.";
+}
+
+/** The project has a canceled column (config.toon's statuses, from init). */
+function itsaplanCancels(config: Config): boolean {
+	return Object.values(config.statuses ?? {}).some(
+		(status) => status.type === "canceled",
+	);
+}
+
 /** A Trello card id is case-sensitive: it is taken as typed. */
 const asTyped = (input: string): TicketInput => ({
 	ok: true,
@@ -382,6 +418,41 @@ export const SOURCES: Record<TaskSourceType, SourceEntry> = {
 		loadInit: async () => (await import("../init/gitlab-init.js")).initGitLab,
 		loadSync: async () => (await import("../sync/gitlab.js")).syncGitLab,
 		ownerIdentity: byLogin,
+	},
+	itsaplan: {
+		type: "itsaplan",
+		name: "It's a Plan",
+		menu: {
+			label: "It's a Plan",
+			description:
+				"Issues of one project through its REST API; columns as statuses",
+		},
+		singleIssueId: ITSAPLAN_TICKET_ID,
+		parseTicketInput: itsaplanTicketInput,
+		capabilitiesOf: (config) => ({
+			cycles: false,
+			parents: true,
+			creatorFilter: false,
+			completionModes: false,
+			fullReadBack: false,
+			createNeedsCycleData: false,
+			appActor: false,
+			localBoard: false,
+			handsOutUnassigned: false,
+			claims: true,
+			reviews: true,
+			cancels: itsaplanCancels(config),
+			priorities: true,
+			multiAssignee: false,
+			linearConfig: false,
+			pullDescriptions: false,
+		}),
+		createAdapter: workspaceItsaplanAdapter,
+		missingCapability: itsaplanMissingCapability,
+		loadInit: async () =>
+			(await import("../init/itsaplan-init.js")).initItsaplan,
+		loadSync: async () => (await import("../sync/itsaplan.js")).syncItsaplan,
+		ownerIdentity: byEmail,
 	},
 };
 

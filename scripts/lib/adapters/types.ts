@@ -11,7 +11,8 @@ export type TaskSourceType =
 	| "trello"
 	| "local"
 	| "github"
-	| "gitlab";
+	| "gitlab"
+	| "itsaplan";
 
 // ============================================
 // Source-agnostic data types

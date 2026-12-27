@@ -351,7 +351,8 @@ export async function syncThroughAdapter(
 					...(issue.ref ? { ref: { ...issue.ref } } : {}),
 					priority: issue.priority,
 					labels: issue.labels,
-					description: issue.description,
+					// A list may leave the description out; the full read has it
+					description: fullIssue?.description ?? issue.description,
 					parentIssueId: issue.parentIssueId,
 					url: issue.url,
 					attachments: attachments.length > 0 ? attachments : undefined,
