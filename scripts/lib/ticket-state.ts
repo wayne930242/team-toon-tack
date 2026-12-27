@@ -247,18 +247,27 @@ export function getStatusTransitions(config: Config): StatusTransitions {
 	);
 }
 
+/** The transitions a sync works by. */
+export interface SyncTransitions extends StatusTransitions {
+	/** Where a push sends a review, before `testing` */
+	reviewTarget?: string;
+}
+
 /**
- * The transitions a sync works by. The default testing name counts only
- * where the source has that status; without it a review goes to
- * `dev_testing_status`, or stays local.
+ * The transitions, with the default testing name kept in its place: a push
+ * sends a review to the user's `dev_testing_status` first, and to the
+ * default only where the source has it. With neither, a review stays local.
  */
 export function syncTransitions(
 	config: Config,
+	localConfig: LocalConfig,
 	statusNames: string[],
-): StatusTransitions {
+): SyncTransitions {
 	const transitions = getStatusTransitions(config);
 	if (config.status_transitions) return transitions;
 	const { testing, ...rest } = transitions;
+	const reviewTarget = localConfig.dev_testing_status;
+	if (reviewTarget) return { ...transitions, reviewTarget };
 	return testing && statusNames.includes(testing) ? transitions : rest;
 }
 

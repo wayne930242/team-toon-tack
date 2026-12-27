@@ -349,7 +349,9 @@ export async function syncLinear(
 			closed: isClosed(state),
 		};
 	};
-	const statusTransitions = syncTransitions(config, [...stateMap.keys()]);
+	const statusTransitions = syncTransitions(config, localConfig, [
+		...stateMap.keys(),
+	]);
 	const pullMode = writesSource(localConfig) ? "remote" : "local";
 
 	// A single-ticket sync looks the ticket up before anything is pushed

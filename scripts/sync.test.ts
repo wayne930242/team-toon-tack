@@ -935,8 +935,14 @@ test("sync (Linear): a full sync drops every copy of a ticket that left the filt
 	);
 });
 
-test("a board without status_transitions syncs a card in Testing as in review", async () => {
-	const ws = makeTrelloWorkspace({ CardAaaa: { list: "list-review" } });
+test.each([
+	["", {}],
+	[", dev_testing_status set or not", { dev_testing_status: "Todo" }],
+])("a board without status_transitions syncs a card in Testing as in review%s", async (_, localConfig) => {
+	const ws = makeTrelloWorkspace(
+		{ CardAaaa: { list: "list-review" } },
+		{ localConfig },
+	);
 	const board = JSON.parse(readFileSync(ws.statePath, "utf8"));
 	for (const list of board.lists) {
 		if (list.id === "list-review") list.name = "Testing";
@@ -967,6 +973,7 @@ test.each([
 		"In Progress",
 	],
 	["no Testing list", "Review", "Review", "Review"],
+	["a Testing list, but dev_testing_status set", "Testing", "Todo", "Todo"],
 	["a Testing list", "Testing", undefined, "Testing"],
 ])("without status_transitions a review is pushed to a list the board has: %s", async (_, list, dev, expected) => {
 	const ws = makeTrelloWorkspace(

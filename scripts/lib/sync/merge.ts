@@ -8,7 +8,6 @@ import {
 	type CycleData,
 	getPrioritySortIndex,
 	type LocalConfig,
-	type StatusTransitions,
 	type Task,
 } from "../../utils.js";
 import { fieldsOf, WRITERS, writeTickets } from "../cycle-cache.js";
@@ -17,7 +16,7 @@ import {
 	carryLocalStatus,
 	type LocalStatus,
 } from "../local-status.js";
-import { localStatusOf } from "../ticket-state.js";
+import { localStatusOf, type SyncTransitions } from "../ticket-state.js";
 import {
 	awaitsPush,
 	hasLocalIntent,
@@ -78,7 +77,7 @@ export interface SourceRead {
 export interface MergeContext {
 	/** status_source: remote writes the source at once, local waits for --update */
 	mode: "remote" | "local";
-	transitions: StatusTransitions;
+	transitions: SyncTransitions;
 	localConfig: LocalConfig;
 }
 

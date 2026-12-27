@@ -2,12 +2,7 @@
  * `ttt sync --update`: push local statuses to the source, one ticket at a
  * time. A ticket that fails is reported and the rest still go.
  */
-import type {
-	CycleData,
-	LocalConfig,
-	StatusTransitions,
-	Task,
-} from "../../utils.js";
+import type { CycleData, LocalConfig, Task } from "../../utils.js";
 import type { SourceWrite } from "../adapters/types.js";
 import {
 	batchCode,
@@ -16,7 +11,11 @@ import {
 	markFailed,
 	writeErrorCode,
 } from "../machine/index.js";
-import { getReviewStatuses, writesSource } from "../ticket-state.js";
+import {
+	getReviewStatuses,
+	type SyncTransitions,
+	writesSource,
+} from "../ticket-state.js";
 
 /**
  * Where `sync --update` moves a ticket, the same on every source: a local
@@ -26,7 +25,7 @@ import { getReviewStatuses, writesSource } from "../ticket-state.js";
  */
 export function updateTarget(
 	task: Task,
-	transitions: StatusTransitions,
+	transitions: SyncTransitions,
 	localConfig: LocalConfig,
 ): string | undefined {
 	switch (task.localStatus) {
@@ -35,7 +34,10 @@ export function updateTarget(
 				? transitions.in_progress
 				: undefined;
 		case "in-review": {
-			const testing = transitions.testing ?? localConfig.dev_testing_status;
+			const testing =
+				transitions.reviewTarget ??
+				transitions.testing ??
+				localConfig.dev_testing_status;
 			const there = [
 				transitions.done,
 				...getReviewStatuses(transitions, localConfig),
@@ -68,7 +70,7 @@ export function reviewPushed(task: Pick<Task, "reviewPushedAt">): boolean {
  */
 export function hasLocalIntent(
 	task: Task,
-	transitions: StatusTransitions,
+	transitions: SyncTransitions,
 	localConfig: LocalConfig,
 ): boolean {
 	return (
@@ -208,7 +210,7 @@ export async function pushLocalStatuses(
  */
 export function awaitsPush(
 	task: Task,
-	transitions: StatusTransitions,
+	transitions: SyncTransitions,
 	localConfig: LocalConfig,
 	failed: readonly string[] = [],
 ): boolean {
@@ -223,7 +225,7 @@ export function awaitsPush(
  */
 export function cachedAwaitsPush(
 	cached: CycleData | null,
-	transitions: StatusTransitions,
+	transitions: SyncTransitions,
 	localConfig: LocalConfig,
 	failed: readonly string[] = [],
 ): (id: string) => boolean {

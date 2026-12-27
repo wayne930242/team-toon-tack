@@ -131,6 +131,7 @@ export async function syncThroughAdapter(
 		: await adapter.getStatuses(teamId);
 	const statusTransitions = syncTransitions(
 		config,
+		localConfig,
 		known?.map((s) => s.name) ?? [],
 	);
 	const isClosed = (issue: SourceIssue) =>
