@@ -5,6 +5,7 @@
 import type { LinearClient } from "@linear/sdk";
 import type { Config, QaPmTeamConfig } from "../../utils.js";
 import { getLinearClient } from "../../utils.js";
+import { findLinearIssue } from "../adapters/linear-adapter.js";
 import { getWorkflowStates } from "../linear.js";
 import { describeError } from "../machine/index.js";
 import type { ParentUpdateResult } from "./types.js";
@@ -73,10 +74,7 @@ export async function updateParentStatus(
 ): Promise<ParentUpdateResult> {
 	try {
 		const client = getLinearClient();
-		const searchResult = await client.searchIssues(parentIssueId);
-		const parentIssue = searchResult.nodes.find(
-			(issue) => issue.identifier === parentIssueId,
-		);
+		const parentIssue = await findLinearIssue(client, parentIssueId);
 
 		if (!parentIssue) {
 			return { success: false };
@@ -142,10 +140,7 @@ export async function updateParentToTesting(
 ): Promise<ParentUpdateResult> {
 	try {
 		const client = getLinearClient();
-		const searchResult = await client.searchIssues(parentIssueId);
-		const parentIssue = searchResult.nodes.find(
-			(issue) => issue.identifier === parentIssueId,
-		);
+		const parentIssue = await findLinearIssue(client, parentIssueId);
 
 		if (!parentIssue) {
 			return { success: false };

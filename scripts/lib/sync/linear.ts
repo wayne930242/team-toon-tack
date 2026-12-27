@@ -18,7 +18,7 @@ import {
 	type Task,
 	withRetry,
 } from "../../utils.js";
-import { isLinearAbsent } from "../adapters/linear-adapter.js";
+import { findLinearIssue, isLinearAbsent } from "../adapters/linear-adapter.js";
 import { clearAllOutput, ensureOutputDir } from "../files.js";
 import { fetchIssuesPaged, MAX_FETCHED_ISSUES } from "../linear.js";
 import { bindingFor, bindStore } from "../local/binding.js";
@@ -166,20 +166,15 @@ async function findSingleIssue(
 	singleIssueId: string,
 ): Promise<{ id: string; identifier: string; stateId?: string }> {
 	console.log(`Fetching issue ${singleIssueId}...`);
-	const searchResult = await withRetry(
-		() => client.searchIssues(singleIssueId),
-		{ label: `search ${singleIssueId}` },
-	);
-	const matchingIssue = searchResult.nodes.find(
-		(i) => i.identifier === singleIssueId,
-	);
-
-	if (!matchingIssue) {
+	const issue = await withRetry(() => findLinearIssue(client, singleIssueId), {
+		label: `search ${singleIssueId}`,
+	});
+	if (!issue) {
 		fail("not_found", `Issue ${singleIssueId} not found.`, {
 			id: singleIssueId,
 		});
 	}
-	return matchingIssue;
+	return issue;
 }
 
 /** The issues to sync: every one the filter matches. */

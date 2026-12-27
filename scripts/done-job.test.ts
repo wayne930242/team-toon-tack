@@ -1,10 +1,10 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 import { execSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { encode } from "@toon-format/toon";
+import { decode, encode } from "@toon-format/toon";
 import { EXIT_CODES } from "./lib/machine/index.js";
 import {
 	makeLinearWorkspace,
@@ -497,5 +497,48 @@ test("ttt done moves the ticket and its parent where completion_mode says", asyn
 			label,
 		);
 		assert.match(run.stdout, new RegExp(`Synced: MP-1 → ${ticket} `), label);
+	}
+});
+
+test("ttt done finds a ticket, and its parent, that full-text search has not indexed", async () => {
+	const qa = [{ team: "dev", testing_status: "Code Review" }];
+	// [what search misses, more arguments, completion mode, the parent ends in]
+	for (const [missed, args, localConfig, parent] of [
+		["MP-1", ["--from-remote"], {}, "Done"],
+		// The read-back that records the completion looks it up as well
+		["MP-1", [], {}, "Done"],
+		["PM-9", [], {}, "Done"],
+		[
+			"PM-9",
+			[],
+			{ completion_mode: "upstream_not_strict", qa_pm_teams: qa },
+			"Code Review",
+		],
+	] as const) {
+		const ws = makeLinearWorkspace(
+			{
+				"PM-9": { state: "s-progress" },
+				"MP-1": { state: "s-progress", parent: "PM-9" },
+			},
+			{ localConfig },
+		);
+		const cyclePath = path.join(ws.dir, "cycle.toon");
+		const cached = decode(readFileSync(cyclePath, "utf8"), {
+			strict: false,
+		}) as { tasks: { id: string; parentIssueId?: string }[] };
+		for (const t of cached.tasks) if (t.id === "MP-1") t.parentIssueId = "PM-9";
+		writeFileSync(cyclePath, encode(cached));
+
+		const run = await runCli(
+			ws,
+			"done-job.ts",
+			["MP-1", "-m", "Shipped", ...args],
+			{ MOCK_LINEAR_SEARCH_MISS: missed },
+		);
+		const label = `${missed} ${JSON.stringify(localConfig)} ${args}: ${run.stderr}`;
+		assert.equal(run.exitCode, 0, label);
+		assert.equal(readRemote(ws)["MP-1"].status, "Done", label);
+		assert.equal(readRemote(ws)["PM-9"].status, parent, label);
+		assert.equal(readLocalStatuses(ws)["MP-1"], "completed", label);
 	}
 });

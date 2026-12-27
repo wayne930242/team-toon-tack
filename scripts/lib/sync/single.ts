@@ -7,6 +7,7 @@ import {
 	type LocalConfig,
 	type Task,
 } from "../../utils.js";
+import { findLinearIssue } from "../adapters/linear-adapter.js";
 import { fieldsOf, type TicketWrite, writeTickets } from "../cycle-cache.js";
 import { applyLocalStatus } from "../local-status.js";
 import {
@@ -36,18 +37,11 @@ export async function fetchIssueDetail(
 ): Promise<Task | null> {
 	const client = options.client ?? getLinearClient();
 
-	// Search for the issue
-	const searchResult = await client.searchIssues(issueId);
-	const matchingIssue = searchResult.nodes.find(
-		(i) => i.identifier === issueId,
-	);
-
-	if (!matchingIssue) {
-		return null;
-	}
+	const found = await findLinearIssue(client, issueId);
+	if (!found) return null;
 
 	// Fetch full issue data
-	const issue = await client.issue(matchingIssue.id);
+	const issue = await client.issue(found.id);
 
 	const assignee = await issue.assignee;
 	const assigneeEmail = assignee?.email;

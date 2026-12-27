@@ -223,6 +223,48 @@ test("sync (Linear): F006 a malformed ticket id exits 2 before any write, never 
 	);
 });
 
+test("sync (Linear): sync <id> finds a ticket full-text search has not indexed", async () => {
+	const ws = makeLinearWorkspace(
+		{ "MP-1": { state: "s-todo" }, "MP-2": { state: "s-todo" } },
+		{ localIds: ["MP-1"], localConfig: { status_source: "local" } },
+	);
+	editCycle(ws, (d) => {
+		d.tasks[0].localStatus = "in-progress";
+	});
+	const miss = { MOCK_LINEAR_SEARCH_MISS: "MP-1,MP-2" };
+	for (const args of [["MP-1", "--update"], ["MP-2"]]) {
+		const run = await runCli(ws, "sync.ts", args, miss);
+		assert.equal(run.exitCode, 0, `${args}: ${run.stderr}`);
+	}
+	// The push read its state from the same lookup
+	assert.equal(readRemote(ws)["MP-1"].status, "In Progress");
+	assert.deepEqual(readLocalStatuses(ws), {
+		"MP-1": "in-progress",
+		"MP-2": "pending",
+	});
+});
+
+test("sync and done (Linear): the old id of a ticket that moved team is not found, and changes nothing", async () => {
+	const ws = makeLinearWorkspace(
+		{ "PM-1": { state: "s-todo", previousIdentifiers: ["MP-1"] } },
+		{ localConfig: { status_source: "local" } },
+	);
+	editCycle(ws, (d) => {
+		d.tasks[0].id = "MP-1";
+		d.tasks[0].localStatus = "in-progress";
+	});
+	const before = readFileSync(path.join(ws.dir, "cycle.toon"), "utf8");
+	for (const [script, args] of [
+		["sync.ts", ["MP-1", "--update"]],
+		["done-job.ts", ["MP-1", "--from-remote"]],
+	] as const) {
+		const run = await runCli(ws, script, [...args]);
+		assert.equal(run.exitCode, EXIT_CODES.not_found, run.stdout);
+		assert.equal(readFileSync(path.join(ws.dir, "cycle.toon"), "utf8"), before);
+	}
+	assert.equal(readRemote(ws)["PM-1"].status, "Todo");
+});
+
 // --- Trello ---------------------------------------------------------------
 
 const CARDS = {

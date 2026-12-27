@@ -37,6 +37,46 @@ export function isLinearAbsent(error: unknown): boolean {
 	return error instanceof Error && /Entity not found/i.test(error.message);
 }
 
+/** The ticket full-text search finds under exactly `identifier`, if it does. */
+async function searchHit(client: LinearClient, identifier: string) {
+	try {
+		const found = await client.searchIssues(identifier);
+		return found.nodes.find((i) => i.identifier === identifier);
+	} catch (error) {
+		if (
+			error instanceof AuthenticationLinearError ||
+			error instanceof ForbiddenLinearError
+		) {
+			throw error;
+		}
+		// Search can fail on its own (an unindexed or odd query): the direct
+		// lookup its callers fall back to decides
+		return undefined;
+	}
+}
+
+/**
+ * The ticket `identifier` names; null when Linear has none under that id.
+ * Full-text search misses tickets it has not indexed yet, or ranks them out
+ * of its first page; Linear also resolves an identifier directly. That
+ * lookup may answer an old id with the ticket's new one: such a ticket is
+ * null here, because cycle.toon and the work orders know it by the old id.
+ */
+export async function findLinearIssue(
+	client: LinearClient,
+	identifier: string,
+) {
+	const hit = await searchHit(client, identifier);
+	if (hit) return hit;
+	try {
+		const issue = await client.issue(identifier);
+		return issue.identifier === identifier ? issue : null;
+	} catch (error) {
+		if (isLinearAbsent(error)) return null;
+		throw error;
+	}
+}
+
 /** A creation time as ISO 8601; undefined when Linear sent none (an Invalid Date). */
 function isoOrUndefined(at: Date | undefined): string | undefined {
 	return at && !Number.isNaN(at.getTime()) ? at.toISOString() : undefined;
@@ -198,26 +238,8 @@ export class LinearAdapter implements TaskSourceAdapter {
 	}
 
 	async searchIssue(identifier: string): Promise<SourceIssue | null> {
-		try {
-			const searchResult = await this.client.searchIssues(identifier);
-			const matchingIssue = searchResult.nodes.find(
-				(i) => i.identifier === identifier,
-			);
-
-			if (matchingIssue) return this.getIssue(matchingIssue.id);
-		} catch (error) {
-			if (
-				error instanceof AuthenticationLinearError ||
-				error instanceof ForbiddenLinearError
-			) {
-				throw error;
-			}
-			// Search can fail on its own (an unindexed or odd query): the
-			// direct lookup below decides
-		}
-		// Full-text search misses tickets it has not indexed yet, or ranks them
-		// out of its first page; Linear also resolves an identifier directly.
-		return this.getIssue(identifier);
+		const hit = await searchHit(this.client, identifier);
+		return this.getIssue(hit?.id ?? identifier);
 	}
 
 	async readClaimState(sourceId: string) {

@@ -28,6 +28,8 @@ export interface MockIssueSeed {
 	/** Its Linear team; default team-dev, the one the workspace configures */
 	teamId?: string;
 	labelIds?: string[];
+	/** Ids it had in other teams */
+	previousIdentifiers?: string[];
 }
 
 export interface LinearWorkspace {

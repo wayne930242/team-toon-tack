@@ -54,6 +54,8 @@ interface MockIssue {
 	estimate?: number;
 	createdAt?: string;
 	dueDate?: string;
+	/** Ids it had in other teams; Linear still resolves them */
+	previousIdentifiers?: string[];
 }
 
 interface MockState {
@@ -204,7 +206,7 @@ function issueNode(identifier: string, issue: MockIssue) {
 		assignee: issue.assigneeId ? { id: issue.assigneeId } : undefined,
 		parent: issue.parent ? { id: uuid(issue.parent) } : undefined,
 		labelIds: issue.labelIds ?? [],
-		previousIdentifiers: [],
+		previousIdentifiers: issue.previousIdentifiers ?? [],
 		reactionData: [],
 		reactions: [],
 	};
@@ -215,7 +217,10 @@ function findByUuid(
 	id: string | undefined,
 ): [string, MockIssue] | undefined {
 	return Object.entries(state.issues).find(
-		([key]) => uuid(key) === id || key === id,
+		([key, issue]) =>
+			uuid(key) === id ||
+			key === id ||
+			(id && issue.previousIdentifiers?.includes(id)),
 	);
 }
 
