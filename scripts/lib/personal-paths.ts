@@ -30,7 +30,7 @@ export function configHome(
 		/\.test\.[cm]?[jt]sx?$/.test(process.argv[1] ?? "")
 	) {
 		throw new Error(
-			"TTT_CONFIG_HOME is unset under bun test: import scripts/test-support/personal-home.ts so the test never touches the real config folder.",
+			"TTT_CONFIG_HOME is unset under bun test: run it from the repo root, where bunfig.toml preloads scripts/test-support/preload.ts, so the test never touches the real config folder.",
 		);
 	}
 	return p.join(

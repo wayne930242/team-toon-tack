@@ -587,6 +587,7 @@ SHA 必須與完整的 `--head` 相同。`scope` 最多 160 字；`signals` 填 
 若專案有評級指令，第一項填 `rated <tier> by <command>`；自行申報的等級若較低，下一項寫理由。
 
 只要新增提交，就要用 `declare` 在新的 head 補申報，審查後的修正也算。若審查擴大了功能範圍，請在 `scope` 寫明。
+本機有工單檔讀不出來時，`handoff --risk` 和 `declare` 會在貼出前拒絕，並指出是哪個檔案。
 
 ```bash
 ttt declare SKALD-42 --risk "medium @ $HEAD40 | scope: 結帳金額 | signals: 兩條付款路由" --dry-run --toon
@@ -614,10 +615,10 @@ ttt handoff SKALD-42 ... --digest 4f1c2a9b0e7d3c58 --at 2026-11-30T10:00:00+08:0
 預覽前每個值都會檢查，沒通過的值直接拒絕，絕不當成「回報」貼出：`--head` 必須是 `git fetch origin <branch>` 之後的 `origin/<branch>`（在該分支的 checkout 裡執行）；`--reviewed-head`（搭配 `--review`）與每個 `--tests` 的 commit 必須是這個 head 或它的祖先，測試結果須為 `pass` 或 `fail`；`--pr` 必須是這個 repo（不是 fork）裡開著、head 分支為 `--branch` 的 pull request（GitLab 為 merge request）；`--order` 必須是這台機器上持有這張票的工單。
 貼出時須帶預覽給的 `--digest` 與 `--at`；由參數組出的留言和預覽不同時拒絕。`--dry-run --toon` 印出 `digest`、`at`，以及放在 `comment[1]{body}` 裡的完整留言。
 票號、head、下一步與風險申報都相同時，重跑不會再貼。
-`--blocker <文字>` 與 `--tests` 可重複；`--next` 與每個阻礙都只能一行。TOON 解碼器讀回會變樣的值（像 `[2]:` 這類文字）會被拒絕：請改寫。
+`--blocker <文字>` 與 `--tests` 可重複；`--next` 與每個阻礙都只能一行。會讓區塊讀回後變樣的值會被拒絕：請改寫。
 
 `--release` 在貼出前交回你的認領：拿掉你的指派，重讀票，只有在沒有其他人被指派時才拿掉進行中標籤，然後再讀一次。交回被拒時不貼出任何東西；交回成功但隨後貼出失敗時，指令以 3 結束：請不帶 `--release` 重新預覽。
-以下情況拒絕：票沒有指派給你（在貼出任何東西之前）、來源沒有對應的進行中標籤、這台機器上有工單帶著這張票；後者請改用 `ttt order export <id> --handoff` 交出工單。
+以下情況拒絕：票沒有指派給你（在貼出任何東西之前）、來源沒有對應的進行中標籤、這台機器上有工單帶著這張票；後者請改用 `ttt order export <id> --handoff` 交出工單。工單檔讀不出來時，`--release` 也會拒絕，並指出是哪個檔案。
 
 `ttt show <id> --remote --toon` 在 `handoffs` 下列出票上的交接區塊，由新到舊。
 區塊的 `by` 是你在來源上的身分：GitHub 與 GitLab 用帳號，Linear、Trello 和本機看板用設定裡的 email，這些來源的留言作者是留言作者 id 對應的已設定使用者。只有留言作者就是區塊 `by` 的區塊才算數（不分大小寫）；使用 GitHub app installation token（`auth: token`、以 `--user` 初始化）時，app 的 bot 貼的留言也算，但只限 `source.github.app_slug`（init 的 `--app-slug <slug>`）指名了這個 app，且 GitHub 記錄這則留言是由 `<slug>[bot]` 透過該 app 貼出；沒有這項設定時，任何 app 都不算。其他人貼的區塊一律忽略：不會列出，也不會讓一次交接被當成已貼出。

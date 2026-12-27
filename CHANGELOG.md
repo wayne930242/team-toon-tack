@@ -2,8 +2,12 @@
 
 ## 4.5.0
 
-- `ttt done` and `ttt handoff --release` refuse while a work order file on this machine cannot be read, name the file and change nothing. Before, they went on as if no order held the ticket, and could close or release one a train still carried. `ttt done --force` still completes it, with a warning.
-- 本機有工單檔讀不出來時，`ttt done` 和 `ttt handoff --release` 會拒絕，指出是哪個檔案，並且什麼都不改。先前會當成沒有工單持有這張票而繼續執行，可能把還在列車上的票結案或釋出。`ttt done --force` 仍可完成，並印出警告。
+- `ttt done` and `ttt handoff --release` refuse while a work order file on this machine cannot be read, name the file and change nothing. Before, they went on as if no order held the ticket, and could close or release one a train still carried. `ttt done --force` still completes it, with a warning. `ttt handoff --risk` and `ttt declare` now refuse before they post instead of after.
+- 本機有工單檔讀不出來時，`ttt done` 和 `ttt handoff --release` 會拒絕，指出是哪個檔案，並且什麼都不改。先前會當成沒有工單持有這張票而繼續執行，可能把還在列車上的票結案或釋出。`ttt done --force` 仍可完成，並印出警告。`ttt handoff --risk` 和 `ttt declare` 現在會在貼出前就拒絕，不再等貼出後才失敗。
+- A file in the orders folder whose name ttt could never have written, such as `2026-12-28-a copy.toon` or `._2026-12-28-a.toon`, is skipped. Before, one such copy stopped every `ttt order` command that lists orders.
+- 工單資料夾裡若有 ttt 不可能寫出的檔名，例如 `2026-12-28-a copy.toon` 或 `._2026-12-28-a.toon`，現在會略過。先前只要有一個這樣的副本，所有會列出工單的 `ttt order` 指令都會停下。
+- ttt now requires `@toon-format/toon` 2.3.1 or later. Version 2.1.0 cannot read the empty lists 2.3.1 writes, so an install that still had it refused such order files. A handoff text with `[2]:` in it no longer has to be reworded.
+- ttt 現在需要 `@toon-format/toon` 2.3.1 以上。2.1.0 讀不懂 2.3.1 寫出的空清單，仍裝著舊版的環境因此會拒絕這類工單檔。交接文字裡有 `[2]:` 時，也不必再改寫。
 - On Linear, `ttt done` reports a parent as moved only when Linear moved it. When Linear refuses, `upstream_strict` now falls back to the testing status, as it does for any parent that cannot move.
 - 在 Linear 上，母票真的移動了，`ttt done` 才會說它已移動。Linear 拒絕移動時，`upstream_strict` 現在會改用測試狀態，和其他無法移動母票的情況相同。
 - `ttt done` keeps every comment and attachment of a Linear ticket in `cycle.toon`, not only the first 50 of each.
@@ -12,8 +16,8 @@
 - Linear 上的票若已處於其他「completed」類型的狀態（例如「Released」），`ttt order close` 現在會在本機記為 `completed`，不再記成 `pending`。
 - On Linear, `ttt show --remote --toon` reports a ticket marked Duplicate as `closed`, and in `ttt show --remote` lists such a ticket no longer counts as an open blocker.
 - 在 Linear 上，`ttt show --remote --toon` 會把標為 Duplicate 的票列為 `closed`；`ttt show --remote` 的清單也不再把這種票算成未結的阻擋票。
-- Without `status_transitions` in the config, a Trello card in a “Testing” list now syncs as `in-review`. `ttt sync --update` sends a review to “Testing” only where the source has that status, and otherwise to `dev_testing_status`; with neither, the review stays local.
-- 設定檔沒有 `status_transitions` 時，Trello 上位於「Testing」清單的卡片，同步後現在是 `in-review`。`ttt sync --update` 只有在來源有「Testing」這個狀態時才會把審查中的票送過去，否則改用 `dev_testing_status`；兩者都沒有時，審查狀態只留在本機。
+- Without `status_transitions` in the config, a Trello card in a “Testing” list now syncs as `in-review`. `ttt sync --update` sends a review to your `dev_testing_status`, or else to “Testing” where the source has that status; with neither, the review stays local. On Linear, “Testing” used to come before `dev_testing_status`.
+- 設定檔沒有 `status_transitions` 時，Trello 上位於「Testing」清單的卡片，同步後現在是 `in-review`。`ttt sync --update` 會把審查中的票送到你設定的 `dev_testing_status`；沒設定時，來源有「Testing」這個狀態才送過去；兩者都沒有時，審查狀態只留在本機。在 Linear 上，先前「Testing」會排在 `dev_testing_status` 前面。
 - A `status_source` that ttt does not know, such as `Local`, now means `local` to `ttt sync` as well. `claim`, `status` and `done` already read it that way, and the next sync undid their change.
 - `status_source` 若是 ttt 不認得的值（例如 `Local`），`ttt sync` 現在也視為 `local`。`claim`、`status` 和 `done` 原本就這樣解讀，但下一次同步會把它們的變更還原。
 

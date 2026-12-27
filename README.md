@@ -586,6 +586,7 @@ The SHA must be the full `--head`; keep `scope` within 160 characters and give 1
 If the project has a rating command, put `rated <tier> by <command>` first and explain a lower declaration in the next signal.
 
 After another commit, even a review fix, use `declare` at the new head. If review widened the feature, say how in `scope`.
+While an order file on this machine cannot be read, `handoff --risk` and `declare` refuse before anything is posted and name the file.
 
 ```bash
 ttt declare SKALD-42 --risk "medium @ $HEAD40 | scope: checkout totals | signals: two payment routes" --dry-run --toon
@@ -613,10 +614,10 @@ ttt handoff SKALD-42 ... --digest 4f1c2a9b0e7d3c58 --at 2026-11-30T10:00:00+08:0
 Each value is checked before the preview, and one that fails is refused, never posted as reported: `--head` must be `origin/<branch>` after `git fetch origin <branch>` (run it in the branch's checkout); `--reviewed-head` (with `--review`) and each `--tests` commit must be that head or an ancestor of it, and a test's result `pass` or `fail`; `--pr` must be an open pull request (GitLab: merge request) of this repo, not a fork, whose head branch is `--branch`; `--order` must be a work order on this machine that holds the ticket.
 A post needs `--digest` and `--at` from the preview and refuses when the comment built from the arguments differs from the one previewed. `--dry-run --toon` prints `digest`, `at`, and the exact comment in `comment[1]{body}`.
 A rerun with the same ticket, head, next step, and risk declaration posts nothing.
-`--blocker <text>` and `--tests` repeat; `--next` and each blocker are one line. A value the TOON decoder would read back differently (text like `[2]:`) is refused: reword it.
+`--blocker <text>` and `--tests` repeat; `--next` and each blocker are one line. A value that keeps the block from reading back as written is refused: reword it.
 
 `--release` gives your claim back before the post: it takes off your assignment, reads the issue again, and takes off the in-progress label only when nobody else is assigned, then reads it once more. A refused release posts nothing; if the release worked and the post then fails, the command exits 3: preview again without `--release`.
-It is refused on a ticket you are not assigned to (before anything posts), on a source without a mapped in-progress label, and on a ticket a work order on this machine carries: hand the order off with `ttt order export <id> --handoff` instead.
+It is refused on a ticket you are not assigned to (before anything posts), on a source without a mapped in-progress label, and on a ticket a work order on this machine carries: hand the order off with `ttt order export <id> --handoff` instead. While an order file cannot be read, `--release` refuses too and names the file.
 
 `ttt show <id> --remote --toon` lists the issue's handoff blocks under `handoffs`, newest first.
 A block's `by` is your identity at the source: your login on GitHub and GitLab, your configured email on Linear, Trello, and the local board, where the comment's author is the configured user with the comment's author id. Only a block whose comment author is its `by` (case-insensitive) counts; with a GitHub app installation token (`auth: token`, init with `--user`), a comment by the app's bot counts too, but only when `source.github.app_slug` (init `--app-slug <slug>`) names the app and GitHub records the comment as posted through that app by `<slug>[bot]`; without the setting, no app counts. A block anyone else posted is ignored: it is not listed and does not mark a handoff as posted.
