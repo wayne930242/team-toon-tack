@@ -103,10 +103,6 @@ const STATE_RULES: {
 	{
 		name: "the default status names: getStatusTransitions",
 		copy: /status_transitions\s*(?:\|\||\?\?) \{(?!\})|\btodo: "Todo"/,
-		drift: [
-			"lib/sync/adapter.ts: const statusTransitions = config.status_transitions || {",
-			'lib/sync/adapter.ts: todo: "Todo",',
-		],
 	},
 	{
 		name: "the ticket is mine: isMine",

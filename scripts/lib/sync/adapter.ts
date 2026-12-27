@@ -21,6 +21,7 @@ import { MAX_FETCHED_ISSUES } from "../linear-paging.js";
 import { classify, exitAs, fail } from "../machine/index.js";
 import { assigneeFields, sourceIssueToTask } from "../remote-task.js";
 import {
+	getStatusTransitions,
 	getSyncStatuses,
 	isClosedStatus,
 	localStatusOf,
@@ -125,11 +126,7 @@ export async function syncThroughAdapter(
 	}
 
 	// Get status transitions
-	const statusTransitions = config.status_transitions || {
-		todo: "Todo",
-		in_progress: "In Progress",
-		done: "Done",
-	};
+	const statusTransitions = getStatusTransitions(config);
 	const isClosed = (issue: SourceIssue) =>
 		isClosedStatus(issue.status, issue.statusType, statusTransitions.done);
 	const syncStatuses = getSyncStatuses(statusTransitions);

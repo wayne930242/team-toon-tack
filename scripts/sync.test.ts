@@ -935,6 +935,25 @@ test("sync (Linear): a full sync drops every copy of a ticket that left the filt
 	);
 });
 
+test("a board without status_transitions syncs a card in Testing as in review", async () => {
+	const ws = makeTrelloWorkspace({ CardAaaa: { list: "list-review" } });
+	const board = JSON.parse(readFileSync(ws.statePath, "utf8"));
+	for (const list of board.lists) {
+		if (list.id === "list-review") list.name = "Testing";
+	}
+	writeFileSync(ws.statePath, JSON.stringify(board));
+	const file = path.join(ws.dir, "config.toon");
+	const { status_transitions: _, ...config } = decode(
+		readFileSync(file, "utf8"),
+	) as Record<string, unknown>;
+	writeFileSync(file, encode(config));
+
+	const run = await runCli(ws, "sync.ts", ["--all"]);
+	assert.equal(run.exitCode, 0, run.stderr);
+	const [card] = readCycle(ws).tasks;
+	assert.deepEqual([card.status, card.localStatus], ["Testing", "in-review"]);
+});
+
 test("a status_source ttt does not know is local to every command, a sync included", async () => {
 	const ws = makeLinearWorkspace(
 		{ "MP-1": { state: "s-todo" } },
