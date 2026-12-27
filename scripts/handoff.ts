@@ -240,7 +240,7 @@ async function buildHandoff(
 	};
 	if (!readsBack(block)) {
 		throw new HandoffRefusal(
-			'the handoff block would not read back as written (the TOON decoder misreads text like "[2]:" in a value): reword --next, --review, --blocker, or a --tests command.',
+			"the handoff block would not read back as written: reword --next, --review, --blocker, or a --tests command.",
 		);
 	}
 	return block;

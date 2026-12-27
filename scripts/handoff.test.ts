@@ -172,9 +172,14 @@ test("each value that fails verification is refused before the preview", async (
 		[["--pr", "9"], /--pr 9 comes from another repository/, "refused"],
 		[["--next", "two\nlines"], /--next must be one line/, "usage"],
 		[["--blocker", "a\nb"], /--blocker must be one line/, "usage"],
-		[["--next", "Check tests[2]: a,b"], /would not read back/, "refused"],
+		// A line separator that is no newline: the fence after it hides the block
 		[
-			["--reviewed-head", repo.pushed, "--review", "x [1]: y"],
+			["--next", "See \u2028```toon ttt-handoff"],
+			/would not read back/,
+			"refused",
+		],
+		[
+			["--blocker", "See \u2028```toon ttt-handoff"],
 			/would not read back/,
 			"refused",
 		],

@@ -7,7 +7,7 @@
       "dependencies": {
         "@inquirer/prompts": "^8.1.0",
         "@linear/sdk": "^69.0.0",
-        "@toon-format/toon": "^2.1.0",
+        "@toon-format/toon": "^2.3.1",
         "@weihung1017/work-store": "0.2.3",
       },
       "devDependencies": {
@@ -72,7 +72,7 @@
 
     "@linear/sdk": ["@linear/sdk@69.0.0", "", { "dependencies": { "@graphql-typed-document-node/core": "^3.2.0" } }, "sha512-o9f+NAlEk/QqAwBQBkeoHripnNITh+IxgczXvb0QBK+eIjNpD9Sn3gP8LyolGTcMqsuGRQOgWBBp2XGhkMx+wQ=="],
 
-    "@toon-format/toon": ["@toon-format/toon@2.1.0", "", {}, "sha512-JwWptdF5eOA0HaQxbKAzkpQtR4wSWTEfDlEy/y3/4okmOAX1qwnpLZMmtEWr+ncAhTTY1raCKH0kteHhSXnQqg=="],
+    "@toon-format/toon": ["@toon-format/toon@2.3.1", "", {}, "sha512-sWqEMeAJGMda9qRrfPKrX3C4c33CO9SJuvJzzrcBEn5sbDB+k6pSLkDsfN0rVnLQwR97MV3sDgVbcxQNsq8xVw=="],
 
     "@types/node": ["@types/node@25.0.3", "", { "dependencies": { "undici-types": "~7.16.0" } }, "sha512-W609buLVRVmeW693xKfzHeIV6nJGGz98uCPfeXI1ELMLXVeKYZ9m15fAMSaUPBHYLGFsVRcMmSCksQOrZV9BYA=="],
 

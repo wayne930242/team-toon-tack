@@ -207,6 +207,21 @@ test("the default project is the directory that holds .ttt", () => {
 	assert.match(defaultProject(), /^ttt-order-store-/);
 });
 
+test.each([
+	"tests: []",
+	"tests[0]:",
+])("an order with empty lists reads back, written as %s", async (empty) => {
+	const opened = await openOrder({ project: "app" }, stamp);
+	await addClaimedTickets({ order: opened.id }, ["MP-1"], stamp);
+	assert.deepEqual((await loadOrder(opened.id)).tickets[0].tests, []);
+	const file = path.join(dir, "orders/app/2026-11-11-a.toon");
+	const text = readFileSync(file, "utf8");
+	const other = text.replace(/tests(?:: \[\]|\[0\]:)/, empty);
+	assert.ok(other.includes(empty), text);
+	writeFileSync(file, other);
+	assert.deepEqual((await loadOrder(opened.id)).tickets[0].tests, []);
+});
+
 test("an order file that lost a row is refused", async () => {
 	const opened = await openOrder({ project: "app" }, stamp);
 	await updateOrder(opened.id, (o) => {

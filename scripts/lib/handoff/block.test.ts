@@ -77,8 +77,11 @@ test("--tests reads <cmd> @ <sha> = <result> at the last separators", () => {
 
 test("a block whose text would not decode as written does not read back", () => {
 	expect(readsBack(HANDOFF)).toBe(true);
-	expect(readsBack({ ...HANDOFF, next: "Check tests[2]: a,b" })).toBe(false);
-	expect(readsBack({ ...HANDOFF, review: "x [1]: y" })).toBe(false);
+	expect(readsBack({ ...HANDOFF, next: "Check tests[2]: a,b" })).toBe(true);
+	expect(readsBack({ ...HANDOFF, review: "x [1]: y" })).toBe(true);
+	const fence = "See \u2028```toon ttt-handoff";
+	expect(readsBack({ ...HANDOFF, next: fence })).toBe(false);
+	expect(readsBack({ ...HANDOFF, blockers: [fence] })).toBe(false);
 });
 
 test("trustedHandoffs keeps blocks their author signed, or ttt's app posted, newest first", () => {

@@ -152,9 +152,9 @@ export function trustedHandoffs(
 }
 
 /**
- * True when the comment's block decodes to `h` again. @toon-format/toon
- * 2.1 misreads some text in a quoted value (an "[n]:" inside it), so such
- * a block would never be found again: no dedupe, no pickup.
+ * True when the comment's block decodes to `h` again. One that does not,
+ * such as a block hidden behind a fence its own next step opens, would never
+ * be found again: no dedupe, no pickup.
  */
 export function readsBack(h: Handoff): boolean {
 	const found = parseHandoffs(handoffBody(h));

@@ -37,7 +37,7 @@ ttt handoff SKALD-42 ... --digest <digest> --at <at>
 | `--pr <n>` | an open pull request (GitLab: merge request) of `--branch`, in this repo, not a fork |
 | `--order <id>` | a work order on this machine that holds the ticket |
 
-`--next` and each `--blocker` are one line; text like `[2]:` that would not read back is refused, so reword it.
+`--next` and each `--blocker` are one line; a value that keeps the block from reading back is refused, so reword it.
 `--dry-run --toon` prints one TOON document: `digest`, `at`, and the exact comment in `comment[1]{body}`.
 
 ## Releasing the claim
