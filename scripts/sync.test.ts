@@ -942,16 +942,75 @@ test("a board without status_transitions syncs a card in Testing as in review", 
 		if (list.id === "list-review") list.name = "Testing";
 	}
 	writeFileSync(ws.statePath, JSON.stringify(board));
-	const file = path.join(ws.dir, "config.toon");
-	const { status_transitions: _, ...config } = decode(
-		readFileSync(file, "utf8"),
-	) as Record<string, unknown>;
-	writeFileSync(file, encode(config));
+	withoutTransitions(ws);
 
 	const run = await runCli(ws, "sync.ts", ["--all"]);
 	assert.equal(run.exitCode, 0, run.stderr);
 	const [card] = readCycle(ws).tasks;
 	assert.deepEqual([card.status, card.localStatus], ["Testing", "in-review"]);
+});
+
+/** Drop status_transitions from a workspace: commands use the default names. */
+function withoutTransitions(ws: LinearWorkspace): void {
+	const file = path.join(ws.dir, "config.toon");
+	const { status_transitions: _, ...config } = decode(
+		readFileSync(file, "utf8"),
+	) as Record<string, unknown>;
+	writeFileSync(file, encode(config));
+}
+
+test.each([
+	[
+		"no Testing list, no dev_testing_status",
+		"Review",
+		undefined,
+		"In Progress",
+	],
+	["no Testing list", "Review", "Review", "Review"],
+	["a Testing list", "Testing", undefined, "Testing"],
+])("without status_transitions a review is pushed to a list the board has: %s", async (_, list, dev, expected) => {
+	const ws = makeTrelloWorkspace(
+		{ CardAaaa: { list: "list-progress" } },
+		{
+			localConfig: {
+				status_source: "local",
+				...(dev && { dev_testing_status: dev }),
+			},
+		},
+	);
+	const board = JSON.parse(readFileSync(ws.statePath, "utf8"));
+	for (const l of board.lists) if (l.id === "list-review") l.name = list;
+	writeFileSync(ws.statePath, JSON.stringify(board));
+	withoutTransitions(ws);
+
+	const set = await runCli(ws, "status.ts", ["CardAaaa", "--set", "in-review"]);
+	assert.equal(set.exitCode, 0, set.stderr);
+	const run = await runCli(ws, "sync.ts", ["--update"]);
+	assert.equal(run.exitCode, 0, run.stderr);
+	const after = JSON.parse(readFileSync(ws.statePath, "utf8"));
+	const at = after.lists.find(
+		(l: { id: string }) => l.id === after.cards.CardAaaa.list,
+	);
+	assert.equal(at.name, expected);
+	assert.equal(readCycle(ws).tasks[0].localStatus, "in-review");
+});
+
+test("without status_transitions a Linear review goes to dev_testing_status when the team has no Testing", async () => {
+	const ws = makeLinearWorkspace(
+		{ "MP-1": { state: "s-progress" } },
+		{
+			localConfig: {
+				status_source: "local",
+				dev_testing_status: "Code Review",
+			},
+		},
+	);
+	withoutTransitions(ws);
+	const set = await runCli(ws, "status.ts", ["MP-1", "--set", "in-review"]);
+	assert.equal(set.exitCode, 0, set.stderr);
+	const run = await runCli(ws, "sync.ts", ["--update"]);
+	assert.equal(run.exitCode, 0, run.stderr);
+	assert.equal(readRemote(ws)["MP-1"].status, "Code Review");
 });
 
 test("a status_source ttt does not know is local to every command, a sync included", async () => {

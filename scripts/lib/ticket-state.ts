@@ -247,6 +247,21 @@ export function getStatusTransitions(config: Config): StatusTransitions {
 	);
 }
 
+/**
+ * The transitions a sync works by. The default testing name counts only
+ * where the source has that status; without it a review goes to
+ * `dev_testing_status`, or stays local.
+ */
+export function syncTransitions(
+	config: Config,
+	statusNames: string[],
+): StatusTransitions {
+	const transitions = getStatusTransitions(config);
+	if (config.status_transitions) return transitions;
+	const { testing, ...rest } = transitions;
+	return testing && statusNames.includes(testing) ? transitions : rest;
+}
+
 /** The source status a local status moves a ticket to, by the transitions. */
 export function targetStatusOf(
 	localStatus:

@@ -21,10 +21,10 @@ import { MAX_FETCHED_ISSUES } from "../linear-paging.js";
 import { classify, exitAs, fail } from "../machine/index.js";
 import { assigneeFields, sourceIssueToTask } from "../remote-task.js";
 import {
-	getStatusTransitions,
 	getSyncStatuses,
 	isClosedStatus,
 	localStatusOf,
+	syncTransitions,
 	writesSource,
 } from "../ticket-state.js";
 import {
@@ -125,8 +125,14 @@ export async function syncThroughAdapter(
 		fail("not_found", `Error: Team "${localConfig.team}" not found in config.`);
 	}
 
-	// Get status transitions
-	const statusTransitions = getStatusTransitions(config);
+	// Only a config without status_transitions needs the source's statuses here
+	const known = config.status_transitions
+		? undefined
+		: await adapter.getStatuses(teamId);
+	const statusTransitions = syncTransitions(
+		config,
+		known?.map((s) => s.name) ?? [],
+	);
 	const isClosed = (issue: SourceIssue) =>
 		isClosedStatus(issue.status, issue.statusType, statusTransitions.done);
 	const syncStatuses = getSyncStatuses(statusTransitions);
@@ -163,7 +169,7 @@ export async function syncThroughAdapter(
 			: existingData.tasks;
 		announcePush(sourceName);
 		// Status ids come from the source
-		const statuses = await adapter.getStatuses(teamId);
+		const statuses = known ?? (await adapter.getStatuses(teamId));
 		const statusIdMap = new Map(statuses.map((s) => [s.name, s.id]));
 		// A source with its own claim write claims an in-progress push
 		const claimId = statusIdMap.get(statusTransitions.in_progress);

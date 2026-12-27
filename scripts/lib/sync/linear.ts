@@ -28,10 +28,10 @@ import { bindingFor, bindStore } from "../local/binding.js";
 import { boardStore } from "../local/store.js";
 import { fail, failedWrite } from "../machine/index.js";
 import {
-	getStatusTransitions,
 	getSyncStatuses,
 	isClosedStatus,
 	localStatusOf,
+	syncTransitions,
 	writesSource,
 } from "../ticket-state.js";
 import { readIssueBatches, readIssueContent } from "./linear-details.js";
@@ -349,7 +349,7 @@ export async function syncLinear(
 			closed: isClosed(state),
 		};
 	};
-	const statusTransitions = getStatusTransitions(config);
+	const statusTransitions = syncTransitions(config, [...stateMap.keys()]);
 	const pullMode = writesSource(localConfig) ? "remote" : "local";
 
 	// A single-ticket sync looks the ticket up before anything is pushed
