@@ -8,6 +8,7 @@ import type { WorkOrder } from "./lib/order/types.js";
 import {
 	type LinearWorkspace,
 	makeLinearWorkspace,
+	moveRemote,
 	readLocalStatuses,
 	readRemote,
 	runCli,
@@ -540,6 +541,32 @@ test("close leaves a canceled ticket alone, skips a done one, and never comments
 	const second = await order(box, ["close", ORDER]);
 	assert.equal(second.exitCode, 0, second.stderr);
 	assert.equal(readOrder(box).stage, "closed");
+});
+
+test("order review, close and return leave a Duplicate ticket where it is (R4-F002)", async () => {
+	const box = await sealedOnBox(threeTodo);
+	moveRemote(box, "MP-1", "s-duplicate");
+	const review = await order(box, ["review", ORDER, "MP-1"]);
+	assert.match(review.stdout, /MP-1 未更新 \(is Duplicate at the source/);
+	assert.equal(readRemote(box)["MP-1"].status, "Duplicate");
+
+	const close = await order(box, ["close", ORDER, "--merged", "9a8b7c6"]);
+	assert.equal(close.exitCode, EXIT_CODES.refused);
+	assert.match(
+		close.stdout,
+		/❌ MP-1 is Duplicate at the source.*ttt order return/,
+	);
+	assert.equal(readRemote(box)["MP-1"].status, "Duplicate");
+
+	const back = await order(box, [
+		"return",
+		ORDER,
+		"MP-1",
+		"--reason",
+		"duplicate",
+	]);
+	assert.equal(back.exitCode, 0, back.stderr);
+	assert.equal(readRemote(box)["MP-1"].status, "Duplicate");
 });
 
 test("ttt order review reports a refused ticket and keeps it in progress", async () => {

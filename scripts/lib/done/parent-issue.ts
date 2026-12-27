@@ -8,9 +8,8 @@ import { getLinearClient } from "../../utils.js";
 import { findLinearIssue } from "../adapters/linear-adapter.js";
 import { getWorkflowStates } from "../linear.js";
 import { describeError } from "../machine/index.js";
+import { closedAs } from "../status-helpers.js";
 import type { ParentUpdateResult } from "./types.js";
-
-const FINISHED_STATE_TYPES = new Set(["completed", "canceled"]);
 
 export interface ChildIssueState {
 	identifier: string;
@@ -19,7 +18,7 @@ export interface ChildIssueState {
 
 /**
  * Sub-issues other than the completing one that are still unfinished.
- * A sub-issue is finished once its state is completed/canceled, or once it
+ * A sub-issue is finished once its state is closed (closedAs), or once it
  * sits in one of the hand-off statuses (e.g. Testing).
  */
 export function listUnfinishedSiblings(
@@ -33,7 +32,7 @@ export function listUnfinishedSiblings(
 			(child) =>
 				!child.state ||
 				!(
-					FINISHED_STATE_TYPES.has(child.state.type) ||
+					closedAs(child.state.type) !== null ||
 					handoffStatuses.includes(child.state.name)
 				),
 		)
@@ -62,6 +61,18 @@ export async function findUnfinishedSiblings(
 	return listUnfinishedSiblings(childStates, childIssueId, handoffStatuses);
 }
 
+/** True, and said, when the parent was canceled or is a duplicate: it stays so. */
+async function parentDropped(
+	parentIssue: NonNullable<Awaited<ReturnType<typeof findLinearIssue>>>,
+): Promise<boolean> {
+	const state = await parentIssue.state;
+	if (closedAs(state?.type) !== "dropped") return false;
+	console.log(
+		`Linear: Parent ${parentIssue.identifier} unchanged (${state?.name})`,
+	);
+	return true;
+}
+
 /**
  * Update parent issue to a specific status once all its sub-issues are finished
  */
@@ -76,7 +87,7 @@ export async function updateParentStatus(
 		const client = getLinearClient();
 		const parentIssue = await findLinearIssue(client, parentIssueId);
 
-		if (!parentIssue) {
+		if (!parentIssue || (await parentDropped(parentIssue))) {
 			return { success: false };
 		}
 
@@ -142,7 +153,7 @@ export async function updateParentToTesting(
 		const client = getLinearClient();
 		const parentIssue = await findLinearIssue(client, parentIssueId);
 
-		if (!parentIssue) {
+		if (!parentIssue || (await parentDropped(parentIssue))) {
 			return { success: false };
 		}
 

@@ -26,6 +26,7 @@ import {
 	writeErrorCode,
 } from "../machine/index.js";
 import {
+	closedAs,
 	getStatusTransitions,
 	mapRemoteToLocalStatus,
 } from "../status-helpers.js";
@@ -158,7 +159,7 @@ export async function moveToStatus(
 				continue;
 			}
 			const type = remote.statuses.find((s) => s.name === issue.status)?.type;
-			if (type === "canceled" && options.leaveCanceled) {
+			if (closedAs(type) === "dropped" && options.leaveCanceled) {
 				results.push({
 					id,
 					ok: true,
@@ -169,8 +170,7 @@ export async function moveToStatus(
 			}
 			// Trello lists carry no type, so the done name is checked too
 			if (
-				type === "completed" ||
-				type === "canceled" ||
+				closedAs(type) !== null ||
 				(doneStatus !== undefined && issue.status === doneStatus)
 			) {
 				// Never reopen a closed ticket by sending it to review

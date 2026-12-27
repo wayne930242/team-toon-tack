@@ -3,8 +3,8 @@ import type { StoreInfo } from "@weihung1017/work-store";
 import type { Config } from "../../utils.js";
 import { cardCreatedAt } from "../adapters/trello-adapter.js";
 import { sourceIssueToTask } from "../remote-task.js";
+import { closedAs } from "../status-helpers.js";
 import {
-	closedAs,
 	factsOfIssue,
 	factsOfTask,
 	refreshedRemote,
@@ -121,8 +121,10 @@ describe("a ticket's facts for the work store", () => {
 		expect([
 			closedAs("completed"),
 			closedAs("canceled"),
+			closedAs("duplicate"),
 			closedAs("started"),
-		]).toEqual(["done", "dropped", null]);
+			closedAs(undefined),
+		]).toEqual(["done", "dropped", "dropped", null, null]);
 	});
 
 	test("the binding target: a Linear team key (QA teams too), a forge's project, Trello's board", () => {

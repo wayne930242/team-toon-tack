@@ -542,3 +542,32 @@ test("ttt done finds a ticket, and its parent, that full-text search has not ind
 		assert.equal(readLocalStatuses(ws)["MP-1"], "completed", label);
 	}
 });
+
+test("ttt done leaves a canceled or duplicate parent, and one with such a child moves (R4-F002, R4-F003)", async () => {
+	const qa = {
+		completion_mode: "upstream_not_strict",
+		qa_pm_teams: [{ team: "dev", testing_status: "Code Review" }],
+	};
+	for (const [parent, sibling, localConfig, ends] of [
+		["s-canceled", "s-done", {}, "Canceled"],
+		["s-duplicate", "s-done", {}, "Duplicate"],
+		["s-canceled", "s-done", qa, "Canceled"],
+		["s-duplicate", "s-done", qa, "Duplicate"],
+		// A duplicate sub-issue is finished: it does not hold the parent back
+		["s-progress", "s-duplicate", {}, "Done"],
+	] as const) {
+		const ws = makeLinearWorkspace(
+			{
+				"PM-9": { state: parent },
+				"MP-1": { state: "s-progress", parent: "PM-9" },
+				"MP-2": { state: sibling, parent: "PM-9" },
+			},
+			{ localIds: [], localConfig },
+		);
+		const run = await runCli(ws, "done-job.ts", ["MP-1", "--from-remote"]);
+		const label = `${parent} ${sibling} ${JSON.stringify(localConfig)}`;
+		assert.equal(run.exitCode, 0, run.stderr);
+		assert.equal(readRemote(ws)["MP-1"].status, "Done", label);
+		assert.equal(readRemote(ws)["PM-9"].status, ends, label);
+	}
+});

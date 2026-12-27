@@ -43,8 +43,8 @@ import {
 	type LocalConfig,
 } from "../../utils.js";
 import { type BoardStore, boardStore } from "../local/store.js";
+import { closedAs } from "../status-helpers.js";
 import {
-	closedAs,
 	refreshedRemote,
 	remoteOf,
 	sameId,

@@ -12,6 +12,7 @@ import {
 	makeLinearWorkspace,
 	moveRemote,
 	readLocalStatuses,
+	readRemote,
 	runCli,
 } from "./test-support/linear-workspace.js";
 import { makeTrelloWorkspace } from "./test-support/trello-workspace.js";
@@ -369,6 +370,42 @@ test("ttt claim re-claims a cached pending ticket the source has In Progress and
 	assert.equal(
 		r.requests.some((q) => q.name === "updateIssue"),
 		false,
+	);
+});
+
+test("ttt claim does not reopen a Linear ticket marked Duplicate, cached or not (R4-F002)", async () => {
+	for (const localIds of [["MP-1"], []]) {
+		const ws = makeLinearWorkspace(
+			{ "MP-1": { state: "s-todo" } },
+			{ localIds },
+		);
+		moveRemote(ws, "MP-1", "s-duplicate");
+		const r = await runCli(ws, "claim.ts", ["MP-1"]);
+		assert.match(
+			r.stdout + r.stderr,
+			localIds.length
+				? /MP-1 is already Duplicate at the source; not claimed/
+				: /MP-1 已完成/,
+		);
+		assert.equal(readRemote(ws)["MP-1"].status, "Duplicate");
+	}
+});
+
+test("ttt claim refuses a ticket marked Duplicate while it claims the one before (R4-F002)", async () => {
+	const ws = makeLinearWorkspace({
+		"MP-1": { state: "s-todo" },
+		"MP-2": { state: "s-todo" },
+	});
+	const hold = holdAt(ws, "updateIssue");
+	const claim = runCli(ws, "claim.ts", ["MP-1", "MP-2"], hold.env);
+	await hold.reached();
+	moveRemote(ws, "MP-2", "s-duplicate");
+	hold.release();
+	const r = await claim;
+	assert.equal(r.exitCode, EXIT_CODES.conflict, r.stderr);
+	assert.deepEqual(
+		Object.values(readRemote(ws)).map((t) => t.status),
+		["In Progress", "Duplicate"],
 	);
 });
 

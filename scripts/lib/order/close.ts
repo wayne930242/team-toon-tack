@@ -17,7 +17,7 @@ import { latestRisk } from "../handoff/declaration.js";
 import { applyLocalStatus } from "../local-status.js";
 import { classify, type ErrorCode, writeErrorCode } from "../machine/index.js";
 import { sourceIssueToTask } from "../remote-task.js";
-import { getStatusTransitions } from "../status-helpers.js";
+import { closedAs, getStatusTransitions } from "../status-helpers.js";
 import type { OrderRemote, TicketResult } from "./remote.js";
 import { riskForOrder } from "./risk.js";
 import type { OrderTicket, WorkOrder } from "./types.js";
@@ -101,7 +101,7 @@ export async function closeTicket(
 		);
 		const doneStatus = getStatusTransitions(config).done;
 		const type = remote.statuses.find((s) => s.name === issue.status)?.type;
-		if (type === "canceled") {
+		if (closedAs(type) === "dropped") {
 			return fail(
 				`is ${issue.status} at the source; leave it out with 'ttt order return ${order.id} ${id} --reason canceled'`,
 			);

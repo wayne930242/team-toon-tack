@@ -78,13 +78,6 @@ export function statusType(
 	return undefined;
 }
 
-/** How a closed ticket ends its record: completed is done, canceled dropped. */
-export function closedAs(type: string | undefined): "done" | "dropped" | null {
-	if (type === "completed") return "done";
-	if (type === "canceled") return "dropped";
-	return null;
-}
-
 /** Trello identifies members by id, never by email. Keep this comparison local
  * to the work store: it does not change a command's source or cycle filter. */
 function ownership(

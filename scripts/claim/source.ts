@@ -13,6 +13,7 @@ import {
 	writeSourceStatus,
 } from "../lib/source-status.js";
 import {
+	closedAs,
 	getStatusTransitions,
 	mapRemoteToLocalStatus,
 } from "../lib/status-helpers.js";
@@ -252,8 +253,7 @@ async function stillFree(
 			localConfig,
 		) !== "pending" ||
 		type === "started" ||
-		type === "completed" ||
-		type === "canceled";
+		closedAs(type) !== null;
 	if (moved) {
 		contested.add(task.id);
 		console.error(

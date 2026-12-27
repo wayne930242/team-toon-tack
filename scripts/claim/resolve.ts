@@ -11,6 +11,7 @@ import { applyLocalStatus } from "../lib/local-status.js";
 import { fail } from "../lib/machine/index.js";
 import { sourceIssueToTask } from "../lib/remote-task.js";
 import {
+	closedAs,
 	getStatusTransitions,
 	mapRemoteToLocalStatus,
 } from "../lib/status-helpers.js";
@@ -99,7 +100,7 @@ export function localStatusOfType(
 	named: Task["localStatus"],
 ): Task["localStatus"] {
 	if (named !== "pending") return named;
-	if (type === "completed" || type === "canceled") return "completed";
+	if (closedAs(type)) return "completed";
 	if (type === "started") return "in-progress";
 	return named;
 }

@@ -74,7 +74,15 @@ export function mapRemoteToLocalStatus(
 	return "pending";
 }
 
-const CLOSED_TYPES = new Set(["completed", "canceled", "duplicate"]);
+/**
+ * How a ticket in a status of this type ended: done, or dropped (canceled,
+ * or Linear's duplicate). Null while it is open or the type is unknown.
+ */
+export function closedAs(type: string | undefined): "done" | "dropped" | null {
+	if (type === "completed") return "done";
+	if (type === "canceled" || type === "duplicate") return "dropped";
+	return null;
+}
 
 /**
  * True when the source has finished with a ticket in this status: its type
@@ -86,7 +94,7 @@ export function isClosedStatus(
 	type: string | undefined,
 	done: string,
 ): boolean {
-	return type ? CLOSED_TYPES.has(type) : status === done;
+	return type ? closedAs(type) !== null : status === done;
 }
 
 /**
