@@ -1,5 +1,5 @@
 /**
- * `ttt sync` on GitLab: the adapter sync's phases, with the project
+ * `ttt sync` on GitLab: the sync's phases (run.ts) through the adapter, with the project
  * standing in for the cycle (milestones are not cycles in this release).
  */
 import type { Config, LocalConfig } from "../../utils.js";

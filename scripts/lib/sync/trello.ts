@@ -1,5 +1,5 @@
 /**
- * `ttt sync` on Trello: the adapter sync's phases (push, fetch, convert,
+ * `ttt sync` on Trello: the sync's phases (run.ts) through the adapter (push, fetch, convert,
  * merge, save), with the board standing in for the cycle and each card's
  * attachments and embedded images downloaded.
  */

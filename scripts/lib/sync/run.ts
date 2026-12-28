@@ -93,7 +93,7 @@ type SourceTicket = Omit<SourceIssue, "statusId">;
 /** A ticket the source listed or read again. */
 export interface Listed {
 	id: string;
-	/** The ticket itself: always there when it is closed at the source */
+	/** The ticket itself, when the listing brought it */
 	issue?: SourceTicket;
 	/** When its status was read, in ms */
 	readAt?: number;
@@ -248,7 +248,7 @@ export interface SyncPort<T extends Listed> {
 	}>;
 	/** The tickets the query matches, or the single one, which a push `moved` */
 	list(query: SyncQuery, single?: { ticket: T; moved: boolean }): Promise<T[]>;
-	/** A cached ticket the list missed; null when the source lacks it */
+	/** A cached ticket the list missed, with its `issue` when it is closed there; null when the source lacks it */
 	reread(task: Task, index: number, total: number): Promise<T | null>;
 	/** Each ticket as the source has it */
 	read(tickets: T[]): AsyncIterable<TicketRead>;

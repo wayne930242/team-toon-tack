@@ -5,10 +5,16 @@
  * nothing here reaches a real forge.
  */
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import {
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { decode } from "@toon-format/toon";
+import { decode, encode } from "@toon-format/toon";
 import { forgeLabelCases } from "./forge-label.cases.js";
 import { EXIT_CODES } from "./lib/machine/index.js";
 import type { ForgeIssueSeed, ForgeState } from "./test-support/forge-mock.js";
@@ -20,6 +26,7 @@ import {
 	type LinearWorkspace,
 	runCli,
 } from "./test-support/linear-workspace.js";
+import { workStore } from "./test-support/local-workspace.js";
 import { fixtureConfig } from "./test-support/personal-home.js";
 
 /** A write request, as the mock logged it. */
@@ -455,6 +462,31 @@ export function forgeSourceCases(fx: ForgeFixture): void {
 		expect(run.exitCode).toBe(EXIT_CODES.usage);
 		expect(run.stderr).toContain(fx.missingRepoMessage);
 		expect(run.requests).toEqual([]);
+	});
+
+	test(`${name}: a shared issue closed at the source stays yours in its record`, async () => {
+		const ws = fx.workspace({
+			"1": { title: "Shared", assignees: ["alice", "Wayne930242"] },
+		});
+		expect((await runCli(ws, "sync.ts", [])).exitCode).toBe(0);
+		const record = () =>
+			workStore(ws)
+				.list({ archived: true, reach: true })
+				.records.find((r) => r.remote?.id === "SKALD-1");
+		expect(record()?.remote?.cache?.mine).toBe(true);
+		const data = cycle(ws);
+		data.tasks[0].localStatus = "in-progress"; // else the sync drops it unread
+		writeFileSync(path.join(ws.dir, "cycle.toon"), encode(data));
+		fx.editForge(ws, (state) => {
+			state.issues["1"].state = "closed";
+		});
+		const run = await runCli(ws, "sync.ts", []);
+		expect(run.exitCode, run.stderr).toBe(0);
+		expect(record()?.local.state).toBe("done");
+		expect(record()?.remote?.cache).toMatchObject({
+			assignee: "Wayne930242",
+			mine: true,
+		});
 	});
 
 	test(`${name}: a login is matched case-insensitively among several assignees`, async () => {

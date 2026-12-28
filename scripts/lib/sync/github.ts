@@ -1,5 +1,5 @@
 /**
- * `ttt sync` on GitHub: the adapter sync's phases, with the repo standing in
+ * `ttt sync` on GitHub: the sync's phases (run.ts) through the adapter, with the repo standing in
  * for the cycle (GitHub has none in this release).
  */
 import type { Config, LocalConfig } from "../../utils.js";
