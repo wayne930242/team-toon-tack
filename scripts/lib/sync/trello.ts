@@ -33,12 +33,9 @@ export async function syncTrello(
 		);
 
 	return syncThroughAdapter(config, localConfig, options, {
-		sourceName: "Trello",
-		sourceType: "trello",
 		noun: { one: "card", many: "cards" },
-		connectionHelp: [
+		connectionHelp:
 			"Check your TRELLO_API_KEY and TRELLO_TOKEN environment variables.",
-		],
 		// Trello has no cycle: the board stands in for it
 		cycleOf: (teamId, teamName) => ({
 			cycleId: teamId,

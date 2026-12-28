@@ -2,7 +2,7 @@
  * `ttt sync --update`: push local statuses to the source, one ticket at a
  * time. A ticket that fails is reported and the rest still go.
  */
-import type { CycleData, LocalConfig, Task } from "../../utils.js";
+import type { LocalConfig, Task } from "../../utils.js";
 import type { SourceWrite } from "../adapters/types.js";
 import {
 	batchCode,
@@ -217,25 +217,6 @@ export function awaitsPush(
 	return (
 		failed.includes(task.id) || hasLocalIntent(task, transitions, localConfig)
 	);
-}
-
-/**
- * `awaitsPush` on the copy of a ticket cycle.toon held when the sync read
- * it, by id: false for a ticket it did not hold.
- */
-export function cachedAwaitsPush(
-	cached: CycleData | null,
-	transitions: SyncTransitions,
-	localConfig: LocalConfig,
-	failed: readonly string[] = [],
-): (id: string) => boolean {
-	const byId = new Map(cached?.tasks.map((t) => [t.id, t]));
-	return (id) => {
-		const task = byId.get(id);
-		return (
-			task !== undefined && awaitsPush(task, transitions, localConfig, failed)
-		);
-	};
 }
 
 /** After the sync: a push that failed makes the command exit non-zero. */

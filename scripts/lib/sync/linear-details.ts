@@ -7,7 +7,7 @@ import {
 } from "../files.js";
 import { withRetry } from "../retry.js";
 import { downloadEmbeddedImages } from "./images.js";
-import type { TicketRead } from "./run.js";
+import type { Listed, TicketRead } from "./run.js";
 
 interface IssueDetails {
 	id: string;
@@ -55,9 +55,10 @@ const DETAILS = `query syncDetails($ids: [ID!]!, $first: Int!) {
 }`;
 
 /** An issue the sync will read: its identifier and Linear's own id. */
-export interface ListedIssue {
-	id: string;
-	uuid: string;
+export interface ListedIssue extends Listed {
+	sourceId: string;
+	/** Its workflow state, on the one a single-ticket sync looked up */
+	stateId?: string;
 }
 
 /** Each issue whole, read in batches; files only for the ones whose content is asked for. */
@@ -68,7 +69,7 @@ export async function* readIssueBatches(
 ): AsyncGenerator<TicketRead> {
 	for (let start = 0; start < nodes.length; start += BATCH_SIZE) {
 		const batch = nodes.slice(start, start + BATCH_SIZE);
-		const ids = batch.map((n) => n.uuid);
+		const ids = batch.map((n) => n.sourceId);
 		process.stderr.write(
 			`Fetching issue details ${start + 1}–${start + batch.length}/${nodes.length}...\n`,
 		);
@@ -84,7 +85,7 @@ export async function* readIssueBatches(
 		if (!data) throw new Error("Linear returned no data for the issue batch.");
 		const byId = new Map(data.issues.nodes.map((issue) => [issue.id, issue]));
 		for (const node of batch) {
-			const issue = byId.get(node.uuid);
+			const issue = byId.get(node.sourceId);
 			// A ticket removed between listing and hydration is not a complete read.
 			if (!issue) throw new Error(`Could not read ${node.id} during sync.`);
 			yield {
@@ -96,7 +97,7 @@ export async function* readIssueBatches(
 					status: issue.state?.name ?? "Unknown",
 					statusType: issue.state?.type,
 					createdAt: issue.createdAt,
-					assignees: issue.assignee ? [issue.assignee.email] : [],
+					assignees: issue.assignee?.email ? [issue.assignee.email] : [],
 					priority: issue.priority,
 					labels: issue.labels.nodes.map((l) => l.name),
 					url: issue.url,

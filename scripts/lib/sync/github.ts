@@ -14,12 +14,8 @@ export async function syncGitHub(
 ) {
 	const repo = githubRepoOf(config);
 	return syncThroughAdapter(config, localConfig, options, {
-		sourceName: "GitHub",
-		sourceType: "github",
 		noun: { one: "issue", many: "issues" },
-		connectionHelp: [
-			`Check 'gh auth status --hostname ${repo.host}' and that this login can read ${repo.project}.`,
-		],
+		connectionHelp: `Check 'gh auth status --hostname ${repo.host}' and that this login can read ${repo.project}.`,
 		cycleOf: () => ({ cycleId: repo.project, cycleName: repo.project }),
 	});
 }

@@ -14,12 +14,8 @@ export async function syncGitLab(
 ) {
 	const project = gitlabProjectOf(config);
 	return syncThroughAdapter(config, localConfig, options, {
-		sourceName: "GitLab",
-		sourceType: "gitlab",
 		noun: { one: "issue", many: "issues" },
-		connectionHelp: [
-			`Check 'glab auth status --hostname ${project.host}' and that this login can read ${project.project}.`,
-		],
+		connectionHelp: `Check 'glab auth status --hostname ${project.host}' and that this login can read ${project.project}.`,
 		cycleOf: () => ({
 			cycleId: project.project,
 			cycleName: project.project,
