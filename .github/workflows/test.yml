@@ -1,0 +1,25 @@
+name: Test
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, "refactor/**", "fix/**", "feat/**", "rel/**", "ci/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run type
+      - run: bun run lint
+      - run: bun test
