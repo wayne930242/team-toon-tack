@@ -9,8 +9,7 @@ import type { Config, LocalConfig, UserConfig } from "../../utils.js";
 import type { InitOptions, InitPaths } from "../init/types.js";
 import { exitAs } from "../machine/index.js";
 import { registerSecret } from "../machine/redact.js";
-import type { SyncOptions } from "../sync/linear.js";
-import type { SourceRead } from "../sync/merge.js";
+import type { SourceRead, SyncOptions } from "../sync/merge.js";
 import { workspaceTransport } from "./forge/auth.js";
 import { forgeCapabilities, forgeMissingCapability } from "./forge/entry.js";
 import {

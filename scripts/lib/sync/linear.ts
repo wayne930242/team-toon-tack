@@ -10,7 +10,6 @@ import {
 	type CycleInfo,
 	getLinearClient,
 	getTeamId,
-	getUserIdentities,
 	type LocalConfig,
 	loadCycleData,
 	saveConfig,
@@ -27,33 +26,26 @@ import { fetchIssuesPaged, MAX_FETCHED_ISSUES } from "../linear.js";
 import { bindingFor, bindStore } from "../local/binding.js";
 import { boardStore } from "../local/store.js";
 import { fail, failedWrite } from "../machine/index.js";
-import {
-	getSyncStatuses,
-	isClosedStatus,
-	localStatusOf,
-	syncTransitions,
-	writesSource,
-} from "../ticket-state.js";
-import { readIssueBatches, readIssueContent } from "./linear-details.js";
-import {
-	isLocalWork,
-	recordPushedReviews,
-	type SourceRead,
-	type SyncOptions,
-	saveSynced,
-} from "./merge.js";
+import { isClosedStatus, syncTransitions } from "../ticket-state.js";
+import { type ListedIssue, readIssueBatches } from "./linear-details.js";
+import type { SourceRead, SyncOptions } from "./merge.js";
 import {
 	announcePush,
-	awaitsPush,
-	cachedAwaitsPush,
-	type PushResult,
 	pushLocalStatuses,
-	reportPushFailures,
 	type SourceState,
 	updateTarget,
 } from "./push.js";
-
-export { isLocalWork, type SyncOptions } from "./merge.js";
+import {
+	type KeptWork,
+	keepLocalWork,
+	pastPush,
+	type Reread,
+	readTickets,
+	type SyncQuery,
+	type SyncRun,
+	saveReads,
+	syncQuery,
+} from "./run.js";
 
 /** Linear types every state, so its name does not matter here. */
 const isClosed = (state: { name: string; type: string }) =>
@@ -170,7 +162,7 @@ async function resolveCycle(
 async function findSingleIssue(
 	client: LinearClient,
 	singleIssueId: string,
-): Promise<{ id: string; identifier: string; stateId?: string }> {
+): Promise<ListedIssue & { stateId?: string }> {
 	console.log(`Fetching issue ${singleIssueId}...`);
 	const issue = await withRetry(() => findLinearIssue(client, singleIssueId), {
 		label: `search ${singleIssueId}`,
@@ -180,25 +172,17 @@ async function findSingleIssue(
 			id: singleIssueId,
 		});
 	}
-	return issue;
+	return { id: issue.identifier, uuid: issue.id, stateId: issue.stateId };
 }
 
-/** The issues to sync: every one the filter matches. */
+/** The issues to sync: every one the query matches. */
 async function fetchIssues(
 	client: LinearClient,
-	filterParts: {
-		teamId: string;
-		cycleId?: string;
-		syncAll: boolean;
-		syncStatuses: string[];
-		filterLabels?: string[];
-		userEmails: string[];
-		description: string;
-	},
-): Promise<Array<{ id: string; identifier: string }>> {
-	const { teamId, cycleId, syncAll, syncStatuses, filterLabels, userEmails } =
-		filterParts;
-	process.stderr.write(`Fetching issues ${filterParts.description}...\n`);
+	teamId: string,
+	cycleId: string | undefined,
+	query: SyncQuery,
+): Promise<ListedIssue[]> {
+	process.stderr.write(`Fetching issues ${query.description}...\n`);
 
 	// Label and assignee are optional; cycle is skipped if the team has no
 	// active cycle (Linear lets teams disable cycles entirely). No configured
@@ -209,14 +193,14 @@ async function fetchIssues(
 	if (cycleId) {
 		issueFilter.cycle = { id: { eq: cycleId } };
 	}
-	if (!syncAll) {
-		issueFilter.state = { name: { in: syncStatuses } };
+	if (query.statusNames) {
+		issueFilter.state = { name: { in: query.statusNames } };
 	}
-	if (filterLabels && filterLabels.length > 0) {
-		issueFilter.labels = { name: { in: filterLabels } };
+	if (query.labels && query.labels.length > 0) {
+		issueFilter.labels = { name: { in: query.labels } };
 	}
-	if (userEmails.length > 0) {
-		issueFilter.assignee = { email: { in: userEmails } };
+	if (query.me.length > 0) {
+		issueFilter.assignee = { email: { in: query.me } };
 	}
 
 	// Paginate so a large cycle isn't silently truncated to one page.
@@ -227,75 +211,50 @@ async function fetchIssues(
 			`\nWarning: stopped at ${MAX_FETCHED_ISSUES} issues; more matched the filter.`,
 		);
 	}
-	return page.nodes;
+	return page.nodes.map((n) => ({ id: n.identifier, uuid: n.id }));
 }
 
-/**
- * Local work a full sync's filter missed (sent to review, reassigned, moved
- * out of the cycle) that is still open at the source: it stays in
- * cycle.toon with its local fields, as does a ticket whose local status
- * waits for a push (`keep`). A ticket the lookup cannot read stays as it
- * is; one closed at the source, or gone, leaves, and the reads of the
- * closed ones (`ended`) end their work-store records.
- */
-async function openLocalWork(
+/** A cached ticket the filter missed, as Linear has it now. */
+async function rereadIssue(
 	client: LinearClient,
-	existing: CycleData | null,
-	fetched: Array<{ identifier: string }>,
-	keep: (task: Task) => boolean,
-): Promise<{
-	nodes: Array<{ id: string; identifier: string }>;
-	asIs: Task[];
-	ended: SourceRead[];
-}> {
-	const have = new Set(fetched.map((n) => n.identifier));
-	const nodes: Array<{ id: string; identifier: string }> = [];
-	const asIs: Task[] = [];
-	const ended: SourceRead[] = [];
-	const missed = (existing?.tasks ?? []).filter(
-		(task) => !have.has(task.id) && (isLocalWork(task) || keep(task)),
-	);
-	for (const [index, task] of missed.entries()) {
-		if (index % 10 === 0)
-			process.stderr.write(
-				`Checking cached tickets outside the filter: ${index + 1}/${missed.length}...\n`,
-			);
-		try {
-			const readAt = Date.now();
-			const issue = await withRetry(() => client.issue(task.linearId), {
-				label: `fetch ${task.id}`,
-			});
-			const state = await issue.state;
-			if (state && isClosed(state)) {
-				const assignee = await issue.assignee;
-				ended.push({
-					closed: true,
-					type: state.type,
-					created: isoOrUndefined(issue.createdAt),
-					readAt,
-					task: {
-						...task,
-						id: issue.identifier,
-						title: issue.title,
-						status: state.name,
-						assignee: assignee?.email,
-						priority: issue.priority,
-						url: issue.url,
-					},
-				});
-				continue;
-			}
-			nodes.push({ id: issue.id, identifier: issue.identifier });
-		} catch (error) {
-			const message = error instanceof Error ? error.message : String(error);
-			if (isLinearAbsent(error)) continue;
-			console.warn(
-				`\nWarning: could not read ${task.id} (${message}); kept as it was.`,
-			);
-			asIs.push(task);
-		}
+	task: Task,
+	index: number,
+	total: number,
+): Promise<Reread<ListedIssue>> {
+	if (index % 10 === 0)
+		process.stderr.write(
+			`Checking cached tickets outside the filter: ${index + 1}/${total}...\n`,
+		);
+	try {
+		const readAt = Date.now();
+		const issue = await withRetry(() => client.issue(task.linearId), {
+			label: `fetch ${task.id}`,
+		});
+		const { id: uuid, identifier: id } = issue;
+		const state = await issue.state;
+		if (!state || !isClosed(state)) return { open: { id, uuid } };
+		const assignee = await issue.assignee;
+		return {
+			ended: {
+				closed: true,
+				type: state.type,
+				created: isoOrUndefined(issue.createdAt),
+				readAt,
+				task: {
+					...task,
+					id,
+					title: issue.title,
+					status: state.name,
+					assignee: assignee?.email,
+					priority: issue.priority,
+					url: issue.url,
+				},
+			},
+		};
+	} catch (error) {
+		if (isLinearAbsent(error)) return null;
+		throw error;
 	}
-	return { nodes, asIs, ended };
 }
 
 export async function syncLinear(
@@ -303,7 +262,7 @@ export async function syncLinear(
 	localConfig: LocalConfig,
 	options: SyncOptions,
 ): Promise<SourceRead[]> {
-	const { shouldUpdate, syncAll, singleIssueId, outputPath } = options;
+	const { shouldUpdate, singleIssueId, outputPath } = options;
 	const client = getLinearClient();
 	const teamId = getTeamId(config, localConfig.team);
 
@@ -312,8 +271,6 @@ export async function syncLinear(
 	if (!singleIssueId) {
 		await clearAllOutput(outputPath);
 	}
-
-	const excludedLabels = new Set(localConfig.exclude_labels ?? []);
 
 	// Phase 1: the active cycle, if the team uses cycles. cycle.toon is read
 	// after the cycle query, as before the sync was split by source: a change
@@ -352,7 +309,6 @@ export async function syncLinear(
 	const statusTransitions = syncTransitions(config, localConfig, [
 		...stateMap.keys(),
 	]);
-	const pullMode = writesSource(localConfig) ? "remote" : "local";
 
 	// A single-ticket sync looks the ticket up before anything is pushed
 	const single = singleIssueId
@@ -361,13 +317,19 @@ export async function syncLinear(
 
 	// Phase 2.5: push local status changes (--update; in a single-ticket
 	// sync, that ticket's only)
-	let pushed: PushResult | undefined;
+	const run: SyncRun = {
+		config,
+		localConfig,
+		options,
+		existing: existingData,
+		transitions: statusTransitions,
+	};
 	if (shouldUpdate && existingData) {
 		const toPush = single
-			? existingData.tasks.filter((t) => t.id === single.identifier)
+			? existingData.tasks.filter((t) => t.id === single.id)
 			: existingData.tasks;
 		announcePush("Linear");
-		pushed = await pushLocalStatuses(toPush, {
+		run.pushed = await pushLocalStatuses(toPush, {
 			sourceName: "Linear",
 			// A single-ticket sync read the ticket in its lookup
 			read: async (task) => {
@@ -405,117 +367,36 @@ export async function syncLinear(
 		});
 	}
 
-	// What the sync read, for the work store (lib/bound)
-	const reads: SourceRead[] = [];
-	let ended: SourceRead[] = [];
-	// A failure past the push still records the reviews it moved (F009)
-	try {
+	const synced = await pastPush(run, "Linear", async () => {
 		// Phase 4: fetch the issues with full content
-		const filterLabels = localConfig.labels;
-		const syncStatuses = getSyncStatuses(statusTransitions);
-		const userEmails = getUserIdentities(config, localConfig);
-		const labelDesc =
-			filterLabels && filterLabels.length > 0
-				? ` with labels: ${filterLabels.join(", ")}`
-				: "";
-		const assigneeDesc =
-			userEmails.length > 0 ? ` assigned to ${userEmails.join(", ")}` : "";
-		const statusDesc = syncAll
-			? "all statuses"
-			: `${syncStatuses.join("/")} status`;
-
-		const fetched = single
+		const query = syncQuery(run);
+		const listed = single
 			? [single]
-			: await fetchIssues(client, {
-					teamId,
-					cycleId,
-					syncAll,
-					syncStatuses,
-					filterLabels,
-					userEmails,
-					description: `(${statusDesc})${assigneeDesc}${labelDesc}`,
-				});
+			: await fetchIssues(client, teamId, cycleId, query);
 		// A full sync keeps local work that left the filter but is still open
-		const kept = singleIssueId
-			? { nodes: [], asIs: [], ended: [] }
-			: await openLocalWork(client, existingData, fetched, (task) =>
-					awaitsPush(task, statusTransitions, localConfig, pushed?.failed),
+		const kept: KeptWork<ListedIssue> = single
+			? { open: [], ended: [], asIs: [] }
+			: await keepLocalWork(run, listed, (task, index, total) =>
+					rereadIssue(client, task, index, total),
 				);
-		ended = kept.ended;
-		const nodes = [...fetched, ...kept.nodes];
+		const found = [...listed, ...kept.open];
 
-		if (nodes.length === 0) {
-			console.log(`No issues found in current cycle${labelDesc}.`);
+		if (found.length === 0) {
+			console.log(`No issues found in current cycle${query.labelDesc}.`);
 		} else {
-			console.log(`Found ${nodes.length} issues. Processing...`);
+			console.log(`Found ${found.length} issues. Processing...`);
 		}
 
-		const mayAwaitPush = cachedAwaitsPush(
-			existingData,
-			statusTransitions,
-			localConfig,
-			pushed?.failed,
+		const reads = await readTickets(
+			run,
+			query.me,
+			readIssueBatches(client, found, outputPath),
 		);
-
-		for await (const issue of readIssueBatches(client, nodes)) {
-			const { state, parent } = issue;
-			const labelNames = issue.labels.nodes.map((l) => l.name);
-
-			// A ticket an excluded label hides is read only when its cached copy
-			// waits for a push; the merge decides whether it stays
-			const hidden = labelNames.some((name: string) =>
-				excludedLabels.has(name),
-			);
-			if (hidden && !mayAwaitPush(issue.identifier)) continue;
-
-			const { attachments, comments } = await readIssueContent(
-				issue,
-				outputPath,
-			);
-
-			// What the source says; the merge decides the local fields. A plain
-			// sync never writes to the source (local changes go up with --update)
-			const status = state ? state.name : "Unknown";
-			reads.push({
-				closed: state ? isClosed(state) : false,
-				type: state?.type,
-				created: issue.createdAt,
-				readAt: issue.readAt,
-				hidden,
-				task: {
-					id: issue.identifier,
-					linearId: issue.id,
-					title: issue.title,
-					status,
-					localStatus: localStatusOf(
-						status,
-						state?.type,
-						statusTransitions,
-						localConfig,
-					),
-					assignee: issue.assignee?.email,
-					priority: issue.priority,
-					labels: labelNames,
-					description: issue.description ?? undefined,
-					parentIssueId: parent ? parent.identifier : undefined,
-					url: issue.url,
-					attachments: attachments.length > 0 ? attachments : undefined,
-					comments: comments.length > 0 ? comments : undefined,
-				},
-			});
-		}
-
-		await saveSynced(
+		await saveReads(
+			run,
 			{ cycleId: cycleId ?? `team:${teamId}`, cycleName },
-			{
-				base: existingData,
-				reads,
-				keepAsIs: new Set(kept.asIs.map((t) => t.id)),
-				singleIssueId,
-				pushed,
-				priorityOrder: config.priority_order,
-				ctx: { mode: pullMode, transitions: statusTransitions, localConfig },
-			},
+			reads,
+			kept.asIs,
 		);
 
 		if (singleIssueId) {
@@ -525,11 +406,8 @@ export async function syncLinear(
 				`\n✅ Synced ${reads.length + kept.asIs.length} tasks for ${cycleName}.`,
 			);
 		}
-	} catch (error) {
-		await recordPushedReviews(existingData, pushed);
-		throw error;
-	}
-	reportPushFailures(pushed, "Linear");
+		return [...reads, ...kept.ended];
+	});
 	await bindLinearStore(client, config, localConfig, teamKey);
-	return [...reads, ...ended];
+	return synced;
 }

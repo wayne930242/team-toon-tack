@@ -11,38 +11,27 @@ import {
 	getUserIdentities,
 	type LocalConfig,
 	loadCycleData,
-	type Task,
 	type TaskSourceType,
 } from "../../utils.js";
 import { createAdapter, type SourceIssue } from "../adapters/index.js";
-import { NO_CLAIMER } from "../adapters/types.js";
+import { NO_CLAIMER, type TaskSourceAdapter } from "../adapters/types.js";
 import { clearAllOutput, clearIssueImages, ensureOutputDir } from "../files.js";
 import { MAX_FETCHED_ISSUES } from "../linear-paging.js";
 import { classify, exitAs, fail } from "../machine/index.js";
-import { assigneeFields, sourceIssueToTask } from "../remote-task.js";
+import { sourceIssueToTask } from "../remote-task.js";
+import { isClosedStatus, syncTransitions } from "../ticket-state.js";
+import type { SourceRead, SyncOptions } from "./merge.js";
+import { announcePush, pushLocalStatuses, updateTarget } from "./push.js";
 import {
-	getSyncStatuses,
-	isClosedStatus,
-	localStatusOf,
-	syncTransitions,
-	writesSource,
-} from "../ticket-state.js";
-import {
-	isLocalWork,
-	recordPushedReviews,
-	type SourceRead,
-	type SyncOptions,
-	saveSynced,
-} from "./merge.js";
-import {
-	announcePush,
-	awaitsPush,
-	cachedAwaitsPush,
-	type PushResult,
-	pushLocalStatuses,
-	reportPushFailures,
-	updateTarget,
-} from "./push.js";
+	type KeptWork,
+	keepLocalWork,
+	pastPush,
+	readTickets,
+	type SyncRun,
+	saveReads,
+	syncQuery,
+	type TicketRead,
+} from "./run.js";
 
 /** One issue past the cap is asked for, so a cut-off list is known. */
 export const FETCH_LIMIT = MAX_FETCHED_ISSUES + 1;
@@ -91,7 +80,7 @@ export async function syncThroughAdapter(
 	options: SyncOptions,
 	hooks: AdapterSyncHooks,
 ): Promise<SourceRead[]> {
-	const { shouldUpdate, syncAll, singleIssueId, outputPath } = options;
+	const { shouldUpdate, singleIssueId, outputPath } = options;
 	const { sourceName, noun } = hooks;
 
 	// Create adapter
@@ -116,9 +105,6 @@ export async function syncThroughAdapter(
 		await clearAllOutput(outputPath);
 	}
 
-	// Build excluded labels set
-	const excludedLabels = new Set(localConfig.exclude_labels ?? []);
-
 	// Get team (board) ID
 	const teamId = config.teams[localConfig.team]?.id;
 	if (!teamId) {
@@ -136,11 +122,16 @@ export async function syncThroughAdapter(
 	);
 	const isClosed = (issue: SourceIssue) =>
 		isClosedStatus(issue.status, issue.statusType, statusTransitions.done);
-	const syncStatuses = getSyncStatuses(statusTransitions);
-	const pullMode = writesSource(localConfig) ? "remote" : "local";
 
 	// Load existing data
 	const existingData = await loadCycleData();
+	const run: SyncRun = {
+		config,
+		localConfig,
+		options,
+		existing: existingData,
+		transitions: statusTransitions,
+	};
 
 	// A single-ticket sync looks the ticket up before anything is pushed:
 	// one the source lacks, or a failed lookup, exits 1 and changes nothing
@@ -159,7 +150,6 @@ export async function syncThroughAdapter(
 
 	// Phase 1: Push local status changes if --update (in a single-ticket
 	// sync, that ticket's only)
-	let pushed: PushResult | undefined;
 	if (shouldUpdate && existingData) {
 		const toPush = singleIssue
 			? existingData.tasks.filter(
@@ -175,7 +165,7 @@ export async function syncThroughAdapter(
 		// A source with its own claim write claims an in-progress push
 		const claimId = statusIdMap.get(statusTransitions.in_progress);
 		const [me] = getUserIdentities(config, localConfig);
-		pushed = await pushLocalStatuses(toPush, {
+		run.pushed = await pushLocalStatuses(toPush, {
 			sourceName,
 			// A single-ticket sync read the ticket in its lookup
 			read: async (task) => {
@@ -219,197 +209,123 @@ export async function syncThroughAdapter(
 		});
 	}
 
-	// What the sync read, for the work store (lib/bound)
-	const reads: SourceRead[] = [];
-	// Local work closed at the source: it leaves cycle.toon, and the caller
-	// ends its work-store record
-	const ended: SourceRead[] = [];
-	// A failure past the push still records the reviews it moved (F009)
-	try {
+	return pastPush(run, sourceName, async () => {
 		// Phase 2: Fetch issues
-		const statusDesc = syncAll
-			? "all statuses"
-			: `${syncStatuses.join("/")} status`;
-		const filterLabels = localConfig.labels;
-		const userEmails = getUserIdentities(config, localConfig);
-		const labelDesc =
-			filterLabels && filterLabels.length > 0
-				? ` with labels: ${filterLabels.join(", ")}`
-				: "";
-		const assigneeDesc =
-			userEmails.length > 0 ? ` assigned to ${userEmails.join(", ")}` : "";
-		console.log(
-			`Fetching ${noun.many} (${statusDesc})${assigneeDesc}${labelDesc}...`,
-		);
+		const query = syncQuery(run);
+		console.log(`Fetching ${noun.many} ${query.description}...`);
 
-		let issues: SourceIssue[];
-		// When each issue's status was read, for the work store
-		const readAt = new Map<SourceIssue, number>();
+		let listed: ListedIssue[];
+		let kept: KeptWork<ListedIssue> = { open: [], ended: [], asIs: [] };
 		const listedAt = Date.now();
-		// Local work the lookup could not read: kept as it was
-		const keptAsIs: Task[] = [];
 		if (singleIssue) {
 			// A ticket the push just moved is read again for its new status
-			const moved = pushed && pushed.pushed > 0;
-			const rereadAt = Date.now();
-			const reread = moved
+			const reread = run.pushed?.pushed
 				? await adapter.getIssue(singleIssue.sourceId)
 				: null;
-			if (reread) readAt.set(reread, rereadAt);
-			else readAt.set(singleIssue, singleReadAt);
-			issues = [reread ?? singleIssue];
+			listed = [
+				reread
+					? { id: reread.id, issue: reread, readAt: listedAt }
+					: { id: singleIssue.id, issue: singleIssue, readAt: singleReadAt },
+			];
 		} else {
-			issues = capFetched(
+			const issues = capFetched(
 				await adapter.getIssues({
 					teamId,
-					statusNames: syncAll ? undefined : syncStatuses,
-					labelNames: filterLabels,
-					assigneeEmails: userEmails.length > 0 ? userEmails : undefined,
+					statusNames: query.statusNames,
+					labelNames: query.labels,
+					assigneeEmails: query.me.length > 0 ? query.me : undefined,
 					excludeLabels: localConfig.exclude_labels,
 					limit: FETCH_LIMIT,
 				}),
 			);
-			// Local work that left the filter (sent to review), or a ticket
-			// whose local status waits for a push, stays while it is open
-			const have = new Set(issues.map((i) => i.id));
-			for (const task of existingData?.tasks ?? []) {
-				const keep =
-					isLocalWork(task) ||
-					awaitsPush(task, statusTransitions, localConfig, pushed?.failed);
-				if (have.has(task.id) || !keep) continue;
-				try {
-					const at = Date.now();
-					const read = await adapter.getIssue(task.sourceId ?? task.linearId);
-					if (!read) continue;
-					readAt.set(read, at);
-					if (!isClosed(read)) issues.push(read);
-					else {
-						ended.push({
-							closed: true,
-							type: read.statusType,
-							created: read.createdAt,
-							board: read.boardId,
-							readAt: at,
-							task: sourceIssueToTask(read, hooks.sourceType, userEmails),
-						});
-					}
-				} catch (error) {
-					const message =
-						error instanceof Error ? error.message : String(error);
-					console.warn(
-						`\nWarning: could not read ${task.id} (${message}); kept as it was.`,
-					);
-					keptAsIs.push(task);
-				}
-			}
+			listed = issues.map((issue) => ({
+				id: issue.id,
+				issue,
+				readAt: listedAt,
+			}));
+			kept = await keepLocalWork<ListedIssue>(run, listed, async (task) => {
+				const readAt = Date.now();
+				const issue = await adapter.getIssue(task.sourceId ?? task.linearId);
+				if (!issue) return null;
+				if (!isClosed(issue)) return { open: { id: issue.id, issue, readAt } };
+				return {
+					ended: {
+						closed: true,
+						type: issue.statusType,
+						created: issue.createdAt,
+						board: issue.boardId,
+						readAt,
+						task: sourceIssueToTask(issue, hooks.sourceType, query.me),
+					},
+				};
+			});
 		}
+		const found = [...listed, ...kept.open];
 
-		if (issues.length === 0) {
-			console.log(`No ${noun.many} found${labelDesc}.`);
+		if (found.length === 0) {
+			console.log(`No ${noun.many} found${query.labelDesc}.`);
 		} else {
-			console.log(`Found ${issues.length} ${noun.many}. Processing...`);
+			console.log(`Found ${found.length} ${noun.many}. Processing...`);
 		}
 
 		// Phase 3: Convert to tasks
-		const mayAwaitPush = cachedAwaitsPush(
-			existingData,
-			statusTransitions,
-			localConfig,
-			pushed?.failed,
+		const reads = await readTickets(
+			run,
+			query.me,
+			readThrough(adapter, found, outputPath, hooks.downloadFiles),
+			hooks.sourceType,
 		);
-		let processedCount = 0;
-		const totalIssues = issues.length;
-
-		for (const issue of issues) {
-			processedCount++;
-			process.stdout.write(
-				`\r  Processing ${processedCount}/${totalIssues}...`,
-			);
-
-			// A ticket an excluded label hides is read only when its cached
-			// copy waits for a push; the merge decides whether it stays
-			const hidden = issue.labels.some((name) => excludedLabels.has(name));
-			if (hidden && !mayAwaitPush(issue.id)) continue;
-
-			// Fetch full issue details (comments, attachments) per ticket
-			const fullIssue = await adapter.getIssue(issue.sourceId);
-			const comments: Comment[] =
-				fullIssue?.comments?.map((c) => ({ ...c })) ?? [];
-			const attachments: Attachment[] =
-				fullIssue?.attachments?.map((a) => ({
-					id: a.id,
-					title: a.title,
-					url: a.url,
-					sourceType: a.sourceType,
-				})) ?? [];
-
-			await clearIssueImages(outputPath, issue.id);
-			await hooks.downloadFiles?.(
-				issue,
-				fullIssue,
-				attachments,
-				comments,
-				outputPath,
-			);
-
-			// What the source says; the merge decides the local fields
-			reads.push({
-				closed: isClosed(issue),
-				type: issue.statusType,
-				created: issue.createdAt,
-				board: issue.boardId,
-				readAt: readAt.get(issue) ?? listedAt,
-				hidden,
-				task: {
-					id: issue.id,
-					linearId: issue.sourceId, // For backwards compatibility
-					sourceId: issue.sourceId,
-					sourceType: hooks.sourceType,
-					title: issue.title,
-					status: issue.status,
-					localStatus: localStatusOf(
-						issue.status,
-						issue.statusType,
-						statusTransitions,
-						localConfig,
-					),
-					...assigneeFields(issue, userEmails),
-					...(issue.ref ? { ref: { ...issue.ref } } : {}),
-					priority: issue.priority,
-					labels: issue.labels,
-					description: issue.description,
-					parentIssueId: issue.parentIssueId,
-					url: issue.url,
-					attachments: attachments.length > 0 ? attachments : undefined,
-					comments: comments.length > 0 ? comments : undefined,
-				},
-			});
-		}
 
 		const cycle = hooks.cycleOf(teamId, config.teams[localConfig.team]?.name);
-		await saveSynced(cycle, {
-			base: existingData,
-			reads,
-			keepAsIs: new Set(keptAsIs.map((t) => t.id)),
-			singleIssueId,
-			pushed,
-			priorityOrder: config.priority_order,
-			ctx: { mode: pullMode, transitions: statusTransitions, localConfig },
-		});
+		await saveReads(run, cycle, reads, kept.asIs);
 
 		if (singleIssueId) {
 			console.log(`\n✅ Synced ${noun.one} ${singleIssueId}.`);
 		} else {
 			console.log(
-				`\n✅ Synced ${reads.length + keptAsIs.length} ${noun.many} from ${cycle.cycleName}.`,
+				`\n✅ Synced ${reads.length + kept.asIs.length} ${noun.many} from ${cycle.cycleName}.`,
 			);
 		}
-	} catch (error) {
-		await recordPushedReviews(existingData, pushed);
-		throw error;
+		return [...reads, ...kept.ended];
+	});
+}
+
+/** An issue as the adapter gave it, and when its status was read. */
+interface ListedIssue {
+	id: string;
+	issue: SourceIssue;
+	readAt: number;
+}
+
+/** Each issue, with its details (comments, attachments) read one by one. */
+async function* readThrough(
+	adapter: TaskSourceAdapter,
+	found: ListedIssue[],
+	outputPath: string,
+	downloadFiles: AdapterSyncHooks["downloadFiles"],
+): AsyncGenerator<TicketRead> {
+	for (const [index, { issue, readAt }] of found.entries()) {
+		process.stdout.write(`\r  Processing ${index + 1}/${found.length}...`);
+		yield {
+			issue,
+			readAt,
+			content: async () => {
+				const full = await adapter.getIssue(issue.sourceId);
+				const comments: Comment[] =
+					full?.comments?.map((c) => ({ ...c })) ?? [];
+				const attachments: Attachment[] =
+					full?.attachments?.map(({ id, title, url, sourceType }) => ({
+						id,
+						title,
+						url,
+						sourceType,
+					})) ?? [];
+				await clearIssueImages(outputPath, issue.id);
+				await downloadFiles?.(issue, full, attachments, comments, outputPath);
+				return { attachments, comments };
+			},
+		};
 	}
-	reportPushFailures(pushed, sourceName);
-	return [...reads, ...ended];
 }
 
 function capitalize(word: string): string {

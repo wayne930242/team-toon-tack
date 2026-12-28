@@ -7,6 +7,7 @@ import {
 } from "../files.js";
 import { withRetry } from "../retry.js";
 import { downloadEmbeddedImages } from "./images.js";
+import type { TicketRead } from "./run.js";
 
 interface IssueDetails {
 	id: string;
@@ -16,8 +17,6 @@ interface IssueDetails {
 	priority: number;
 	url: string;
 	createdAt?: string;
-	/** When this batch was requested, in ms (set by readIssueBatches) */
-	readAt?: number;
 	state: { name: string; type: string } | null;
 	parent: { identifier: string } | null;
 	assignee: { email: string } | null;
@@ -55,13 +54,21 @@ const DETAILS = `query syncDetails($ids: [ID!]!, $first: Int!) {
 	}
 }`;
 
+/** An issue the sync will read: its identifier and Linear's own id. */
+export interface ListedIssue {
+	id: string;
+	uuid: string;
+}
+
+/** Each issue whole, read in batches; files only for the ones whose content is asked for. */
 export async function* readIssueBatches(
 	client: LinearClient,
-	nodes: { id: string; identifier: string }[],
-) {
+	nodes: ListedIssue[],
+	outputPath: string,
+): AsyncGenerator<TicketRead> {
 	for (let start = 0; start < nodes.length; start += BATCH_SIZE) {
 		const batch = nodes.slice(start, start + BATCH_SIZE);
-		const ids = batch.map((n) => n.id);
+		const ids = batch.map((n) => n.uuid);
 		process.stderr.write(
 			`Fetching issue details ${start + 1}–${start + batch.length}/${nodes.length}...\n`,
 		);
@@ -77,20 +84,32 @@ export async function* readIssueBatches(
 		if (!data) throw new Error("Linear returned no data for the issue batch.");
 		const byId = new Map(data.issues.nodes.map((issue) => [issue.id, issue]));
 		for (const node of batch) {
-			const issue = byId.get(node.id);
+			const issue = byId.get(node.uuid);
 			// A ticket removed between listing and hydration is not a complete read.
-			if (!issue)
-				throw new Error(`Could not read ${node.identifier} during sync.`);
-			yield { ...issue, readAt };
+			if (!issue) throw new Error(`Could not read ${node.id} during sync.`);
+			yield {
+				issue: {
+					id: issue.identifier,
+					sourceId: issue.id,
+					title: issue.title,
+					description: issue.description ?? undefined,
+					status: issue.state?.name ?? "Unknown",
+					statusType: issue.state?.type,
+					createdAt: issue.createdAt,
+					assignees: issue.assignee ? [issue.assignee.email] : [],
+					priority: issue.priority,
+					labels: issue.labels.nodes.map((l) => l.name),
+					url: issue.url,
+					parentIssueId: issue.parent?.identifier,
+				},
+				readAt,
+				content: () => readIssueContent(issue, outputPath),
+			};
 		}
 	}
 }
 
-/** Only materialize files for tickets allowed through the label filter. */
-export async function readIssueContent(
-	issue: IssueDetails,
-	outputPath: string,
-) {
+async function readIssueContent(issue: IssueDetails, outputPath: string) {
 	await clearIssueImages(outputPath, issue.identifier);
 	const attachments: Attachment[] = [];
 	for (const a of issue.attachments.nodes) {
