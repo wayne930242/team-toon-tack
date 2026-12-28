@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.5.1
+
+- Linear now syncs through the same engine as Trello, GitHub and GitLab. No change in what `ttt sync` does or prints.
+- Linear 現在和 Trello、GitHub、GitLab 共用同一套同步程式。`ttt sync` 的行為與輸出不變。
+
 ## 4.5.0
 
 - `ttt done` and `ttt handoff --release` refuse while a work order file on this machine cannot be read, name the file and change nothing. Before, they went on as if no order held the ticket, and could close or release one a train still carried. `ttt done --force` still completes it, with a warning. `ttt handoff --risk` and `ttt declare` now refuse before they post instead of after.
